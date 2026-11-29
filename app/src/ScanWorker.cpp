@@ -65,12 +65,26 @@ ScanWorkerExitCode runScanWorker (const juce::StringArray& args)
     if (identifiers.isEmpty())
         return ScanWorkerExitCode::badArguments;
 
-    juce::XmlElement root ("PLUGINS");
+    // A folder (not itself a plugin bundle) stands for the plugins found in it. LV2 lists a bundle once per plugin
+    // in it, so each is scanned once.
+    juce::StringArray files;
 
     for (const auto& identifier : identifiers)
     {
+        if (format->fileMightContainThisPluginType (identifier) || ! juce::File (identifier).isDirectory())
+            files.add (identifier);
+        else
+            files.addArray (format->searchPathsForPlugins (juce::FileSearchPath (identifier), true, false));
+    }
+
+    files.removeDuplicates (false);
+
+    juce::XmlElement root ("PLUGINS");
+
+    for (const auto& file : files)
+    {
         juce::OwnedArray<juce::PluginDescription> found;
-        format->findAllTypesForFile (found, identifier);
+        format->findAllTypesForFile (found, file);
 
         for (const auto* description : found)
             root.addChildElement (description->createXml().release());

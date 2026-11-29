@@ -233,9 +233,11 @@ How a scan runs (2026-11-29, after testers found scanning slow and the console f
   gone drop out either way.
 * **Each child creates only the format it scans.** JUCE's LV2 format loads every LV2 bundle on the system when it
   is created, so a child that created all formats did that once per VST3 file, too. LV2 plugins are only read from
-  their bundles' descriptions, never loaded while scanning, so one child reads all of them (with the LV2 list's
-  duplicates removed: JUCE lists a bundle once per plugin in it). The children's output goes nowhere; lilv's
-  complaints about broken bundles still show once on the console when DAWg starts.
+  their bundles' descriptions, never loaded while scanning, so one child finds and reads all of them (each bundle
+  once: JUCE lists a bundle once per plugin in it). 342 LV2 plugins in 28 bundles: under 3 s.
+* **The app itself doesn't list LV2 bundles.** Listing them (`searchPathsForPlugins`) loads every bundle into the
+  LV2 world again, and lilv prints a warning for each plugin it reloads: that was the console output. The
+  children's output goes nowhere; lilv's complaints about broken bundles still show when DAWg starts.
 
 ## 9. Errors and telemetry
 

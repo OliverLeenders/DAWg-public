@@ -79,20 +79,25 @@ std::vector<PluginScanner::Job> PluginScanner::planJobs (std::vector<juce::Plugi
 
     for (auto* format : m_formats.getFormats())
     {
-        auto identifiers = format->searchPathsForPlugins (format->getDefaultLocationsToSearch(), true, false);
-        // LV2 lists a bundle once per plugin in it.
-        identifiers.removeDuplicates (false);
-
-        if (identifiers.isEmpty())
-            continue;
-
-        // LV2 plugins are read from their bundles' descriptions, not loaded, so one process reads them all and
-        // loads the LV2 world once instead of once per bundle.
+        // LV2 plugins are read from their bundles' descriptions, not loaded, so one child finds and reads them all
+        // from the folders to search. Listing them here would reload every bundle into this process's LV2 world,
+        // and lilv warns about each plugin it loads again.
         if (format->getName() == "LV2")
         {
-            jobs.push_back ({ format, identifiers, sharedJobTimeoutMs });
+            const auto folders = format->getDefaultLocationsToSearch();
+            juce::StringArray identifiers;
+
+            for (int i = 0; i < folders.getNumPaths(); ++i)
+                if (folders[i].isDirectory())
+                    identifiers.add (folders[i].getFullPathName());
+
+            if (! identifiers.isEmpty())
+                jobs.push_back ({ format, identifiers, sharedJobTimeoutMs });
+
             continue;
         }
+
+        const auto identifiers = format->searchPathsForPlugins (format->getDefaultLocationsToSearch(), true, false);
 
         for (const auto& identifier : identifiers)
         {
