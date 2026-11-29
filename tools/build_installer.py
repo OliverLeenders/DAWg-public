@@ -127,15 +127,15 @@ def run_inno_setup(command, attempts=4):
         time.sleep(2 ** (attempt - 1))
 
 
-# What the Linux app loads at run time rather than links: JUCE opens the web view, GTK, libcurl (update checks) and
-# JACK with dlopen, so the executable's own list of libraries doesn't name them. Alternatives cover Ubuntu 24.04's
+# What the Linux app loads at run time rather than links: JUCE opens the web view, GTK and libcurl (update checks)
+# with dlopen, so the executable's own list of libraries doesn't name them. (JUCE's JACK support isn't built in:
+# DAWg plays through ALSA.) Alternatives cover Ubuntu 24.04's
 # renamed packages (t64) and older releases.
 LINUX_LOADED_DEPENDS = [
     'libwebkit2gtk-4.1-0',
     'libgtk-3-0t64 | libgtk-3-0',
     'libcurl4t64 | libcurl4',
 ]
-LINUX_RECOMMENDS = ['libjack-jackd2-0 | libjack0']
 
 # The Debian package, its command, menu entry and icon are dawg-daw: Ubuntu's archive already has an unrelated
 # package called dawg (a DNA sequence simulator), which apt would take for a newer version of this one.
@@ -302,7 +302,6 @@ def build_deb(app_dir, out_dir, version):
         'Maintainer: ' + maintainer(),
         'Installed-Size: %d' % size_kb,
         'Depends: ' + ', '.join(depends),
-        'Recommends: ' + ', '.join(LINUX_RECOMMENDS),
         'Section: sound',
         'Priority: optional',
         'Homepage: https://github.com/OliverLeenders/DAWg-public',
@@ -330,8 +329,7 @@ def build_tarball(app_dir, out_dir, version):
 
 Run ./DAWg from this folder; it finds ui/, faust/ and midi-files/ next to itself.
 
-It needs WebKitGTK 4.1, GTK 3, ALSA, FreeType and fontconfig, and libcurl for update checks; JACK is used when it's
-there. On Debian or Ubuntu:
+It needs WebKitGTK 4.1, GTK 3, ALSA, FreeType and fontconfig, and libcurl for update checks. On Debian or Ubuntu:
 
     sudo apt install libwebkit2gtk-4.1-0 libasound2t64 libcurl4t64 libfreetype6 libfontconfig1
 
