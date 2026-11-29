@@ -221,6 +221,22 @@ Scanning already exists (out-of-process, per file). Phase 4 adds:
   plugin is missing and stays a placeholder (P4).
 * Rescanning does not touch loaded instances.
 
+How a scan runs (2026-11-29, after testers found scanning slow and the console full of lilv's output):
+
+* **Several files at once**, one child process each, up to `PluginScanner::maxParallelScans` (8) or the number of
+  cores. A file that runs out of time gets a second try on its own after the rest, since a slow plugin can miss its
+  30 s while seven others load beside it. 275 plugins on an 8-core machine: 41 s for a full scan, against an
+  estimated 3½ minutes one at a time; two plugins that hang add about a minute.
+* **Scan** only scans files that are new or changed since their last scan (`pluginNeedsRescanning`, the file's
+  modification time), and skips files that failed before (KnownPluginList's blacklist, saved with the list):
+  about 2 s when nothing changed. **Rescan all** scans everything again, failures included. Plugins whose files are
+  gone drop out either way.
+* **Each child creates only the format it scans.** JUCE's LV2 format loads every LV2 bundle on the system when it
+  is created, so a child that created all formats did that once per VST3 file, too. LV2 plugins are only read from
+  their bundles' descriptions, never loaded while scanning, so one child reads all of them (with the LV2 list's
+  duplicates removed: JUCE lists a bundle once per plugin in it). The children's output goes nowhere; lilv's
+  complaints about broken bundles still show once on the console when DAWg starts.
+
 ## 9. Errors and telemetry
 
 * Load failures and missing plugins are reported to the UI as a per-node status (`loading`, `ready`,

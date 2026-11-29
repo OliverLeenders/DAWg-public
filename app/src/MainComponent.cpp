@@ -1017,9 +1017,9 @@ void MainComponent::registerHandlers()
 
     m_bridge.on ("plugins.get", [this] (const juce::var&) { return m_pluginScanner->toVar(); });
     m_bridge.on ("plugins.scan",
-                 [this] (const juce::var&)
+                 [this] (const juce::var& params)
                  {
-                     m_pluginScanner->startScan();
+                     m_pluginScanner->startScan (static_cast<bool> (params["full"]));
                      return juce::var();
                  });
 }

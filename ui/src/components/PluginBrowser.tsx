@@ -72,9 +72,18 @@ export function PluginBrowser() {
             Separate processes
           </label>
         )}
-        <Button disabled={state.scanning} title="Each plugin is scanned in a separate process" onClick={actions.scanPlugins}>
-          {state.scanning ? 'Scanning…' : state.plugins.length ? 'Rescan' : 'Scan'}
+        <Button
+          disabled={state.scanning}
+          title="Scans new and changed plugins, each in a separate process"
+          onClick={() => actions.scanPlugins(false)}
+        >
+          {state.scanning ? 'Scanning…' : 'Scan'}
         </Button>
+        {state.plugins.length > 0 && !state.scanning && (
+          <Button title="Scans every plugin again, also those that haven't changed" onClick={() => actions.scanPlugins(true)}>
+            Rescan all
+          </Button>
+        )}
       </div>
 
       {state.scanning && (
@@ -168,6 +177,7 @@ export function PluginBrowser() {
         {state.failed.length > 0 && (
           <details className="failed">
             <summary>{state.failed.length} failed to scan</summary>
+            <div>Scan skips these; Rescan all tries them again.</div>
             {state.failed.map((f) => (
               <div key={f}>{f}</div>
             ))}

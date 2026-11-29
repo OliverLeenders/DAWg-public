@@ -111,7 +111,7 @@ feature tags ("instrument", "audio-effect", "note-effect" and so on). No plugin 
 fast. One file can hold several plugins.
 
 **(C3) Scan CLAP in the existing child process.** Proposed. `entry->init` loads the library and runs its static
-initialisers, which can crash or hang, so `DAWg --scan-plugin CLAP <file> <out.xml>` runs it like VST3, with the
+initialisers, which can crash or hang, so `DAWg --scan-plugin CLAP <list> <out.xml>` (a list file naming the `.clap` file) runs it like VST3, with the
 same timeout (`PluginScanner::perPluginTimeoutMs`). `ScanWorker` needs no change beyond registering the format.
 Default locations follow the CLAP spec: `%COMMONPROGRAMFILES%\CLAP` and `%LOCALAPPDATA%\Programs\Common\CLAP` on
 Windows, `/Library/Audio/Plug-Ins/CLAP` and `~/Library/Audio/Plug-Ins/CLAP` on macOS, `~/.clap` and `/usr/lib/clap`

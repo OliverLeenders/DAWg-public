@@ -1362,7 +1362,8 @@ export interface Methods {
   'audition.noteOn': [{ trackId: number; pitch: number; velocity: number }, { id: number }];
   'audition.noteOff': [{ trackId: number; id: number }, null];
   'plugins.get': [void, PluginScanState];
-  'plugins.scan': [void, null];
+  /** Scans for plugins: only new and changed files, or with `full` every one again. */
+  'plugins.scan': [{ full: boolean }, null];
   /** Running plugins in helper processes (docs/design/out-of-process-plugins.md, O9). */
   'plugins.options': [void, PluginOptions];
   'plugins.setOutOfProcess': [{ enabled: boolean }, null];

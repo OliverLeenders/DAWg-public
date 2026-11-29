@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <functional>
+#include <vector>
 
 namespace dawg
 {
@@ -12,7 +13,10 @@ namespace dawg
     Scans installed plugins and keeps the resulting KnownPluginList persisted.
 
     Scanning runs on a background thread, with one child process per plugin file (see ScanWorker.h), so a
-    crashing or hanging plugin only fails its own entry.
+    crashing or hanging plugin only fails its own entry. Several run at once; one that runs out of time gets a second
+    try on its own afterwards. LV2 plugins, which are read rather than loaded, share one process. A rescan only scans
+    files that are new or changed since they were last scanned, and skips files that failed before; a full scan tries
+    everything again.
 
     @note  Public members: message thread only.
 */
@@ -24,6 +28,16 @@ public:
         Longest a single plugin file may take to scan before its process is killed.
     */
     static constexpr int perPluginTimeoutMs = 30000;
+
+    /**
+        Longest the process reading every LV2 plugin may take before it is killed.
+    */
+    static constexpr int sharedJobTimeoutMs = 120000;
+
+    /**
+        Most plugin files scanned at once (fewer on machines with fewer cores).
+    */
+    static constexpr int maxParallelScans = 8;
 
     /**
         Creates a scanner and loads the previously saved plugin list.
@@ -44,10 +58,13 @@ public:
     PluginScanner& operator= (PluginScanner&&) = delete;
 
     /**
-        Clears the plugin list and rescans every format's default locations. Does nothing if a scan is
-        already running.
+        Scans every format's default locations. Does nothing if a scan is already running.
+
+        @param full  Whether to scan every plugin again, also those that failed before; otherwise plugins whose files
+                     haven't changed since they were scanned keep their entries, and files that failed are skipped.
+                     Either way, plugins whose files are gone are dropped.
     */
-    void startScan();
+    void startScan (bool full);
 
     /**
         Returns true while a scan is running.
@@ -77,7 +94,29 @@ private:
     void run() override;
     void handleAsyncUpdate() override;
 
-    void scanFile (juce::AudioPluginFormat& format, const juce::String& identifier);
+    struct Job
+    {
+        juce::AudioPluginFormat* format;
+        juce::StringArray identifiers;
+        int timeoutMs;
+    };
+
+    enum class Outcome
+    {
+        scanned,
+        failed,
+        timedOut,
+    };
+
+    [[nodiscard]] std::vector<Job> planJobs (std::vector<juce::PluginDescription>& kept);
+
+    /**
+        Scans a job's files in a child process.
+
+        @param job      What to scan.
+        @param lastTry  Whether running out of time counts as failing; otherwise it returns timedOut, for a retry.
+    */
+    [[nodiscard]] Outcome scan (const Job& job, bool lastTry);
     void setCurrent (const juce::String& name, float progress);
     void save();
 
@@ -86,6 +125,7 @@ private:
     juce::KnownPluginList m_knownPlugins;
 
     std::atomic<bool> m_scanning { false };
+    bool m_full = false;
     mutable juce::CriticalSection m_stateLock;
     float m_progress = 0.0f;
     juce::String m_current;

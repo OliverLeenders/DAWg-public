@@ -435,7 +435,7 @@ export const actions = {
       .catch(reportError);
   },
   openAudioSettings: () => bridge.call('audio.openSettings').catch(reportError),
-  scanPlugins: () => bridge.call('plugins.scan').catch(reportError),
+  scanPlugins: (full: boolean) => bridge.call('plugins.scan', { full }).catch(reportError),
   setPluginsOutOfProcess: (enabled: boolean) => {
     set({ pluginOptions: { ...useDawg.getState().pluginOptions, outOfProcess: enabled } });
     return bridge.call('plugins.setOutOfProcess', { enabled }).catch(reportError);

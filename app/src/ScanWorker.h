@@ -8,10 +8,12 @@ namespace dawg
 /**
     Command-line switch that runs the executable as a one-shot plugin scanner.
 
-    Usage: `DAWg --scan-plugin FORMAT_NAME FILE_OR_IDENTIFIER OUTPUT_XML_FILE`
+    Usage: `DAWg --scan-plugin FORMAT_NAME LIST_FILE OUTPUT_XML_FILE`, where LIST_FILE holds the files or identifiers
+    to scan, one per line, and the plugins found in all of them are written to OUTPUT_XML_FILE.
 
     Scanning happens in a child process so a plugin that crashes or hangs while being loaded cannot take
-    the DAW down with it.
+    the DAW down with it. Plugins that are loaded to be scanned (VST3, CLAP, VST, AU) get a process each; LV2's are
+    only read, not loaded, so they share one.
 */
 inline constexpr const char* scanWorkerSwitch = "--scan-plugin";
 
