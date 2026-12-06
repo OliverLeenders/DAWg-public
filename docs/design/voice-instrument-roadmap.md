@@ -1,0 +1,196 @@
+# Plan: what the Voice Instrument is missing
+
+Status: **proposal** (2026-12-06), for the owner's review. Nothing here is built. The architecture items, A1–A8,
+come first; the features in phases B–E are built on them. Each item is sized S (a day or less), M (two to four days)
+or L (a week or more).
+
+## 1. Where it stands
+
+A Voice Instrument (phase12-voice-scope.md) runs its voice graph once per note, 16 voices, stealing the oldest. In
+the graph:
+
+* **Oscillator:** sine, triangle, saw, pulse (polyBLEP) and white noise; pitch, coarse, fine, pulse width, level,
+  unison up to 8 with detune and spread, start phase, random phase, free phase. It has no inputs but the modulation
+  pool.
+* **Note Expression:** pitch, pressure, timbre, velocity and gate, as modulation outputs.
+* **ADSR** with curved segments; **LFO** with a drawn one-cycle shape, free or tempo-synced, retrigger and phase.
+* The **Filter** (low-pass, high-pass, band-pass, notch, 12–48 dB), Faust, and most built-in effects.
+
+What limits the features below:
+
+* **Modulation inputs are parameter slots only** (modulation.md, M2). A node can't take a modulation signal as a
+  signal, so there can be no node that adds, multiplies or reshapes modulation.
+* **Modulation is applied at block rate**, with per-sample values only for the filter's cutoff, the gain, the utility
+  and the oscillator's pitch, fine, pulse width and level (M5). Audio-rate parameter modulation is a non-goal.
+* **Controller events never reach a voice:** the Voice Instrument drops them ("for plugins only",
+  `VoiceNodes.cpp`), so the mod wheel, other CCs and channel pressure can't modulate anything in a voice.
+* **The engine has no randomness policy.** Each node that randomises (the oscillator's random phase, the Sampler's
+  takes) keeps its own generator.
+* **The voice allocator is fixed:** 16 voices, steal the oldest, no mono, legato or unison modes.
+* **The oscillator is two-point polyBLEP without oversampling:** a saw aliases at −28 dB at 1.7 kHz. That is fine
+  for virtual analogue, but FM, hard sync and wavefolding alias much more.
+
+## 2. Architecture (first)
+
+**(A1) Signal inputs for modulation.** Add a second kind of modulation input: a **signal port**, read by the node as
+its value per sample, beside the parameter slots of M2. A node declares signal ports in its `PortInfo` list (a flag on
+`PortInfo`); several sources on one signal port sum, as on a slot. The compiler gives each signal port a per-sample
+buffer, filled from its sources at their per-sample values. The graph view draws a signal port like a modulation
+port, labelled by name rather than by the parameter it targets. This is what every modulation utility (B3), the
+random node's trigger and value inputs (B1) and the envelope follower's output path need. **M.**
+
+**(A2) Audio inputs on sources.** Sound generators may take audio inputs: the oscillator gets **FM** and **Sync**
+inputs (C2, C3), and a two-input **Ring Mod** node multiplies its inputs (C4). These are ordinary audio ports, so the
+voice graph's per-voice cables already carry them; what's new is a generator with inputs, and the compiler ordering
+an oscillator after the one that drives it. Audio-rate modulation stays limited to these dedicated inputs: there is
+still no audio-rate modulation of arbitrary parameters (M5 stays). A cycle (two oscillators modulating each other)
+stays impossible, as everywhere in the graph; the oscillator gets its own **Feedback** amount for self-modulation
+instead. **S** (the ports and ordering); the features are in phase C.
+
+**(A3) Randomness that repeats.** One rule for every random source: a generator per node instance, seeded from the
+node's id, the voice's note id and a per-node **Seed** parameter. So a note gets the same random values every time
+the project plays or exports, and changing the seed gives new ones. A **New per play** toggle on a node opts out (a
+seed from the clock). The oscillator's random phase and the Sampler's random takes move to the same generator
+(`dawg/Random.h`: a small, allocation-free generator, xoshiro128 or PCG32). **S.**
+
+**(A4) Controllers in voices.** The Voice Instrument passes `controller` and `sustain` events to every voice slot,
+sounding or not, and remembers each controller's last value, so a voice that starts later reads the current value. A
+new **Controller** source reads one of them: a CC number, pitch bend or channel pressure, as a modulation output in
+voice and track graphs. Release velocity goes into the voice events too, for a **Release velocity** output on Note
+Expression (appended as port 5, so the existing port indexes stay). **M.**
+
+**(A5) Depth modulation through utilities, not through slots.** Velocity scaling an LFO's depth is done with a
+**Multiply** utility (B3) between the LFO and the slot, rather than by making a slot's depth a modulation target.
+That keeps M2 and M5 unchanged and the graph explicit. If the graph view gets crowded, a shortcut can come later: a
+slot's second source multiplies the first. **No new work**; recorded so it isn't designed twice.
+
+**(A6) Voice modes.** The Voice Instrument gets parameters for how it allocates:
+
+| Parameter | Values |
+|---|---|
+| Voices | 1–32 (16 by default; the allocator's arrays are sized for 32) |
+| Mode | Poly, Mono, Legato |
+| Steal | Oldest, Quietest, Same note first |
+| Glide | 0–2000 ms, with **Always** or **Legato only** |
+| Unison | 1–8 stacked voices per note, with Detune and Spread across them |
+
+Mono and Legato reuse the linked-notes voice hand-over (linked-notes.md): a new note while one is held continues its
+voice, and in Legato the envelopes don't restart. Live glide is the same pitch ramp a link draws. Unison starts N
+voices per note, each with a **unison index** (B5) and its detune and pan applied around Note Expression's pitch.
+`VoiceAllocator` grows from a fixed 16 to a capacity of 32, and the per-voice buffers are allocated for the capacity
+at prepare time, not at the count, so changing the count never allocates on the audio thread. **L.**
+
+**(A7) Drawn and table waveforms.** A waveform stored the way the LFO's shape is (a curve over one cycle), and a
+**wavetable**: up to 256 single-cycle frames. Neither can be played straight from the model: each change builds
+band-limited copies per octave (a mipmap, by FFT and truncation of the harmonics) on a worker thread. The finished set
+is handed to the audio thread the way the convolution reverb hands over its built impulses (Convolver.cpp). The curve editor from the LFO panel
+is reused for the drawn waveform. **M.**
+
+**(A8) Oscillator anti-aliasing for the harder cases.** Before FM, sync and folding: the oscillator renders at 2× or
+4× and decimates with a half-band filter when its **Quality** parameter asks for it, or automatically whenever FM,
+sync or fold is in use. The Filter's oversampling code is the starting point. Plain waveforms stay on polyBLEP at 1×,
+so the cost doesn't change for existing patches. **M.**
+
+**Project format.** A1, A4, A6 and A7 add fields; they share one format version bump, in the first of them to land.
+Only test projects exist, so the migration fills in defaults and nothing more.
+
+## 3. Features, in order
+
+### Phase B: modulation sources and utilities (on A1, A3, A4)
+
+1. **(B1) Random.** One node with three modes:
+   * **On trigger:** a new value at each note start or at each rising edge of its trigger input (sample and hold).
+   * **Stepped:** a new value at a rate in ms or a synced note length.
+   * **Smooth:** values joined by a smooth curve at that rate.
+
+   Each mode has a **Steps** quantiser (off, or 2–24 levels), **Smoothing** in ms for the stepped modes, and a
+   **Zero** setting like the LFO's (bipolar or unipolar). In a voice graph every voice has its own generator (A3).
+   **M.**
+2. **(B2) Drift.** Not a separate node: **Smooth** mode with a slow rate and a small depth on the oscillator's pitch is
+   analog drift, independent per voice. It gets a preset, **Analog drift** (a rate around 2–5 s and depth around
+   ±8 cents), and the voice graph template gains it, at depth 0. **S.**
+3. **(B3) Modulation utilities,** each with signal inputs (A1) and one output:
+   * **Math:** scale, offset, invert, a second input to add or multiply (A5), min and max.
+   * **Curve:** remaps its input through a drawn curve, using the LFO's editor. Key tracking with a bend is Note
+     Expression's pitch through a Curve.
+   * **Quantise:** to steps, or to the semitones of a scale.
+   * **Slew:** separate rise and fall times, for lag and portamento-like smoothing.
+
+   **M** for the four.
+4. **(B4) Controller source and release velocity** (A4): the node and the Note Expression output, with the graph
+   view's labels. **S.**
+5. **(B5) Voice info:** a source with the voice's slot index, an alternating value (round robin) and its unison index
+   (once A6 lands; 0 until then), each scaled to −1..1 or 0..1. **S.**
+6. **(B6) Envelope stages:** the ADSR gains **Delay** and **Hold**, and a **Loop** mode that repeats attack and decay
+   while the gate is held. A free multi-stage envelope (MSEG) reuses the LFO's curve, played once from the note-on
+   with a sustain point, as an **Envelope** mode of the LFO rather than a new node. **M.**
+7. **(B7) LFO fade-in:** **Delay** and **Fade** times after each retrigger, so vibrato comes in late. **S.**
+8. **(B8) Envelope follower:** audio in, modulation out, with attack and release in ms and a gain in dB. In a track
+   graph it also works as a sidechain source. **S.**
+
+### Phase C: the oscillator (on A2, A7, A8)
+
+1. **(C1) Oversampling and new sources:** the A8 core with its **Quality** parameter. Also **pink** and **brown**
+   noise, and a **sub-oscillator** (−1 or −2 octaves, square or sine, its own level). **M.**
+2. **(C2) FM:** the **FM** input as linear through-zero frequency modulation (phase modulation in effect, the way FM
+   synths do it), with an **FM amount** that can be modulated, and the oscillator's own **Feedback**. A two-operator
+   voice graph template shows the setup. **M.**
+3. **(C3) Hard sync:** a rising zero crossing on the **Sync** input restarts the phase, with the polyBLEP correction at
+   the reset. The usual sweep is the synced oscillator's pitch under an envelope. **S.**
+4. **(C4) Ring Mod:** a node multiplying two audio inputs, with a **Mix**. It also works in track graphs. **S.**
+5. **(C5) Drawn waveform:** a **Custom** waveform from a curve (A7), edited in the oscillator's dock panel. **M.**
+6. **(C6) Wavetable:** a **Wavetable** waveform with a **Position** that can be modulated, morphing between frames.
+   Tables come from a few built-ins and from audio files cut into frames of 2048 samples (or a length the file names,
+   as Serum's do). **L.**
+7. **(C7) Shaping inside the oscillator:** **Fold** (a sine wavefolder) and **Phase distortion** amounts, both
+   oversampled (A8), both modulatable. **M.**
+
+### Phase D: voice handling (on A6)
+
+1. **(D1) Voice count and stealing** in the Voice Instrument's inspector and panel. **S** after A6.
+2. **(D2) Mono, Legato and live glide,** with the glide's time and mode. Notes linked in the roll keep their own glide
+   times. **M.**
+3. **(D3) Unison stacking,** with detune, spread and the unison index (B5). **M.**
+
+### Phase E: filters (independent)
+
+1. **(E1) Ladder:** a four-pole mode modelled on the transistor ladder, with its drive and resonance loss at high
+   drive, oversampled like the Filter is already. **M.**
+2. **(E2) Comb:** feed-forward and feedback modes, its delay set as a pitch so Note Expression's pitch can tune it.
+   **S.**
+3. **(E3) Formant:** a vowel morph (A, E, I, O, U) through parallel band-passes, with **Vowel** and **Shift**, both
+   modulatable. **M.**
+
+## 4. Why this order
+
+* **A1 to A4 unblock the most,** and are small. A1 alone makes all of B3 possible, and B1 needs A1 and A3. That is
+  the first useful slice: Random, Drift and Math within about two weeks.
+* **A6 and A7 are the largest architecture items** and only feed phases C and D, so they can run while phase B is
+  built. A6 touches the voice allocator, which every voice graph runs on, so it lands behind its own tests (voice
+  counts, modes, stealing and glide), not mixed with feature work.
+* **A8 before FM and sync,** so they never ship aliasing and the oscillator's processing isn't rewritten twice.
+* **Phase E has no dependencies** and can be picked up between the others.
+
+## 5. Open questions for the owner
+
+1. **Repeatable randomness (A3):** should a note get the same random values every play and export by default, with
+   "new per play" as the option? Or the reverse?
+2. **Voice count:** is 32 enough as the maximum? CPU per voice decides whether more is useful.
+3. **FM flavour (C2):** linear through-zero FM only, or exponential FM as a second mode for analogue-style sounds?
+4. **Generic audio-rate modulation:** this plan keeps it out (A2) and uses dedicated inputs. Is that acceptable for
+   the foreseeable future?
+5. **Wavetable files (C6):** besides plain audio files, should Serum-style wavetable WAVs (frame size in a `clm`
+   chunk) be read?
+
+## 6. Decisions
+
+| # | Decision | Status |
+|---|---|---|
+| A1 | Signal ports for modulation, beside the parameter slots | Proposed |
+| A2 | Audio inputs on generators (FM, sync, ring); no generic audio-rate parameter modulation | Proposed |
+| A3 | One seeded random generator per node and voice; repeatable by default | Proposed |
+| A4 | Controller events reach every voice; a Controller source; release velocity on Note Expression | Proposed |
+| A5 | Depth modulation by a Multiply utility, not by slot depth as a target | Proposed |
+| A6 | Voice count, modes, stealing, glide and unison in the Voice Instrument; allocator capacity 32 | Proposed |
+| A7 | Curve and wavetable waveforms as band-limited mipmaps built off the audio thread | Proposed |
+| A8 | Oversampled oscillator rendering for FM, sync and folding; plain waveforms stay at 1× | Proposed |
