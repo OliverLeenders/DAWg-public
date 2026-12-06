@@ -1,0 +1,551 @@
+#include "dawg/BuiltinNodes.h"
+#include "dawg/Modulation.h"
+#include "dawg/NodeRegistry.h"
+#include "dawg/Random.h"
+#include "dawg/Realtime.h"
+#include "dawg/Scales.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <memory>
+#include <span>
+
+// The Random source and the modulation utilities (docs/design/voice-instrument-roadmap.md, B1 to B3). Random is a
+// source like the LFO, with a note input and an audio trigger; Math, Curve, Quantise and Slew read modulation signals on
+// their signal inputs (A1) and give one out. In a voice graph each voice runs its own.
+
+namespace dawg
+{
+
+namespace
+{
+constexpr double triggerThreshold = 0.01;
+constexpr float toggleThreshold = 0.5f;
+constexpr double msPerSecond = 1000.0;
+constexpr float minRateMs = 1.0f;
+constexpr float quarterNoteCycle = 13.0f; // "1/4" in lfoCycleChoices
+
+[[nodiscard]] bool on (const ParamBlock& params, size_t index) noexcept
+{
+    return params.get (index) >= toggleThreshold;
+}
+
+[[nodiscard]] int choiceOf (const ParamBlock& params, size_t index, int count) noexcept
+{
+    return std::clamp (static_cast<int> (std::lround (params.get (index))), 0, count - 1);
+}
+
+// Writes one modulation value to both channels of an output.
+void write (const AudioOutput& out, int s, float value) noexcept
+{
+    out[0][s] = value;
+    out[1][s] = value;
+}
+
+// The zero position, as the LFO's (docs/design/modulation.md, M4): 0 puts -1..1 onto -1..0, 2 onto 0..1.
+[[nodiscard]] float mapZero (float value, int zero) noexcept
+{
+    if (zero == 0)
+        return (value - 1.0f) * 0.5f;
+
+    if (zero == 2)
+        return (value + 1.0f) * 0.5f;
+
+    return value;
+}
+
+[[nodiscard]] float triggerLevel (const AudioInput& input, int sample) noexcept
+{
+    const auto left = input[0] != nullptr ? std::abs (input[0][sample]) : 0.0f;
+    const auto right = input[1] != nullptr ? std::abs (input[1][sample]) : 0.0f;
+    return std::max (left, right);
+}
+
+// A signal input's value at a sample (A1): the sum of its sources, silence when nothing feeds it.
+[[nodiscard]] float signalAt (const ProcessContext& context, size_t port, int s) noexcept
+{
+    return port < context.audioInputs.size() && context.audioInputs[port][0] != nullptr
+               ? context.audioInputs[port][0][s]
+               : 0.0f;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Random (B1, B2)
+
+constexpr std::array<const char*, 3> randomModeChoices { "On trigger", "Stepped", "Smooth" };
+constexpr std::array<const char*, 3> zeroChoices { "0%", "50%", "100%" };
+
+// Off, then 2 to 24 levels.
+constexpr std::array<const char*, 24> randomStepChoices { "Off", "2",  "3",  "4",  "5",  "6",  "7",  "8",
+                                                          "9",   "10", "11", "12", "13", "14", "15", "16",
+                                                          "17",  "18", "19", "20", "21", "22", "23", "24" };
+
+constexpr std::array<ParamInfo, 9> randomParams { {
+    { "mode", "Mode", 0.0f, 2.0f, 1.0f, ParamKind::choice, "", 0.0f, randomModeChoices },
+    { "sync", "Tempo sync", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
+    { "rateMs", "Rate", minRateMs, 10000.0f, 250.0f, ParamKind::continuous, "ms", 500.0f },
+    { "cycle", "Cycle", 0.0f, static_cast<float> (lfoCycleChoices.size() - 1), quarterNoteCycle, ParamKind::choice, "",
+      0.0f, lfoCycleChoices },
+    { "steps", "Steps", 0.0f, static_cast<float> (randomStepChoices.size() - 1), 0.0f, ParamKind::choice, "", 0.0f,
+      randomStepChoices },
+    { "smoothMs", "Smoothing", 0.0f, 2000.0f, 0.0f, ParamKind::continuous, "ms", 100.0f },
+    { "zero", "Zero", 0.0f, 2.0f, 1.0f, ParamKind::choice, "", 0.0f, zeroChoices },
+    { "seed", "Seed", 0.0f, 999.0f, 0.0f, ParamKind::integer },
+    { "newPerPlay", "New per play", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
+} };
+
+enum RandomParam : size_t
+{
+    modeParam,
+    syncParam,
+    rateParam,
+    cycleParam,
+    stepsParam,
+    smoothParam,
+    zeroParam,
+    seedParam,
+    newPerPlayParam,
+};
+
+enum class RandomMode
+{
+    onTrigger,
+    stepped,
+    smooth,
+};
+
+const NodeDescriptor randomDescriptor { nodetype::random, "Random", modulationSourceInputs, modulationOutput,
+                                        randomParams,     true,     NodeCategory::utility };
+
+// A value quantised to `levels` evenly spaced levels from -1 to 1; fewer than 2 leaves it as it is.
+[[nodiscard]] float quantiseLevels (float value, int levels) noexcept
+{
+    if (levels < 2)
+        return value;
+
+    const auto spacing = 2.0f / static_cast<float> (levels - 1);
+    return std::clamp (std::round ((value + 1.0f) / spacing) * spacing - 1.0f, -1.0f, 1.0f);
+}
+
+// A Catmull-Rom spline through four values, between the middle two, at t from 0 to 1.
+[[nodiscard]] float catmullRom (const std::array<float, 4>& p, float t) noexcept
+{
+    const auto t2 = t * t;
+    const auto t3 = t2 * t;
+    return 0.5f
+           * (2.0f * p[1] + (p[2] - p[0]) * t + (2.0f * p[0] - 5.0f * p[1] + 4.0f * p[2] - p[3]) * t2
+              + (3.0f * p[1] - p[0] - 3.0f * p[2] + p[3]) * t3);
+}
+
+class RandomNode final : public Node
+{
+public:
+    RandomNode()
+        : Node (randomDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& spec) override
+    {
+        m_sampleRate = spec.sampleRate;
+        reset();
+    }
+
+    void reset() noexcept override
+    {
+        m_started = false;
+        m_triggered = false;
+    }
+
+    void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        const auto& out = context.audioOutputs[0];
+
+        if (m_bypassed.load())
+        {
+            for (int s = 0; s < context.numSamples; ++s)
+                write (out, s, 0.0f);
+
+            return;
+        }
+
+        // The parameters are applied after prepare(), so the seed is read on the first block.
+        if (! m_started)
+        {
+            start();
+            m_started = true;
+        }
+
+        const auto mode = static_cast<RandomMode> (choiceOf (params(), modeParam, 3));
+        const auto levels = choiceOf (params(), stepsParam, static_cast<int> (randomStepChoices.size())) + 1;
+        const auto zero = choiceOf (params(), zeroParam, 3);
+        const auto smoothMs = std::max (0.0f, params().get (smoothParam));
+        const auto smoothing =
+            mode != RandomMode::smooth && smoothMs > 0.0f
+                ? static_cast<float> (std::exp (-msPerSecond / (static_cast<double> (smoothMs) * m_sampleRate)))
+                : 0.0f;
+        const auto increment = phaseIncrement (context);
+
+        const auto* trigger = context.audioInputs.size() > 1 ? &context.audioInputs[1] : nullptr;
+        const auto events = context.eventsIn != nullptr ? context.eventsIn->events() : std::span<const NoteEvent>();
+        size_t next = 0;
+
+        for (int s = 0; s < context.numSamples; ++s)
+        {
+            // A note start (not a tied one, A6) or a rising edge on the trigger input: a new value, and the stepped
+            // modes start their period again.
+            auto fire = false;
+
+            for (; next < events.size() && events[next].sampleOffset <= s; ++next)
+                fire = fire || (events[next].type == NoteEventType::noteOn && events[next].onset != NoteOnset::tied);
+
+            const auto level = trigger != nullptr ? triggerLevel (*trigger, s) : 0.0f;
+            const auto high = level > triggerThreshold;
+            fire = fire || (high && ! m_triggered);
+            m_triggered = high;
+
+            if (fire)
+            {
+                advance();
+                m_phase = 0.0;
+            }
+
+            const auto raw = mode == RandomMode::smooth
+                                 ? std::clamp (catmullRom (m_points, static_cast<float> (m_phase)), -1.0f, 1.0f)
+                                 : m_points[1];
+            const auto target = quantiseLevels (raw, levels);
+
+            m_value = m_snap ? target : target + (m_value - target) * smoothing;
+            m_snap = false;
+            write (out, s, mapZero (m_value, zero));
+
+            if (mode != RandomMode::onTrigger)
+            {
+                m_phase += increment;
+
+                if (m_phase >= 1.0)
+                {
+                    m_phase -= std::floor (m_phase);
+                    advance();
+                }
+            }
+        }
+    }
+
+private:
+    // Seeds the generator (A3): the node's seed for this note, or a new one on every play.
+    void start() noexcept
+    {
+        const auto own =
+            on (params(), newPerPlayParam) ? freshSeed() : static_cast<juce::uint64> (params().get (seedParam));
+        m_random.seed (randomSeed (own));
+
+        for (auto& point : m_points)
+            point = m_random.bipolar();
+
+        m_phase = 0.0;
+        m_snap = true;
+    }
+
+    // The next value: the stepped modes hold m_points[1]; Smooth runs between m_points[1] and m_points[2].
+    void advance() noexcept { m_points = { m_points[1], m_points[2], m_points[3], m_random.bipolar() }; }
+
+    // How far a sample moves through a period: free at the rate, or synced to a note length while the transport runs.
+    [[nodiscard]] double phaseIncrement (const ProcessContext& context) const noexcept
+    {
+        if (on (params(), syncParam) && context.transport != nullptr && context.numSamples > 0)
+        {
+            const auto& transport = *context.transport;
+            const auto ticksPerSample = (transport.endTick - transport.startTick) / context.numSamples;
+            const auto beats = lfoCycleBeats[static_cast<size_t> (
+                choiceOf (params(), cycleParam, static_cast<int> (lfoCycleBeats.size())))];
+            return ticksPerSample / static_cast<double> (ticksPerBeat) / beats;
+        }
+
+        const auto rateMs = static_cast<double> (std::max (minRateMs, params().get (rateParam)));
+        return m_sampleRate > 0.0 ? msPerSecond / (rateMs * m_sampleRate) : 0.0;
+    }
+
+    double m_sampleRate = 48000.0;
+    Random m_random;
+    std::array<float, 4> m_points {}; // the last value, the one held, and the next two
+    double m_phase = 0.0;
+    float m_value = 0.0f;
+    bool m_started = false;
+    bool m_snap = true;
+    bool m_triggered = false;
+    std::atomic<bool> m_bypassed { false };
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// Math (B3)
+
+constexpr std::array<PortInfo, 2> mathInputs { {
+    { PortType::modulation, "In", 1, true },
+    { PortType::modulation, "B", 1, true },
+} };
+
+constexpr std::array<const char*, 5> combineChoices { "Off", "Add", "Multiply", "Minimum", "Maximum" };
+
+constexpr std::array<ParamInfo, 4> mathParams { {
+    { "invert", "Invert", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
+    { "scale", "Scale", -200.0f, 200.0f, 100.0f, ParamKind::continuous, "%" },
+    { "offset", "Offset", -100.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
+    { "combine", "With B", 0.0f, 4.0f, 0.0f, ParamKind::choice, "", 0.0f, combineChoices },
+} };
+
+enum MathParam : size_t
+{
+    invertParam,
+    scaleParam,
+    offsetParam,
+    combineParam,
+};
+
+const NodeDescriptor mathDescriptor { nodetype::math, "Math", mathInputs,           modulationOutput,
+                                      mathParams,     true,   NodeCategory::utility };
+
+class MathNode final : public Node
+{
+public:
+    MathNode()
+        : Node (mathDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& /*spec*/) override {}
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        const auto& out = context.audioOutputs[0];
+        const auto sign = on (params(), invertParam) ? -1.0f : 1.0f;
+        const auto scale = params().get (scaleParam) / 100.0f * sign;
+        const auto offset = params().get (offsetParam) / 100.0f;
+        const auto combine = choiceOf (params(), combineParam, static_cast<int> (combineChoices.size()));
+
+        for (int s = 0; s < context.numSamples; ++s)
+        {
+            const auto a = signalAt (context, 0, s) * scale + offset;
+            const auto b = signalAt (context, 1, s);
+            auto value = a;
+
+            switch (combine)
+            {
+                case 1:
+                    value = a + b;
+                    break;
+                case 2:
+                    value = a * b;
+                    break;
+                case 3:
+                    value = std::min (a, b);
+                    break;
+                case 4:
+                    value = std::max (a, b);
+                    break;
+                default:
+                    break;
+            }
+
+            write (out, s, std::clamp (value, -1.0f, 1.0f));
+        }
+    }
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// Curve (B3)
+
+constexpr std::array<PortInfo, 1> oneSignalInput { { { PortType::modulation, "In", 1, true } } };
+
+const NodeDescriptor curveDescriptor { nodetype::modCurve,   "Curve", oneSignalInput, modulationOutput, {}, true,
+                                       NodeCategory::utility };
+
+class CurveNode final : public Node
+{
+public:
+    CurveNode()
+        : Node (curveDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& /*spec*/) override {}
+
+    void configure (const GraphNode& node) override
+    {
+        // An empty curve is published too: it means the identity.
+        m_shape.publish (std::make_shared<const Curve> (node.modulationShape));
+    }
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        const auto& out = context.audioOutputs[0];
+        const auto* shape = m_shape.acquire();
+
+        for (int s = 0; s < context.numSamples; ++s)
+        {
+            const auto in = std::clamp (signalAt (context, 0, s), -1.0f, 1.0f);
+            write (out, s, remap (shape, in));
+        }
+    }
+
+    // The input from -1 to 1 across the curve's times, its value the output; no curve is the identity.
+    [[nodiscard]] static float remap (const Curve* shape, float in) noexcept
+    {
+        if (shape == nullptr || shape->empty())
+            return in;
+
+        const auto time = (static_cast<double> (in) + 1.0) * 0.5 * static_cast<double> (modulationShapeTicks);
+        return static_cast<float> (std::clamp (evaluateCurve (*shape, time, 0.0), -1.0, 1.0));
+    }
+
+private:
+    SnapshotExchange<Curve> m_shape;
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// Quantise (B3)
+
+constexpr std::array<const char*, 2> quantiseModeChoices { "Steps", "Scale" };
+constexpr std::array<const char*, 12> rootChoices { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+
+constexpr auto scaleChoices = []
+{
+    std::array<const char*, scales.size()> names {};
+
+    for (size_t i = 0; i < names.size(); ++i)
+        names[i] = scales[i].name;
+
+    return names;
+}();
+
+constexpr std::array<ParamInfo, 4> quantiseParams { {
+    { "mode", "Mode", 0.0f, 1.0f, 0.0f, ParamKind::choice, "", 0.0f, quantiseModeChoices },
+    { "steps", "Steps", 1.0f, 48.0f, 4.0f, ParamKind::integer },
+    { "scale", "Scale", 0.0f, static_cast<float> (scales.size() - 1), 0.0f, ParamKind::choice, "", 0.0f, scaleChoices },
+    { "root", "Root", 0.0f, 11.0f, 0.0f, ParamKind::choice, "", 0.0f, rootChoices },
+} };
+
+enum QuantiseParam : size_t
+{
+    quantiseModeParam,
+    quantiseStepsParam,
+    quantiseScaleParam,
+    quantiseRootParam,
+};
+
+const NodeDescriptor quantiseDescriptor { nodetype::quantise, "Quantise", oneSignalInput,       modulationOutput,
+                                          quantiseParams,     true,       NodeCategory::utility };
+
+class QuantiseNode final : public Node
+{
+public:
+    QuantiseNode()
+        : Node (quantiseDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& /*spec*/) override {}
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        const auto& out = context.audioOutputs[0];
+        const auto toScale = choiceOf (params(), quantiseModeParam, 2) == 1;
+        const auto steps = static_cast<float> (std::max (1L, std::lround (params().get (quantiseStepsParam))));
+        const auto mask =
+            scales[static_cast<size_t> (choiceOf (params(), quantiseScaleParam, static_cast<int> (scales.size())))]
+                .mask;
+        const auto root = choiceOf (params(), quantiseRootParam, 12);
+
+        for (int s = 0; s < context.numSamples; ++s)
+        {
+            const auto in = signalAt (context, 0, s);
+            write (out, s, toScale ? toScaleKey (in, root, mask) : std::round (in * steps) / steps);
+        }
+    }
+
+private:
+    // A pitch signal (Note Expression's) moved to the nearest key of the scale.
+    [[nodiscard]] static float toScaleKey (float in, int root, std::uint16_t mask) noexcept
+    {
+        const auto pitch = pitchSignalCentre + static_cast<double> (in) * pitchSignalRange;
+        const auto key = static_cast<int> (std::lround (std::clamp (pitch, -1000.0, 1000.0)));
+        return static_cast<float> (pitchSignal (lockToScale (key, root, mask, ScaleDirection::nearest)));
+    }
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// Slew (B3)
+
+constexpr std::array<ParamInfo, 2> slewParams { {
+    { "riseMs", "Rise", 0.0f, 10000.0f, 100.0f, ParamKind::continuous, "ms", 500.0f },
+    { "fallMs", "Fall", 0.0f, 10000.0f, 100.0f, ParamKind::continuous, "ms", 500.0f },
+} };
+
+const NodeDescriptor slewDescriptor { nodetype::slew, "Slew", oneSignalInput,       modulationOutput,
+                                      slewParams,     true,   NodeCategory::utility };
+
+class SlewNode final : public Node
+{
+public:
+    SlewNode()
+        : Node (slewDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& spec) override
+    {
+        m_sampleRate = spec.sampleRate;
+        reset();
+    }
+
+    void reset() noexcept override { m_started = false; }
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        const auto& out = context.audioOutputs[0];
+
+        // The most a sample moves: a whole swing from -1 to 1 takes the rise or fall time.
+        const auto limit = [this] (float ms)
+        {
+            return ms > 0.0f ? static_cast<float> (2.0 * msPerSecond / (static_cast<double> (ms) * m_sampleRate))
+                             : 2.0f;
+        };
+        const auto rise = limit (params().get (0));
+        const auto fall = limit (params().get (1));
+
+        for (int s = 0; s < context.numSamples; ++s)
+        {
+            const auto in = signalAt (context, 0, s);
+
+            if (! m_started)
+            {
+                m_value = in;
+                m_started = true;
+            }
+
+            m_value += std::clamp (in - m_value, -fall, rise);
+            write (out, s, m_value);
+        }
+    }
+
+private:
+    double m_sampleRate = 48000.0;
+    float m_value = 0.0f;
+    bool m_started = false; // the first sample starts where the input is
+};
+} // namespace
+
+void registerModulationUtilities (NodeRegistry& registry)
+{
+    registry.add (randomDescriptor, [] { return std::make_unique<RandomNode>(); });
+    registry.add (mathDescriptor, [] { return std::make_unique<MathNode>(); });
+    registry.add (curveDescriptor, [] { return std::make_unique<CurveNode>(); });
+    registry.add (quantiseDescriptor, [] { return std::make_unique<QuantiseNode>(); });
+    registry.add (slewDescriptor, [] { return std::make_unique<SlewNode>(); });
+}
+
+} // namespace dawg

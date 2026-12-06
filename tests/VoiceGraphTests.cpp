@@ -114,8 +114,8 @@ TEST_CASE ("a new Voice Instrument has a playable default voice graph", "[voice]
 
     CHECK (types
            == std::vector<juce::String> { nodetype::voiceInput, nodetype::noteExpression, nodetype::oscillator,
-                                          nodetype::adsr, nodetype::gain, nodetype::voiceOutput });
-    CHECK (voice.connections.size() == 6);
+                                          nodetype::random, nodetype::adsr, nodetype::gain, nodetype::voiceOutput });
+    CHECK (voice.connections.size() == 8);
 
     // Note Expression's pitch drives the oscillator at 100 %; the ADSR opens the gain from 0 % by +100 %.
     const auto& oscillator = nodeOfType (voice, nodetype::oscillator);
@@ -138,7 +138,7 @@ TEST_CASE ("graph commands with a voiceNodeId edit the voice graph", "[voice][co
     const auto trackNodes = setup.graph().nodes.size();
 
     setup.edit ("addNode", { { "type", nodetype::filter }, { "x", 10 }, { "y", 20 } });
-    REQUIRE (setup.voice().nodes.size() == 7);
+    REQUIRE (setup.voice().nodes.size() == 8);
     CHECK (setup.graph().nodes.size() == trackNodes);
     const auto filter = setup.voice().nodes.back().id;
 
@@ -171,11 +171,11 @@ TEST_CASE ("graph commands with a voiceNodeId edit the voice graph", "[voice][co
     CHECK (added.bypassed);
     CHECK (added.x == 5.0f);
     CHECK (added.modulations.at (1).param == "cutoff");
-    CHECK (setup.voice().connections.size() == 8);
+    CHECK (setup.voice().connections.size() == 10);
 
     setup.edit ("removeNode", { { "nodeId", filter } });
-    CHECK (setup.voice().nodes.size() == 6);
-    CHECK (setup.voice().connections.size() == 5);
+    CHECK (setup.voice().nodes.size() == 7);
+    CHECK (setup.voice().connections.size() == 7);
 }
 
 TEST_CASE ("a voice graph takes only nodes that can run per voice", "[voice][commands]")
@@ -241,7 +241,7 @@ TEST_CASE ("an MPE Synth converts to a Voice Instrument in place, as one undo st
     CHECK (node.params.empty());
     CHECK (node.modulations.empty());
     REQUIRE (node.voiceGraph != nullptr);
-    CHECK (node.voiceGraph->nodes.size() == 6);
+    CHECK (node.voiceGraph->nodes.size() == 7);
 
     // The notes in and the audio out stay connected; the modulation input goes.
     CHECK (converted.connections == connections);
@@ -274,7 +274,7 @@ TEST_CASE ("a duplicated track gets new ids for its voice graph", "[voice][comma
     CHECK (unique (ids));
 
     const auto& copy = *project.tracks[1]->graph.nodes.back().voiceGraph;
-    CHECK (copy.nodes.size() == 6);
+    CHECK (copy.nodes.size() == 7);
 
     for (const auto& connection : copy.connections)
     {
@@ -408,7 +408,7 @@ TEST_CASE ("a Voice Instrument chosen as a track's instrument gets the default v
 
     const auto& voice = nodeOfType (project.tracks[0]->graph, nodetype::voiceInstrument);
     REQUIRE (voice.voiceGraph != nullptr);
-    CHECK (voice.voiceGraph->nodes.size() == 6);
+    CHECK (voice.voiceGraph->nodes.size() == 7);
     CHECK (std::ranges::none_of (project.tracks[0]->graph.nodes,
                                  [] (const GraphNode& n) { return n.type == nodetype::mpeSynth; }));
 }

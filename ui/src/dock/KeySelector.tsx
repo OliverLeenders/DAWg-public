@@ -18,6 +18,7 @@ export function isKeyable(node: GraphNode, status?: PluginNodeStatus) {
     hasKeyDetector(node.type) ||
     node.type === NODE_TYPES.lfo ||
     node.type === NODE_TYPES.adsr ||
+    node.type === NODE_TYPES.random ||
     (node.type === NODE_TYPES.pluginEffect && !!status?.hasSidechain)
   );
 }

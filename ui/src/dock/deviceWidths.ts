@@ -39,6 +39,11 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.component]: { initial: 320, min: 200 },
   [NODE_TYPES.voiceInstrument]: { initial: 640, min: 520 },
   [NODE_TYPES.controller]: { initial: 260, min: 200 },
+  [NODE_TYPES.random]: { initial: 420, min: 240 },
+  [NODE_TYPES.math]: { initial: 300, min: 220 },
+  [NODE_TYPES.modCurve]: { initial: 300, min: 220 },
+  [NODE_TYPES.quantise]: { initial: 300, min: 220 },
+  [NODE_TYPES.slew]: { initial: 220, min: 200 },
 };
 
 /** The dock's modulation column (docs/design/macros-and-modulation-column.md, MC12): four macro knobs to a row, and the

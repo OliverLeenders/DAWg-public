@@ -757,6 +757,7 @@ void registerBuiltinNodes (NodeRegistry& registry)
     registry.add (pluginEffectDescriptor(), [] { return std::make_unique<PluginNode> (false); });
     registry.add (faustDescriptor(), [] { return std::make_unique<FaustNode> (nullptr, nullptr); });
     registerModulationNodes (registry);
+    registerModulationUtilities (registry);
     registerOscillator (registry);
     registerVoiceNodes (registry);
     registerSampler (registry);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, type GraphNode } from '../bridge/protocol';
 import { builtinItems } from '../components/PluginPicker';
-import { paramApplies } from './lfo';
+import { paramActive, paramApplies } from './lfo';
 
 const oscillator = (params: Record<string, number>): GraphNode => ({
   id: 1,
@@ -13,6 +13,21 @@ const oscillator = (params: Record<string, number>): GraphNode => ({
 });
 
 describe('parameters that apply', () => {
+  it("dims Random's timing in On trigger, its smoothing in Smooth, and Quantise's controls by mode", () => {
+    const random = (params: Record<string, number>): GraphNode => ({ ...oscillator(params), type: NODE_TYPES.random });
+    const quantise = (params: Record<string, number>): GraphNode => ({ ...oscillator(params), type: NODE_TYPES.quantise });
+    expect(paramActive(random({ mode: 0 }), 'rateMs')).toBe(false);
+    expect(paramActive(random({ mode: 1 }), 'rateMs')).toBe(true);
+    expect(paramApplies(random({ mode: 1, sync: 1 }), 'rateMs')).toBe(false);
+    expect(paramApplies(random({ mode: 1, sync: 1 }), 'cycle')).toBe(true);
+    expect(paramActive(random({ mode: 2 }), 'smoothMs')).toBe(false);
+    expect(paramActive(random({ mode: 0 }), 'smoothMs')).toBe(true);
+    expect(paramActive(random({ newPerPlay: 1 }), 'seed')).toBe(false);
+    expect(paramActive(quantise({}), 'steps')).toBe(true);
+    expect(paramActive(quantise({}), 'scale')).toBe(false);
+    expect(paramActive(quantise({ mode: 1 }), 'root')).toBe(true);
+  });
+
   it("shows the oscillator's pulse width, unison spread and phase only when they do something", () => {
     expect(paramApplies(oscillator({}), 'pulseWidth')).toBe(false);
     expect(paramApplies(oscillator({ waveform: 3 }), 'pulseWidth')).toBe(true);

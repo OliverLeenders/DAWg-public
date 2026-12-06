@@ -72,6 +72,22 @@ events on its note input: a CC (0..1), pitch bend (-1..1) or channel pressure (0
 of 0–500 ms so a 7-bit CC doesn't zipper. In a voice graph it starts each note from the controller's value when the
 note started, which the Voice Instrument keeps for every controller.
 
+**Random** (`dawg.random`; voice-instrument-roadmap.md, B1) takes notes and an audio trigger like the LFO. **On
+trigger** draws a value at each note start or rising trigger edge; **Stepped** draws one per period, at a rate in ms or
+a synced note length, restarting the period on a note; **Smooth** joins values by a Catmull-Rom curve at that rate.
+**Steps** quantises to 2–24 levels across -1..1, **Smoothing** (0–2000 ms, one-pole) glides the stepped modes' jumps,
+and **Zero** maps -1..1 as the LFO's does. Its values come from the node's seed (A3), so a note gets the same ones on
+every play unless **New per play** is on.
+
+The **modulation utilities** (B3) read modulation on signal inputs (A1) and give one modulation output, clamped to
+-1..1 where they compute: **Math** (`dawg.math`) scales, offsets and inverts In, then adds, multiplies, or takes the
+minimum or maximum with B (Off by default, since an unconnected B reads 0); **Curve** (`dawg.modCurve`) remaps In from
+-1..1 across its drawn curve (`modulationShape`, not cyclic), a straight line when none is drawn; **Quantise**
+(`dawg.quantise`) rounds to steps per unit, or treats In as a pitch signal (240 semitones a unit around C4) and moves it
+to the nearest key of a scale and root; **Slew** (`dawg.slew`) limits how fast its output follows, a whole swing from
+-1 to 1 taking the rise or fall time. All are modulation sources to the chain: they sit outside it, and the modulation
+column adds them.
+
 **(M5) Applying modulation.** Once per block, just before the target node runs, the engine samples each slot's
 source at the middle of the block, applies the target's polarity, multiplies by the depth and adds the result,
 scaled by the target's range or, for a very wide one, a smaller span it declares (plugin parameters are normalised 0..1), to a **base** value. Since 2026-11-09 a frequency is modulated in octaves and another skewed parameter along its knob (macros-and-modulation-column.md, MC1 to MC3); linear parameters keep this rule. Slots on one parameter sum

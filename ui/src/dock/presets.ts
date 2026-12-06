@@ -743,6 +743,37 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
     },
   ],
 
+  // Random (docs/design/voice-instrument-roadmap.md, B1, B2): Analog drift is a slow smooth wander, meant for an
+  // oscillator's fine tuning at a small depth (0.04 of its 200-cent range is +-8 cents). Cycles by their index in
+  // lfoCycleChoices: 7 is 1/16, 13 is 1/4.
+  [NODE_TYPES.random]: [
+    {
+      id: 'random-analog-drift',
+      name: 'Analog drift',
+      type: NODE_TYPES.random,
+      params: { mode: 2, sync: 0, rateMs: 3000, steps: 0, smoothMs: 0, zero: 1 },
+      description: 'A slow, smooth wander for pitch drift, different in every voice',
+    },
+    {
+      id: 'random-sample-hold-16',
+      name: 'Sample & Hold 1/16',
+      type: NODE_TYPES.random,
+      params: { mode: 1, sync: 1, cycle: 7, steps: 0, smoothMs: 0, zero: 1 },
+    },
+    {
+      id: 'random-per-note',
+      name: 'New Value per Note',
+      type: NODE_TYPES.random,
+      params: { mode: 0, steps: 0, smoothMs: 0, zero: 2 },
+    },
+    {
+      id: 'random-smooth-wander',
+      name: 'Smooth Wander 1/4',
+      type: NODE_TYPES.random,
+      params: { mode: 2, sync: 1, cycle: 13, steps: 0, smoothMs: 0, zero: 1 },
+    },
+  ],
+
   [NODE_TYPES.adsr]: [
     {
       id: 'adsr-pluck',
@@ -879,6 +910,11 @@ export function getPresetsForNode(type: string): { user: NodePreset[]; factory: 
   return { user, factory };
 }
 
+/** Whether a node type's drawn curve is its modulationShape, which its presets carry: an LFO's cycle, a Waveshaper's
+    curve, an Oscillator's Custom waveform and a Curve utility's remapping. */
+export const hasShape = (type: string) =>
+  type === NODE_TYPES.lfo || type === NODE_TYPES.waveshaper || type === NODE_TYPES.oscillator || type === NODE_TYPES.modCurve;
+
 /** Applies a preset to a graph node by batch-dispatching setNodeParam commands. */
 export function applyPreset(track: Track, node: GraphNode, preset: NodePreset) {
   // A Drum Synth kit is the whole node: what it doesn't set goes back to its default, and its pads come along (DR13).
@@ -892,7 +928,7 @@ export function applyPreset(track: Track, node: GraphNode, preset: NodePreset) {
 
   // A saved LFO preset carries its shape, and a Waveshaper preset its drawn curve; loading it replaces the node's
   // current one in the same undo step.
-  if (Array.isArray(preset.shape) && (node.type === NODE_TYPES.lfo || node.type === NODE_TYPES.waveshaper)) {
+  if (Array.isArray(preset.shape) && hasShape(node.type)) {
     commands.push({
       command: 'setModulationShape',
       args: {

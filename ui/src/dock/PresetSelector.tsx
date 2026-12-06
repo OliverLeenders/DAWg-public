@@ -1,7 +1,7 @@
 import { Bookmark, Check, ChevronDown, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NODE_TYPES, type GraphNode, type NodeTypeInfo, type Track } from '../bridge/protocol';
-import { applyPreset, deleteUserPreset, detectMatchingPreset, getPresetsForNode, loadUserPresets, saveUserPreset, type NodePreset } from './presets';
+import { applyPreset, deleteUserPreset, detectMatchingPreset, getPresetsForNode, hasShape, loadUserPresets, saveUserPreset, type NodePreset } from './presets';
 import { Button, IconButton } from '../ui/controls';
 import { padsOf } from './drumSynth';
 import { Menu } from '../ui/overlays';
@@ -81,7 +81,7 @@ export function PresetSelector({ track, node, info, compact = false }: PresetSel
         node.type,
         nameInput.trim(),
         currentParams,
-        node.type === NODE_TYPES.lfo || node.type === NODE_TYPES.waveshaper ? node.modulationShape ?? [] : undefined,
+        hasShape(node.type) ? node.modulationShape ?? [] : undefined,
         node.type === NODE_TYPES.drumSynth ? padsOf(node) : undefined,
       );
       setLastAppliedPreset(saved);

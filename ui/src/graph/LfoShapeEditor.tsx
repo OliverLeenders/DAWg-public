@@ -44,8 +44,11 @@ const presets: Record<string, CurvePoint[]> = {
   Square: [[0, 1, 1, 0], [Math.round(cycle * 0.5), -1, 1, 0], [cycle, 1, 0, 0]],
 };
 
-const pointsOf = (node: GraphNode): CurvePoint[] =>
-  node.modulationShape && node.modulationShape.length > 0 ? node.modulationShape : presets.Sine;
+/** A straight line from -1 to 1: the Curve utility's identity, which it plays with no curve drawn. */
+export const IDENTITY: CurvePoint[] = presets.Saw;
+
+const pointsOf = (node: GraphNode, fallback: CurvePoint[]): CurvePoint[] =>
+  node.modulationShape && node.modulationShape.length > 0 ? node.modulationShape : fallback;
 
 /** Keep the curve and its point markers clear of the canvas edges. */
 const PAD = 5;
@@ -66,11 +69,22 @@ const zeroOf = (node: GraphNode) =>
   Math.max(0, Math.min(2, Math.round(node.params.zero ?? 1)));
 
 /**
- * One cycle's curve with its presets: an LFO's shape, with its zero position, or an oscillator's Custom waveform
- * (docs/design/voice-instrument-roadmap.md, A7), which has none (`polarity` false).
+ * One cycle's curve with its presets: an LFO's shape, with its zero position, an oscillator's Custom waveform
+ * (docs/design/voice-instrument-roadmap.md, A7) or a Curve utility's remapping (B3), which have none (`polarity`
+ * false). `fallback` is what the node plays with no curve: the sine, or the Curve's straight line.
  */
-export function LfoShapeEditor({ track, node, polarity = true }: { track: Track; node: GraphNode; polarity?: boolean }) {
-  const [points, setPoints] = useState<CurvePoint[]>(() => pointsOf(node));
+export function LfoShapeEditor({
+  track,
+  node,
+  polarity = true,
+  fallback = SINE,
+}: {
+  track: Track;
+  node: GraphNode;
+  polarity?: boolean;
+  fallback?: CurvePoint[];
+}) {
+  const [points, setPoints] = useState<CurvePoint[]>(() => pointsOf(node, fallback));
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [size, setSize] = useState({ width: 0, height: 0 });
   const svg = useRef<SVGSVGElement>(null);
@@ -82,7 +96,7 @@ export function LfoShapeEditor({ track, node, polarity = true }: { track: Track;
   const preview = useRef(points);
 
   useEffect(() => {
-    const next = pointsOf(node);
+    const next = pointsOf(node, fallback);
     setPoints(next);
     preview.current = next;
     setSelected(new Set());

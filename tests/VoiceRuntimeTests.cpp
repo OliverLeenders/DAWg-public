@@ -720,9 +720,9 @@ TEST_CASE ("a Controller source follows a controller in each voice, from its val
     rig.edit ("setNodeParam", { { "nodeId", controller }, { "param", "smoothMs" }, { "value", 0.0 } });
     rig.edit ("connect", { { "fromNode", input }, { "fromPort", 0 }, { "toNode", controller }, { "toPort", 0 } });
     rig.edit ("connect",
-              { { "fromNode", controller }, { "fromPort", 0 }, { "toNode", rig.oscillatorId }, { "toPort", 1 } });
+              { { "fromNode", controller }, { "fromPort", 0 }, { "toNode", rig.oscillatorId }, { "toPort", 2 } });
     rig.edit ("setModulation",
-              { { "nodeId", rig.oscillatorId }, { "port", 1 }, { "param", "pitch" }, { "depth", 1.0 } });
+              { { "nodeId", rig.oscillatorId }, { "port", 2 }, { "param", "pitch" }, { "depth", 1.0 } });
     rig.start();
 
     // Bent before the note starts: no voice hears the event, but the note starts from it.
@@ -750,9 +750,9 @@ TEST_CASE ("Note Expression's Release velocity is the released note's", "[voice]
     VoiceRig rig ({ note });
     const auto expression = nodeOfType (rig.voice(), nodetype::noteExpression).id;
     rig.edit ("connect",
-              { { "fromNode", expression }, { "fromPort", 5 }, { "toNode", rig.oscillatorId }, { "toPort", 1 } });
+              { { "fromNode", expression }, { "fromPort", 5 }, { "toNode", rig.oscillatorId }, { "toPort", 2 } });
     rig.edit ("setModulation",
-              { { "nodeId", rig.oscillatorId }, { "port", 1 }, { "param", "pitch" }, { "depth", 0.1 } });
+              { { "nodeId", rig.oscillatorId }, { "port", 2 }, { "param", "pitch" }, { "depth", 0.1 } });
     rig.start();
     const auto output = render (rig.engine, 30000).left();
 

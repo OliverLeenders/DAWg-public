@@ -615,7 +615,9 @@ function DeviceCard({
         </span>
         {isFaust && status?.status === 'failed' && <span className="badge failed">Error</span>}
         {info && hasPresetsFor(node.type) && <PresetSelector key={`${track.id}:${node.id}`} track={track} node={node} info={info} compact />}
-        {(node.type === NODE_TYPES.lfo || node.type === NODE_TYPES.adsr) && <KeySelector track={track} node={node} label="Trigger" />}
+        {(node.type === NODE_TYPES.lfo || node.type === NODE_TYPES.adsr || node.type === NODE_TYPES.random) && (
+          <KeySelector track={track} node={node} label="Trigger" />
+        )}
         {isFaust && (
           // The code editor opens only from a Faust node (docs/design/phase11-faust-panels.md, section 5).
           <IconButton

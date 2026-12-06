@@ -8,12 +8,12 @@ import { drumParamApplies } from '../dock/drumSynth';
 /** Whether an LFO is tempo-synced. */
 export const lfoSynced = (node: GraphNode) => (node.params.sync ?? 0) >= 0.5;
 
-/** Whether a node's parameter applies in its current mode (always, for anything but an LFO, an oscillator or a Drum
-    Synth, whose pads show their own model's). */
+/** Whether a node's parameter applies in its current mode (always, for anything but an LFO or a Random, whose rate
+    or synced cycle shows, an oscillator or a Drum Synth, whose pads show their own model's). */
 export function paramApplies(node: GraphNode, paramId: string) {
   if (node.type === NODE_TYPES.oscillator) return oscillatorParamApplies(node, paramId);
   if (node.type === NODE_TYPES.drumSynth) return drumParamApplies(node, paramId);
-  if (node.type !== NODE_TYPES.lfo) return true;
+  if (node.type !== NODE_TYPES.lfo && node.type !== NODE_TYPES.random) return true;
   if (paramId === 'rateMs') return !lfoSynced(node);
   if (paramId === 'cycle') return lfoSynced(node);
   return true;
@@ -26,8 +26,13 @@ export function paramApplies(node: GraphNode, paramId: string) {
  */
 export function paramActive(node: GraphNode, paramId: string) {
   // A seed picks the random values unless they're new on every play; the Sampler's only for random takes (A3).
-  if (node.type === NODE_TYPES.oscillator || node.type === NODE_TYPES.sampler || node.type === NODE_TYPES.sampleVoice) {
-    const random = node.type === NODE_TYPES.oscillator || (node.params.takes ?? 0) >= 0.5;
+  if (
+    node.type === NODE_TYPES.oscillator ||
+    node.type === NODE_TYPES.random ||
+    node.type === NODE_TYPES.sampler ||
+    node.type === NODE_TYPES.sampleVoice
+  ) {
+    const random = node.type === NODE_TYPES.oscillator || node.type === NODE_TYPES.random || (node.params.takes ?? 0) >= 0.5;
     if (paramId === 'seed') return random && (node.params.newPerPlay ?? 0) < 0.5;
     if (paramId === 'newPerPlay') return random;
   }
@@ -43,6 +48,18 @@ export function paramActive(node: GraphNode, paramId: string) {
     return Math.round(node.params.velocity ?? 0) === 1;
   }
   if (node.type === NODE_TYPES.chord && paramId === 'strumOrder') return (node.params.strum ?? 0) > 0;
+  // Random's timing is the stepped modes', its smoothing the stepped ones' (On trigger and Stepped); Quantise's steps
+  // apply to Steps, its scale and root to Scale (voice-instrument-roadmap.md, B1, B3).
+  if (node.type === NODE_TYPES.random) {
+    const mode = Math.round(node.params.mode ?? 1);
+    if (paramId === 'sync' || paramId === 'rateMs' || paramId === 'cycle') return mode !== 0;
+    if (paramId === 'smoothMs') return mode !== 2;
+  }
+  if (node.type === NODE_TYPES.quantise) {
+    const scale = Math.round(node.params.mode ?? 0) === 1;
+    if (paramId === 'steps') return !scale;
+    if (paramId === 'scale' || paramId === 'root') return scale;
+  }
   return paramApplies(node, paramId);
 }
 

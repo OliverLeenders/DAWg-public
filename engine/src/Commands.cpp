@@ -674,7 +674,9 @@ void checkModulationTarget (const GraphNode& node, int port, const juce::String&
 }
 
 // A new Voice Instrument's voice graph (docs/design/phase12-voice-scope.md, V1), a playable synth: Note Expression's
-// pitch drives the oscillator, and an ADSR opens the gain from 0 % (docs/design/modulation.md, M2).
+// pitch drives the oscillator, and an ADSR opens the gain from 0 % (docs/design/modulation.md, M2). A Random source set
+// up as analog drift (a smooth wander every 3 s) feeds the oscillator's fine tuning at depth 0, to be turned up: 0.04
+// is the usual +-8 cents (docs/design/voice-instrument-roadmap.md, B2).
 [[nodiscard]] std::shared_ptr<const TrackGraph> makeDefaultVoiceGraph (Project& project)
 {
     constexpr float column = 220.0f;
@@ -687,7 +689,12 @@ void checkModulationTarget (const GraphNode& node, int port, const juce::String&
     const auto expression = add (nodetype::noteExpression, column, -row).id;
     auto& oscillator = add (nodetype::oscillator, 2.0f * column, -row);
     oscillator.modulations[0] = { "pitch", 1.0, true };
+    oscillator.modulations[1] = { "fine", 0.0, true };
     const auto oscillatorId = oscillator.id;
+    auto& drift = add (nodetype::random, column, -2.0f * row);
+    drift.params["mode"] = 2.0;      // Smooth
+    drift.params["rateMs"] = 3000.0; // a wander every 3 s
+    const auto driftId = drift.id;
     const auto adsr = add (nodetype::adsr, column, row).id;
     auto& gain = add (nodetype::gain, 3.0f * column, 0.0f);
     gain.params["amplitude"] = 0.0;
@@ -695,8 +702,11 @@ void checkModulationTarget (const GraphNode& node, int port, const juce::String&
     const auto gainId = gain.id;
     const auto output = add (nodetype::voiceOutput, 4.0f * column, 0.0f).id;
 
-    graph.connections = { { input, 0, expression, 0 },    { input, 0, adsr, 0 },  { expression, 0, oscillatorId, 0 },
-                          { oscillatorId, 0, gainId, 0 }, { adsr, 0, gainId, 1 }, { gainId, 0, output, 0 } };
+    graph.connections = {
+        { input, 0, expression, 0 },    { input, 0, adsr, 0 },          { expression, 0, oscillatorId, 0 },
+        { oscillatorId, 0, gainId, 0 }, { adsr, 0, gainId, 1 },         { gainId, 0, output, 0 },
+        { input, 0, driftId, 0 },       { driftId, 0, oscillatorId, 1 }
+    };
     return std::make_shared<const TrackGraph> (std::move (graph));
 }
 
@@ -4144,8 +4154,8 @@ void pasteParams (GraphNode& node, const juce::var& spec)
     if (type == nodetype::macros)
         node.macroNames = projectfile::macroNamesOf (spec);
 
-    // A pasted LFO keeps its shape and a pasted Waveshaper its drawn curve; other node types have none.
-    if ((type == nodetype::lfo || type == nodetype::waveshaper) && spec["modulationShape"].isArray())
+    // A pasted node keeps its drawn shape (an LFO's, a Waveshaper's, an Oscillator's, a Curve's); others have none.
+    if (nodetype::hasModulationShape (type) && spec["modulationShape"].isArray())
     {
         node.modulationShape = curveFromVar (spec["modulationShape"], -1.0, 1.0);
 
@@ -5572,33 +5582,34 @@ template <typename EditFn>
     if (! shape.empty() && (shape.front().time < 0 || shape.back().time > modulationShapeTicks))
         throw CommandError ("Shape points must be inside one cycle");
 
-    return updateGraph (
-        project, args,
-        [&] (GraphScope& scope, Project&)
-        {
-            auto& node = requireNode (scope.graph, nodeId);
+    return updateGraph (project, args,
+                        [&] (GraphScope& scope, Project&)
+                        {
+                            auto& node = requireNode (scope.graph, nodeId);
 
-            if (node.type != nodetype::lfo && node.type != nodetype::waveshaper && node.type != nodetype::oscillator)
-                throw CommandError ("Only LFO, Waveshaper and Oscillator nodes have a shape");
+                            if (! nodetype::hasModulationShape (node.type))
+                                throw CommandError ("Only LFO, Waveshaper, Oscillator and Curve nodes have a shape");
 
-            // A cycle (an LFO's, an oscillator's drawn waveform) ends where it starts.
-            const auto cyclic = node.type != nodetype::waveshaper;
+                            // A cycle (an LFO's, an oscillator's drawn waveform) ends where it starts; a remapping (the Waveshaper's,
+                            // the Curve's) doesn't.
+                            const auto cyclic = node.type == nodetype::lfo || node.type == nodetype::oscillator;
 
-            auto anchored = shape;
+                            auto anchored = shape;
 
-            if (! anchored.empty())
-            {
-                if (anchored.front().time > 0)
-                    anchored.insert (anchored.begin(),
-                                     CurvePoint { 0, anchored.front().value, CurveShape::linear, 0.0 });
+                            if (! anchored.empty())
+                            {
+                                if (anchored.front().time > 0)
+                                    anchored.insert (anchored.begin(),
+                                                     CurvePoint { 0, anchored.front().value, CurveShape::linear, 0.0 });
 
-                if (anchored.back().time < modulationShapeTicks)
-                    anchored.push_back ({ modulationShapeTicks, cyclic ? anchored.front().value : anchored.back().value,
-                                          CurveShape::linear, 0.0 });
-            }
+                                if (anchored.back().time < modulationShapeTicks)
+                                    anchored.push_back ({ modulationShapeTicks,
+                                                          cyclic ? anchored.front().value : anchored.back().value,
+                                                          CurveShape::linear, 0.0 });
+                            }
 
-            node.modulationShape = std::move (anchored);
-        });
+                            node.modulationShape = std::move (anchored);
+                        });
 }
 
 // Sets a built-in parameter where it is, without following links (setNodeParam does).

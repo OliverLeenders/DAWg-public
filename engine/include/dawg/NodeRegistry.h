@@ -192,6 +192,35 @@ inline constexpr const char* noteExpression = "dawg.noteExpression";
 inline constexpr const char* controller = "dawg.controller";
 
 /**
+    A modulation source with random values: new on each trigger, stepped at a rate, or joined by a smooth curve
+    (docs/design/voice-instrument-roadmap.md, B1).
+*/
+inline constexpr const char* random = "dawg.random";
+
+/**
+    A modulation utility: scales, offsets and inverts its input, and adds, multiplies or takes the minimum or maximum
+    with a second (docs/design/voice-instrument-roadmap.md, B3).
+*/
+inline constexpr const char* math = "dawg.math";
+
+/**
+    A modulation utility that remaps its input through a drawn curve, GraphNode::modulationShape
+    (docs/design/voice-instrument-roadmap.md, B3).
+*/
+inline constexpr const char* modCurve = "dawg.modCurve";
+
+/**
+    A modulation utility that quantises its input to steps or to the keys of a scale
+    (docs/design/voice-instrument-roadmap.md, B3).
+*/
+inline constexpr const char* quantise = "dawg.quantise";
+
+/**
+    A modulation utility that limits how fast its input rises and falls (docs/design/voice-instrument-roadmap.md, B3).
+*/
+inline constexpr const char* slew = "dawg.slew";
+
+/**
     A track's eight macro knobs, a modulation source whose knobs feed macro slots anywhere on the track
     (docs/design/macros-and-modulation-column.md, MC5). One per track, in the track's own graph.
 */
@@ -325,14 +354,28 @@ inline constexpr const char* pluginEffect = "dawg.pluginEffect";
 }
 
 /**
-    Returns true for the modulation source types (docs/design/modulation.md).
+    Returns true for the modulation source types (docs/design/modulation.md), the modulation utilities among them
+    (docs/design/voice-instrument-roadmap.md, B3): nodes outside a track's chain whose output is a modulation signal.
 
     @param type  A node type identifier.
     @return      True if the type produces a modulation signal.
 */
 [[nodiscard]] inline bool isModulationSource (const juce::String& type)
 {
-    return type == lfo || type == adsr || type == noteExpression || type == controller || type == macros;
+    return type == lfo || type == adsr || type == noteExpression || type == controller || type == macros
+           || type == random || type == math || type == modCurve || type == quantise || type == slew;
+}
+
+/**
+    Returns true for the node types whose drawn curve is GraphNode::modulationShape: the LFO's cycle, the Waveshaper's
+    curve, the Oscillator's Custom waveform and the Curve utility's remapping.
+
+    @param type  A node type identifier.
+    @return      True if the type has a drawn shape.
+*/
+[[nodiscard]] inline bool hasModulationShape (const juce::String& type)
+{
+    return type == lfo || type == waveshaper || type == oscillator || type == modCurve;
 }
 
 /**

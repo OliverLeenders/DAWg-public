@@ -129,6 +129,11 @@ const BUILTIN_FOLDERS: Record<string, FolderKey[]> = {
   [NODE_TYPES.adsr]: ['modulators'],
   [NODE_TYPES.noteExpression]: ['modulators'],
   [NODE_TYPES.controller]: ['modulators'],
+  [NODE_TYPES.random]: ['modulators'],
+  [NODE_TYPES.math]: ['modulators'],
+  [NODE_TYPES.modCurve]: ['modulators'],
+  [NODE_TYPES.quantise]: ['modulators'],
+  [NODE_TYPES.slew]: ['modulators'],
   [NODE_TYPES.macros]: ['modulators'],
   [NODE_TYPES.faust]: ['faust'],
 };

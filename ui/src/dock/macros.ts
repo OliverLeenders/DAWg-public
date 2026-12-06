@@ -114,7 +114,7 @@ export function signalRange(source: GraphNode | undefined, port: number): [numbe
     const neutral = neutralOf(source, port);
     return neutral === 1 ? [-1, 1] : neutral === 2 ? [-1, 0] : [0, 1];
   }
-  if (source.type === NODE_TYPES.lfo) {
+  if (source.type === NODE_TYPES.lfo || source.type === NODE_TYPES.random) {
     const zero = Math.round(source.params.zero ?? 1);
     return zero === 0 ? [-1, 0] : zero === 2 ? [0, 1] : [-1, 1];
   }

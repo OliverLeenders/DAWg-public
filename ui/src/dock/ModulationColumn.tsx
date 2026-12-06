@@ -27,21 +27,30 @@ const ADDABLE = [
   { type: NODE_TYPES.adsr, label: 'ADSR' },
   { type: NODE_TYPES.noteExpression, label: 'Note Expression' },
   { type: NODE_TYPES.controller, label: 'Controller' },
+  { type: NODE_TYPES.random, label: 'Random' },
+  { type: NODE_TYPES.math, label: 'Math' },
+  { type: NODE_TYPES.modCurve, label: 'Curve' },
+  { type: NODE_TYPES.quantise, label: 'Quantise' },
+  { type: NODE_TYPES.slew, label: 'Slew' },
 ];
+
+/** Chip labels by type; anything else is the Macros device. */
+const CHIP_NAMES: Record<string, string> = {
+  [NODE_TYPES.lfo]: 'LFO',
+  [NODE_TYPES.adsr]: 'ADSR',
+  [NODE_TYPES.noteExpression]: 'Expr',
+  [NODE_TYPES.controller]: 'Ctrl',
+  [NODE_TYPES.random]: 'Rnd',
+  [NODE_TYPES.math]: 'Math',
+  [NODE_TYPES.modCurve]: 'Curve',
+  [NODE_TYPES.quantise]: 'Quant',
+  [NODE_TYPES.slew]: 'Slew',
+};
 
 /** A source's chip label: "LFO 2", "ADSR", "Expr", "Macros". */
 function chipLabel(node: GraphNode, all: GraphNode[]) {
   const same = all.filter((n) => n.type === node.type);
-  const base =
-    node.type === NODE_TYPES.lfo
-      ? 'LFO'
-      : node.type === NODE_TYPES.adsr
-        ? 'ADSR'
-        : node.type === NODE_TYPES.noteExpression
-          ? 'Expr'
-          : node.type === NODE_TYPES.controller
-            ? 'Ctrl'
-            : 'Macros';
+  const base = CHIP_NAMES[node.type] ?? 'Macros';
   return node.type === NODE_TYPES.lfo || same.length > 1 ? `${base} ${same.indexOf(node) + 1}` : base;
 }
 

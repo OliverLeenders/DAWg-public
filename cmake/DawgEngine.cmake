@@ -35,6 +35,7 @@ set(DAWG_ENGINE_SOURCES
     "${DAWG_ENGINE_DIR}/src/MidiInput.cpp"
     "${DAWG_ENGINE_DIR}/src/Model.cpp"
     "${DAWG_ENGINE_DIR}/src/ModulationNodes.cpp"
+    "${DAWG_ENGINE_DIR}/src/ModulationUtilities.cpp"
     "${DAWG_ENGINE_DIR}/src/MpeEncoder.cpp"
     "${DAWG_ENGINE_DIR}/src/Node.cpp"
     "${DAWG_ENGINE_DIR}/src/Onsets.cpp"

@@ -1,6 +1,6 @@
 # Plan: what the Voice Instrument is missing
 
-Status: **in progress** (2026-12-06). A1–A8 are built; the rest is a proposal. The architecture items, A1–A8,
+Status: **in progress** (2026-12-06). A1–A8 and B1–B3 are built; the rest is a proposal. The architecture items, A1–A8,
 come first; the features in phases B–E are built on them. Each item is sized S (a day or less), M (two to four days)
 or L (a week or more).
 
@@ -181,10 +181,13 @@ and a port, which need no migration: a missing parameter takes its default.
 
    Each mode has a **Steps** quantiser (off, or 2–24 levels), **Smoothing** in ms for the stepped modes, and a
    **Zero** setting like the LFO's (bipolar or unipolar). In a voice graph every voice has its own generator (A3).
-   **M.**
+   **M.** *Built* (`dawg.random`, ModulationUtilities.cpp; modulation.md): Steps is a choice of Off or 2–24 levels;
+   Smooth is a Catmull-Rom curve through the values; a note start (not a tied one, A6) draws a value and restarts the
+   period in every mode. It has the LFO's audio trigger, so a key send can drive it.
 2. **(B2) Drift.** Not a separate node: **Smooth** mode with a slow rate and a small depth on the oscillator's pitch is
    analog drift, independent per voice. It gets a preset, **Analog drift** (a rate around 2–5 s and depth around
-   ±8 cents), and the voice graph template gains it, at depth 0. **S.**
+   ±8 cents), and the voice graph template gains it, at depth 0. **S.** *Built:* the preset is Smooth at 3000 ms; the
+   template's Random feeds the oscillator's Fine (its second slot) at depth 0, where 0.04 is ±8 cents.
 3. **(B3) Modulation utilities,** each with signal inputs (A1) and one output:
    * **Math:** scale, offset, invert, a second input to add or multiply (A5), min and max.
    * **Curve:** remaps its input through a drawn curve, using the LFO's editor. Key tracking with a bend is Note
@@ -192,7 +195,11 @@ and a port, which need no migration: a missing parameter takes its default.
    * **Quantise:** to steps, or to the semitones of a scale.
    * **Slew:** separate rise and fall times, for lag and portamento-like smoothing.
 
-   **M** for the four.
+   **M** for the four. *Built* (`dawg.math`, `dawg.modCurve`, `dawg.quantise`, `dawg.slew`; modulation.md): Math's
+   second input combines by a choice (Off, Add, Multiply, Minimum, Maximum), Off by default since an unconnected
+   input reads 0; Curve uses the LFO's editor without its zero position, a straight line until drawn; Quantise's
+   Scale mode reads a pitch signal; Slew is a rate limiter, a full swing taking the rise or fall time. They have no
+   slot pool of their own; their inputs are the way in.
 4. **(B4) Controller source and release velocity** (A4): the node and the Note Expression output, with the graph
    view's labels. **S.**
 5. **(B5) Voice info:** a source with the voice's slot index, an alternating value (round robin) and its unison index

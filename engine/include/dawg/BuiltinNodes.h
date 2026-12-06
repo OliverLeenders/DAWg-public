@@ -53,6 +53,14 @@ void registerSplitNodes (NodeRegistry& registry);
 void registerModulationNodes (NodeRegistry& registry);
 
 /**
+    Registers the Random source and the modulation utilities, Math, Curve, Quantise and Slew
+    (docs/design/voice-instrument-roadmap.md, B1 to B3). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add them to.
+*/
+void registerModulationUtilities (NodeRegistry& registry);
+
+/**
     Makes a Macros device's instance in a voice slot follow the track's (docs/design/macros-and-modulation-column.md,
     MC8): it reads the knob values from `leader`, so their automation and MIDI reach every voice, and ramps them itself.
     Does nothing if either isn't a Macros device.

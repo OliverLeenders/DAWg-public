@@ -105,6 +105,8 @@ describe('sources', () => {
   it('knows the range each source covers', () => {
     expect(signalRange(node(1, NODE_TYPES.lfo, { params: { zero: 2 } }), 0)).toEqual([0, 1]);
     expect(signalRange(node(1, NODE_TYPES.lfo), 0)).toEqual([-1, 1]);
+    expect(signalRange(node(1, NODE_TYPES.random, { params: { zero: 0 } }), 0)).toEqual([-1, 0]);
+    expect(signalRange(node(1, NODE_TYPES.math), 0)).toEqual([-1, 1]);
     expect(signalRange(node(1, NODE_TYPES.adsr), 0)).toEqual([0, 1]);
     expect(signalRange(node(1, NODE_TYPES.macros, { params: { neutral3: 2 } }), 2)).toEqual([-1, 0]);
   });
