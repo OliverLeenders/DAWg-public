@@ -173,10 +173,11 @@ export function mappedDepth(param: ParamDescriptor, from: number, to: number, ne
   return neutral === 2 ? -depth : depth;
 }
 
-/** A node's first modulation input with no cable and no slot, for a source dragged onto one of its knobs (MC13). */
+/** A node's first modulation slot with no cable and no assignment, for a source dragged onto one of its knobs (MC13):
+    never a signal port, which the node reads itself (docs/design/voice-instrument-roadmap.md, A1). */
 export function freeModulationPort(graph: TrackGraph, node: GraphNode, info: NodeTypeInfo | undefined): number | undefined {
   const used = new Set(Object.keys(node.modulations ?? {}).map(Number));
   for (const c of Object.values(graph.connections)) if (c.toNode === node.id) used.add(c.toPort);
-  const index = (info?.inputs ?? []).findIndex((port, i) => port.type === 'modulation' && !used.has(i));
+  const index = (info?.inputs ?? []).findIndex((port, i) => port.type === 'modulation' && !port.signal && !used.has(i));
   return index >= 0 ? index : undefined;
 }

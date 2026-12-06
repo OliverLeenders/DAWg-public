@@ -25,6 +25,12 @@ export function paramApplies(node: GraphNode, paramId: string) {
  * velocity is "Fixed", the Chord's strum order only when it strums.
  */
 export function paramActive(node: GraphNode, paramId: string) {
+  // A seed picks the random values unless they're new on every play; the Sampler's only for random takes (A3).
+  if (node.type === NODE_TYPES.oscillator || node.type === NODE_TYPES.sampler || node.type === NODE_TYPES.sampleVoice) {
+    const random = node.type === NODE_TYPES.oscillator || (node.params.takes ?? 0) >= 0.5;
+    if (paramId === 'seed') return random && (node.params.newPerPlay ?? 0) < 0.5;
+    if (paramId === 'newPerPlay') return random;
+  }
   if ((node.type === NODE_TYPES.arpeggiator || node.type === NODE_TYPES.noteRepeat) && paramId === 'fixedVelocity') {
     return Math.round(node.params.velocity ?? 0) === 1;
   }

@@ -108,8 +108,15 @@ namespace
     juce::Array<juce::var> result;
 
     for (const auto& port : ports)
-        result.add (makeObject (
-            { { "type", portTypeName (port.type) }, { "name", port.name }, { "channels", port.channels } }));
+    {
+        auto entry =
+            makeObject ({ { "type", portTypeName (port.type) }, { "name", port.name }, { "channels", port.channels } });
+
+        if (port.type == PortType::modulation && port.signal)
+            entry.getDynamicObject()->setProperty ("signal", true);
+
+        result.add (entry);
+    }
 
     return result;
 }

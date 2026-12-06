@@ -47,7 +47,7 @@ constexpr auto samplesPerBeat = 24000;
 // A track playing a Sampler instrument, with velocity not affecting the level.
 struct SamplerRig
 {
-    explicit SamplerRig (std::initializer_list<juce::var> notes)
+    explicit SamplerRig (const std::vector<juce::var>& notes)
     {
         auto setup = projectWithClip();
         trackId = setup.trackId;
@@ -554,6 +554,48 @@ TEST_CASE ("takes play in turn, or at random never twice in a row", "[sampler]")
         if (! random)
             CHECK_FALSE (second[0]);
     }
+}
+
+TEST_CASE ("random takes are the same on every play, until the seed changes", "[sampler]")
+{
+    // Eight notes over four takes, which start a quarter of the ramp apart: each note's level tells its take.
+    const auto takes = [] (std::initializer_list<std::pair<const char*, double>> settings)
+    {
+        std::vector<juce::var> notes;
+
+        for (int note = 0; note < 8; ++note)
+            notes.push_back (noteArgs (note * ticksPerBeat, ticksPerBeat / 4, 60));
+
+        SamplerRig rig (notes);
+
+        for (int take = 0; take < 4; ++take)
+            rig.addFile ("take " + juce::String (take));
+
+        for (int take = 1; take < 4; ++take)
+            rig.edit ("setSampleZone", { { "zoneId", rig.sampler().sampleZones[static_cast<size_t> (take)].id },
+                                         { "start", take * sampleFrames / 4 } });
+
+        rig.edit ("setNodeParam", { { "param", "takes" }, { "value", 1.0 } });
+
+        for (const auto& [param, value] : settings)
+            rig.edit ("setNodeParam", { { "param", param }, { "value", value } });
+
+        const auto output = rig.play (8 * samplesPerBeat);
+        std::vector<float> result;
+
+        for (int note = 0; note < 8; ++note)
+            result.push_back (output[static_cast<size_t> (note * samplesPerBeat + 100)]);
+
+        return result;
+    };
+
+    const auto first = takes ({});
+    CHECK (std::ranges::adjacent_find (first) == first.end()); // never the same take twice in a row
+    CHECK (takes ({}) == first);
+
+    const auto reseeded = takes ({ { "seed", 5.0 } });
+    CHECK (reseeded != first);
+    CHECK (takes ({ { "seed", 5.0 } }) == reseeded);
 }
 
 TEST_CASE ("in Keep length a zone plays renders at its keys' pitches, as long as the sample", "[sampler][stretch]")

@@ -142,7 +142,7 @@ function Ports({
             />
             {side === 'in' && isFolded(index, widths) && <span className="graph-fold" title={FOLD_TITLE} aria-label={FOLD_TITLE} />}
             {editable && port.type !== 'any' ? <EditablePort port={port} index={index} {...editable} /> : <span>{port.name}</span>}
-            {side === 'in' && port.type === 'modulation' && modulationTarget?.(index)}
+            {side === 'in' && port.type === 'modulation' && !port.signal && modulationTarget?.(index)}
           </div>
         );
       })}
@@ -389,7 +389,8 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
 
   const inputs = (info?.inputs ?? []).map((port, index) => ({ port, index }));
   const outputs = (info?.outputs ?? []).map((port, index) => ({ port, index }));
-  const modulationPorts = inputs.filter(({ port }) => port.type === 'modulation');
+  // The pool's slots (modulation.md, M2); a signal port is always shown, by its name, as an audio input is (A1).
+  const modulationPorts = inputs.filter(({ port }) => port.type === 'modulation' && !port.signal);
   const used = new Set<number>();
 
   for (const connection of connections) {
@@ -406,7 +407,10 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
   const ownPorts = node.component !== undefined || node.type === NODE_TYPES.componentOutput;
   const visibleInputs = ownPorts
     ? inputs
-    : [...inputs.filter(({ port }) => port.type !== 'modulation'), ...visibleModulationPorts.sort((a, b) => a.index - b.index)];
+    : [
+        ...inputs.filter(({ port }) => port.type !== 'modulation' || port.signal),
+        ...visibleModulationPorts.sort((a, b) => a.index - b.index),
+      ];
   const targets = node.plugin
     ? pluginParameterState.params
     : (info?.params ?? [])

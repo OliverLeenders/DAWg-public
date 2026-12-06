@@ -950,9 +950,11 @@ private:
     {
         for (const auto& [port, slot] : graphNode.modulations)
         {
-            // An inactive slot stays compiled at no depth, so its parameter goes back to its base.
+            // An inactive slot stays compiled at no depth, so its parameter goes back to its base. A signal port is
+            // the node's to read, never a slot (A1).
             if (slot.param.isEmpty() || port < 0 || static_cast<size_t> (port) >= descriptor.inputs.size()
-                || descriptor.inputs[static_cast<size_t> (port)].type != PortType::modulation)
+                || descriptor.inputs[static_cast<size_t> (port)].type != PortType::modulation
+                || descriptor.inputs[static_cast<size_t> (port)].signal)
                 continue;
 
             auto modulation = resolveModulationTarget (graphNode, descriptor, node, slot.param);
@@ -2388,6 +2390,9 @@ std::shared_ptr<Node> GraphCompiler::instance (const InstanceKey& key, const Gra
         if (result == nullptr)
             return nullptr;
 
+        // Every voice slot's copy shares the identity: a note's random values don't depend on its slot (A3).
+        result->setRandomIdentity (
+            mixSeed (static_cast<juce::uint64> (key.track), static_cast<juce::uint64> (key.node)));
         result->prepare (m_spec);
 
         if (auto plugin = std::dynamic_pointer_cast<PluginNode> (result);

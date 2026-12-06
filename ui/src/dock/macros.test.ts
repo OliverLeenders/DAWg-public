@@ -115,4 +115,10 @@ describe('sources', () => {
     const g = graph([node(1, NODE_TYPES.lfo), target], [[1, 0, 3, 1]]);
     expect(freeModulationPort(g, target, info)).toBe(3);
   });
+
+  it('never picks a signal port, which is not a slot', () => {
+    const info = { inputs: [{ type: 'modulation', name: 'Rate', signal: true }, { type: 'modulation', name: 'Mod' }] } as NodeTypeInfo;
+    const target = node(3, NODE_TYPES.filter);
+    expect(freeModulationPort(graph([target]), target, info)).toBe(1);
+  });
 });

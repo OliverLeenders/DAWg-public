@@ -184,6 +184,7 @@ private:
         bool fading = false;             // its output fades out, ending at fadeEnd
         int fadeEnd = 0;                 // block offset (may lie beyond the block)
         bool starting = false;           // a note waits to start at startAt, after the fade if there is one
+        ObjectId noteId = 0;             // the note that starts or plays, which seeds the nodes' random sources
         int startAt = 0;                 // block offset (may lie beyond the block)
         juce::int64 releasedSamples = 0; // since its note was released
         juce::int64 silentSamples = 0;   // since its output last rose above the threshold
@@ -258,6 +259,7 @@ private:
             startFade (slot, event.sampleOffset);
 
         slot.starting = true;
+        slot.noteId = event.noteId;
         slot.startAt = slot.fading ? std::max (event.sampleOffset, slot.fadeEnd) : event.sampleOffset;
 
         // A note starting while the pedal is down is sustained from the start.
@@ -464,7 +466,10 @@ private:
         auto& slot = m_slots[index];
 
         for (auto* node : voice.slots[index].nodes)
+        {
+            node->seedForNote (slot.noteId);
             node->reset();
+        }
 
         slot.starting = false;
         slot.running = true;

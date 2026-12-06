@@ -14,6 +14,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <optional>
 
 // The Sampler (docs/design/sampler-midi-delay-limiter.md, section 4): a sample per note, chosen by the note's key and
 // velocity from the node's zones and read with cubic interpolation, through the zone's own envelope. The Sampler
@@ -34,13 +35,16 @@ constexpr std::array<const char*, 2> pitchModeChoices { "Tape", "Keep length" };
 constexpr std::array<const char*, 2> takeChoices { "In turn", "Random" };
 constexpr size_t mostTakes = 64; // takes of one zone counted when a note picks one
 
-constexpr std::array<ParamInfo, 5> samplerParams { {
+constexpr std::array<ParamInfo, 7> samplerParams { {
     { "pitch", "Pitch", -120.0f, 120.0f, 0.0f, ParamKind::continuous, "st" },
     { "level", "Level", -60.0f, 12.0f, 0.0f, ParamKind::continuous, "dB" },
     { "velocity", "Vel. amount", 0.0f, 100.0f, 100.0f, ParamKind::continuous,
       "%" }, // how much velocity changes the level
     { "pitchMode", "Pitch mode", 0.0f, 1.0f, 0.0f, ParamKind::choice, "", 0.0f, pitchModeChoices },
     { "takes", "Takes", 0.0f, 1.0f, 0.0f, ParamKind::choice, "", 0.0f, takeChoices },
+    // Random takes' seed (docs/design/voice-instrument-roadmap.md, A3).
+    { "seed", "Seed", 0.0f, 999.0f, 0.0f, ParamKind::integer },
+    { "newPerPlay", "New per play", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
 } };
 
 enum SamplerParam : size_t
@@ -50,6 +54,8 @@ enum SamplerParam : size_t
     velocityParam,
     pitchModeParam,
     takesParam,
+    seedParam,
+    newPerPlayParam,
 };
 
 constexpr std::array<PortInfo, 1> notesPort { { { PortType::events, "Notes" } } };
@@ -564,6 +570,20 @@ private:
     std::array<Window, 4> m_windows {};    // each grain's reads, and the loop's early side of each
 };
 
+// The seed a note's random takes come from (docs/design/voice-instrument-roadmap.md, A3), or none to play them in turn:
+// the same for a note on every play, from the node's seed, unless it is set to new ones per play.
+[[nodiscard]] std::optional<juce::uint64> takeSeed (const Node& node, ObjectId noteId) noexcept
+{
+    const auto& params = node.params();
+
+    if (params.get (takesParam) < 0.5f)
+        return std::nullopt;
+
+    const auto own =
+        params.get (newPerPlayParam) >= 0.5f ? freshSeed() : static_cast<juce::uint64> (params.get (seedParam));
+    return mixSeed (node.randomSeed (own), static_cast<juce::uint64> (noteId));
+}
+
 // The sound of one note: a strand for each layer that holds it, each the first zone of its layer that does, or one of
 // that zone's takes (docs/design/sampler-mapping.md, TL1, TL2).
 class SampleSound
@@ -595,7 +615,8 @@ public:
     }
 
     // Starts the note in each layer that holds it. No such layer leaves it silent.
-    void start (const CompiledNote& note, float velocitySensitivity, bool randomTakes) noexcept
+    // `seed` decides the random takes (A3); none plays them in turn.
+    void start (const CompiledNote& note, float velocitySensitivity, std::optional<juce::uint64> seed) noexcept
     {
         stop();
 
@@ -606,6 +627,10 @@ public:
         const auto velocity = static_cast<int> (std::lround (note.velocity * 127.0f));
         const auto& zones = m_map->zones;
         std::array<bool, static_cast<size_t> (maxChokeGroup) + 1> counted {};
+        std::optional<Random> random;
+
+        if (seed.has_value())
+            random.emplace (*seed);
 
         for (auto layer = 1; layer <= maxSampleLayers; ++layer)
         {
@@ -626,7 +651,7 @@ public:
 
             const auto index = static_cast<size_t> (first - zones.begin());
             auto& strand = m_strands[static_cast<size_t> (layer - 1)];
-            strand.start (zones[takes[pickTake (index, count, randomTakes)]], note, velocitySensitivity);
+            strand.start (zones[takes[pickTake (index, count, random)]], note, velocitySensitivity);
 
             // A note counts once in each choke group, so its own layers don't choke each other (TL3).
             if (const auto group = strand.chokeGroup(); group > 0)
@@ -679,7 +704,7 @@ private:
     }
 
     // Which of `count` takes plays: the next in turn, or any but the last at random (TL2).
-    [[nodiscard]] size_t pickTake (size_t first, size_t count, bool random) const noexcept
+    [[nodiscard]] size_t pickTake (size_t first, size_t count, std::optional<Random>& random) const noexcept
     {
         if (count <= 1 || first >= m_map->takes.size())
             return 0;
@@ -687,14 +712,10 @@ private:
         auto& last = m_map->takes[first];
         size_t pick = 0;
 
-        if (random)
+        if (random.has_value())
         {
-            auto& state = m_map->random;
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
             const auto previous = last == 0 ? count : static_cast<size_t> (last - 1);
-            pick = static_cast<size_t> (state % (previous < count ? count - 1 : count));
+            pick = random->below (static_cast<std::uint32_t> (previous < count ? count - 1 : count));
 
             if (previous < count && pick >= previous)
                 ++pick;
@@ -777,7 +798,7 @@ public:
 
                 if (const auto started = m_voices.handle (event); started.has_value() && event.note != nullptr)
                     m_sounds[*started].start (*event.note, params().get (velocityParam) / 100.0f,
-                                              params().get (takesParam) >= 0.5f);
+                                              takeSeed (*this, event.noteId));
             }
         }
 
@@ -915,8 +936,7 @@ private:
                 if (event.note != nullptr)
                 {
                     m_notePitch = event.note->pitch;
-                    m_sound.start (*event.note, params().get (velocityParam) / 100.0f,
-                                   params().get (takesParam) >= 0.5f);
+                    m_sound.start (*event.note, params().get (velocityParam) / 100.0f, takeSeed (*this, event.noteId));
                     m_held = true;
                 }
                 break;

@@ -683,6 +683,9 @@ struct StringRig
         const auto out = of (voice(), nodetype::voiceOutput);
 
         edit ("setNodeParam", { { "nodeId", oscillator }, { "param", "waveform" }, { "value", 4.0 } });
+        // The burst's noise is the same on every play (voice-instrument-roadmap.md, A3), so it's chosen: a high note's
+        // measured pitch depends on the burst, by a few cents, and with some bursts by an octave.
+        edit ("setNodeParam", { { "nodeId", oscillator }, { "param", "seed" }, { "value", 1.0 } });
         edit ("setNodeParam", { { "nodeId", envelope }, { "param", "attackMs" }, { "value", 0.0 } });
         edit ("setNodeParam", { { "nodeId", envelope }, { "param", "decayMs" }, { "value", 5.0 } });
         edit ("setNodeParam", { { "nodeId", envelope }, { "param", "sustain" }, { "value", 0.0 } });

@@ -1,5 +1,6 @@
 #include "TestUtils.h"
 #include "dawg/BuiltinNodes.h"
+#include "dawg/Modulation.h"
 #include "dawg/PluginNode.h"
 #include "dawg/ProjectFile.h"
 
@@ -70,12 +71,63 @@ private:
     std::unique_ptr<Node> m_delay;
 };
 
+// A modulation source: 0.25 plus a ramp up by 1 over a block, or only 0.25 when `ramp` is off.
+template <bool ramp>
+class LevelNode final : public Node
+{
+public:
+    static constexpr std::array<PortInfo, 1> output { { { PortType::modulation, "Mod", 1 } } };
+    static inline const NodeDescriptor descriptor { ramp ? "test.ramp" : "test.level", "Level", {}, output, {} };
+
+    LevelNode()
+        : Node (descriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& /*spec*/) override {}
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        for (auto* channel : context.audioOutputs[0])
+            for (int i = 0; i < context.numSamples; ++i)
+                channel[i] = 0.25f + (ramp ? static_cast<float> (i) / static_cast<float> (blockSize) : 0.0f);
+    }
+};
+
+// Plays its signal input (docs/design/voice-instrument-roadmap.md, A1) as audio, beside a pool of slots for its one
+// parameter.
+constexpr std::array<PortInfo, 1> signalPort { { { PortType::modulation, "Signal", 1, true } } };
+constexpr auto signalReaderInputs = withModulationInputs (signalPort);
+constexpr std::array<ParamInfo, 1> amountParam { { { "amount", "Amount", 0.0f, 1.0f, 0.5f } } };
+const NodeDescriptor signalReaderDescriptor { "test.signalReader", "Signal reader", signalReaderInputs, stereo,
+                                              amountParam };
+
+class SignalReaderNode final : public Node
+{
+public:
+    SignalReaderNode()
+        : Node (signalReaderDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& /*spec*/) override {}
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        for (auto* channel : context.audioOutputs[0])
+            std::copy_n (context.audioInputs[0][0], context.numSamples, channel);
+    }
+};
+
 [[nodiscard]] NodeRegistry testRegistry()
 {
     NodeRegistry registry;
     registerBuiltinNodes (registry);
     registry.add (impulseDescriptor, [] { return std::make_unique<ImpulseNode>(); });
     registry.add (latencyDescriptor, [] { return std::make_unique<LatencyNode>(); });
+    registry.add (LevelNode<false>::descriptor, [] { return std::make_unique<LevelNode<false>>(); });
+    registry.add (LevelNode<true>::descriptor, [] { return std::make_unique<LevelNode<true>>(); });
+    registry.add (signalReaderDescriptor, [] { return std::make_unique<SignalReaderNode>(); });
     return registry;
 }
 
@@ -161,6 +213,36 @@ TEST_CASE ("parallel paths with different latency are aligned", "[compiler][late
 
     for (int i = 0; i < blockSize; ++i)
         CHECK_THAT (buffer.left()[static_cast<size_t> (i)], WithinAbs (i == testLatency ? 2.0 : 0.0, 1.0e-6));
+}
+
+TEST_CASE ("a signal port reads its sources' sum per sample, and is never a slot", "[compiler][modulation]")
+{
+    // Two sources sum on the signal port (A1); a slot left on it compiles to nothing, while one on the pool compiles.
+    TrackGraph graph;
+    graph.nodes = { node (1, "test.level"), node (2, "test.ramp"), node (3, "test.signalReader"),
+                    node (4, nodetype::trackOutput) };
+    graph.connections = { { 1, 0, 3, 0 }, { 2, 0, 3, 0 }, { 1, 0, 3, 1 }, { 3, 0, 4, 0 } };
+    graph.nodes[2].modulations[0] = { "amount", 1.0, true };
+    graph.nodes[2].modulations[1] = { "amount", 1.0, true };
+
+    const auto registry = testRegistry();
+    GraphCompiler compiler (registry);
+    const auto compiled = compiler.compile (projectWithGraph (graph), spec);
+    const auto& steps = compiled->tracks[0].steps;
+    const auto reader =
+        std::ranges::find_if (steps, [] (const auto& step)
+                              { return step.node != nullptr && &step.node->descriptor() == &signalReaderDescriptor; });
+    REQUIRE (reader != steps.end());
+    REQUIRE (reader->modulations.size() == 1);
+    CHECK (reader->modulations[0].port == 1);
+
+    AudioEngine engine;
+    engine.setEngine (compiled);
+    const auto buffer = render (engine, blockSize);
+
+    for (const auto i : { 0, blockSize / 2, blockSize - 1 })
+        CHECK_THAT (buffer.left()[static_cast<size_t> (i)],
+                    WithinAbs (0.5 + static_cast<double> (i) / blockSize, 1.0e-6));
 }
 
 TEST_CASE ("an Output to track reaches its output track in step with the track", "[compiler][latency][outputs]")

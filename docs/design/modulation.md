@@ -29,6 +29,11 @@ while something is connected (`pruneModulationSlots`); `setModulation` with an e
 start at depth 0, so assigning a target does not change the sound until the depth is raised. The graph view shows the
 used slots plus the first free one.
 
+A node may also declare **signal ports** among its ordinary inputs (`PortInfo::signal`; voice-instrument-roadmap.md,
+A1): modulation ports it reads itself, per sample, from `ProcessContext::audioInputs`, where the engine sums their
+sources as it does a slot's. A signal port is never a slot: it has no target, and the graph view always shows it, by
+its name.
+
 A built-in parameter can be a target unless it is a choice, a toggle or marked not modulatable
 (`ParamInfo::modulatable`, `acceptsModulation()`). The gain's dB is such a trim: its Amplitude, 0..200 % around a
 default of 100 %, is the one target, so tremolo, ducking and an amp envelope all use it. An envelope that opens a gain

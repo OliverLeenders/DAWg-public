@@ -188,18 +188,24 @@ TEST_CASE ("the oscillator's noise is white and within range", "[oscillator][dsp
     CHECK_THAT (rms (out), WithinAbs (1.0 / std::sqrt (3.0), 0.02)); // uniform in -1..1
 }
 
-TEST_CASE ("random phase starts each note's unison copies at new phases", "[oscillator]")
+TEST_CASE ("random phase starts each note's unison copies at new phases, the same on every play", "[oscillator]")
 {
-    // Starts are the first block and each reset (a new note in a voice slot).
-    const auto starts = [] (float randomPhase)
+    // Starts are the first block and each reset (a new note in a voice slot). Notes 1, 2, 3 play in turn.
+    const auto starts = [] (float randomPhase, std::initializer_list<std::pair<const char*, float>> more = {})
     {
-        const Oscillator osc ({ { "waveform", 0.0f }, { "unison", 4.0f }, { "randomPhase", randomPhase } });
+        Oscillator osc ({ { "waveform", 0.0f }, { "unison", 4.0f }, { "randomPhase", randomPhase } });
+
+        for (const auto& [id, value] : more)
+            osc.node->params().set (static_cast<size_t> (osc.node->descriptor().indexOfParam (id)), value);
+
+        osc.node->setRandomIdentity (42);
         std::vector<std::vector<float>> result;
 
-        for (int note = 0; note < 3; ++note)
+        for (ObjectId note = 1; note <= 3; ++note)
         {
+            osc.node->seedForNote (note);
+            osc.node->reset();
             result.push_back (osc.render (64).left());
-            (*osc.node).reset();
         }
 
         return result;
@@ -210,13 +216,24 @@ TEST_CASE ("random phase starts each note's unison copies at new phases", "[osci
     CHECK (fixed[0] == fixed[1]);
     CHECK (fixed[1] == fixed[2]);
 
-    // With it, every note starts differently.
+    // With it, every note starts differently...
     const auto random = starts (100.0f);
     CHECK (random[0] != random[1]);
     CHECK (random[1] != random[2]);
 
-    // Two oscillators (two voice slots) don't share a sequence either.
+    // ...but the same on every play (docs/design/voice-instrument-roadmap.md, A3), until the seed changes.
+    CHECK (starts (100.0f) == random);
+    const auto reseeded = starts (100.0f, { { "seed", 7.0f } });
+    CHECK (reseeded[0] != random[0]);
+    CHECK (starts (100.0f, { { "seed", 7.0f } }) == reseeded);
+
+    // New per play draws new ones every time.
+    CHECK (starts (100.0f, { { "newPerPlay", 1.0f } }) != starts (100.0f, { { "newPerPlay", 1.0f } }));
+
+    // Two oscillator nodes don't share a sequence either.
     const Oscillator first ({ { "waveform", 0.0f }, { "randomPhase", 100.0f } });
     const Oscillator second ({ { "waveform", 0.0f }, { "randomPhase", 100.0f } });
+    first.node->setRandomIdentity (1);
+    second.node->setRandomIdentity (2);
     CHECK (first.render (64).left() != second.render (64).left());
 }

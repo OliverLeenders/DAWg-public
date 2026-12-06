@@ -135,11 +135,6 @@ struct SampleMap
     mutable std::vector<juce::uint32> takes;
 
     /**
-        The state of the random numbers that pick takes at random.
-    */
-    mutable juce::uint32 random = 0x9e3779b9u;
-
-    /**
         How many notes have started in each choke group. Slots of a Voice Instrument run one after the other, so this
         needs no synchronisation.
     */

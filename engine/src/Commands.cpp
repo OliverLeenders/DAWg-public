@@ -502,10 +502,17 @@ struct NodePorts
 {
     std::vector<PortType> inputs;
     std::vector<PortType> outputs;
+    std::vector<int> signals; // the input ports that are signal ports (docs/design/voice-instrument-roadmap.md, A1)
 
     [[nodiscard]] bool isInput (int port, PortType type) const noexcept
     {
         return port >= 0 && static_cast<size_t> (port) < inputs.size() && inputs[static_cast<size_t> (port)] == type;
+    }
+
+    // A modulation input that is a slot of the pool (M2), which a parameter can be assigned to; not a signal port.
+    [[nodiscard]] bool isSlot (int port) const noexcept
+    {
+        return isInput (port, PortType::modulation) && std::ranges::find (signals, port) == signals.end();
     }
 };
 
@@ -537,13 +544,18 @@ struct NodePorts
     NodePorts ports;
     std::ranges::transform (descriptor.inputs, std::back_inserter (ports.inputs), &PortInfo::type);
     std::ranges::transform (descriptor.outputs, std::back_inserter (ports.outputs), &PortInfo::type);
+
+    for (size_t port = 0; port < descriptor.inputs.size(); ++port)
+        if (descriptor.inputs[port].type == PortType::modulation && descriptor.inputs[port].signal)
+            ports.signals.push_back (static_cast<int> (port));
+
     return ports;
 }
 
 void requireModulationPort (const GraphNode& node, int port)
 {
-    if (! portsOf (node).isInput (port, PortType::modulation))
-        throw CommandError ("Not a modulation input");
+    if (! portsOf (node).isSlot (port))
+        throw CommandError ("Not a modulation slot");
 }
 
 // Looks up a node's parameter. A Faust node whose script hasn't compiled accepts any parameter unclamped: its
@@ -5509,7 +5521,7 @@ template <typename EditFn>
                                     || std::ranges::any_of (scope.graph.connections, [&] (const Connection& c)
                                                             { return c.toNode == nodeId && c.toPort == port; });
 
-                                if (used || ! ports.isInput (port, PortType::modulation))
+                                if (used || ! ports.isSlot (port))
                                     continue;
 
                                 checkModulationTarget (node, port, paramId);

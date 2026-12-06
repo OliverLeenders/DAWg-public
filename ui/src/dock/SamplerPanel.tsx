@@ -11,7 +11,7 @@ import { parsePitch } from '../pianoroll/geometry';
 import { Auditioner } from '../pianoroll/audition';
 import { dispatch, newGestureId, reportError, useDawg } from '../store/store';
 import { DEFAULT_DRUM_MAP, getDrumPiece } from '../store/drumMap';
-import { DragKnob, Knob } from './Knob';
+import { DragKnob, Knob, ParamField, SlotToggle } from './Knob';
 import { useParam } from './useParam';
 import { SampleWaveform } from './SampleWaveform';
 import { padKeys } from './samplerLayout';
@@ -394,6 +394,8 @@ export function SamplerPanel({ track, node, info }: PanelProps) {
                 </p>
               )}
               <SamplerChoice track={track} node={node} param={param('takes')} label="Takes" choices={TAKE_MODES} />
+              <ParamField track={track} node={node} param={param('seed')} />
+              <SlotToggle track={track} node={node} param={param('newPerPlay')} label="New per play" />
             </Section>
           </div>
         </div>

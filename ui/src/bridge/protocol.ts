@@ -292,6 +292,9 @@ export interface PortDescriptor {
   name: string;
   /** Audio ports: 1 mono, 2 stereo, 0 adaptive (mono when all its sources are; docs/design/mono-ports.md, MP1). */
   channels?: number;
+  /** Modulation ports: a signal port, which the node reads itself (an LFO's rate input, a utility's inputs), rather
+      than a slot of the pool that targets a parameter (docs/design/voice-instrument-roadmap.md, A1). */
+  signal?: boolean;
   /** UI only: a port the node has but doesn't show, such as a Band Split's bands past its count. */
   hidden?: boolean;
   /** UI only: the port's colour, such as a band's or the mid's (docs/design/split-nodes.md, section 6). */

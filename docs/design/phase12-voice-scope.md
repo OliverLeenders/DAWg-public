@@ -219,8 +219,10 @@ base detection (M5) works per voice: no voice reads another's writes as an edit.
 | Detune | 0..100 cents | spread of the unison voices |
 | Spread | 0..100 % | stereo spread of the unison voices |
 | Phase | 0..360° | start phase; further unison copies are offset by the golden ratio |
-| Random phase | 0..100 %, default 0 | moves each copy's start by up to this share of a cycle, anew at every start, so unison attacks don't all chirp alike |
+| Random phase | 0..100 %, default 0 | moves each copy's start by up to this share of a cycle, differently for each note, so unison attacks don't all chirp alike |
 | Free phase | toggle | `reset()` leaves the phases running; they start at random phases |
+| Seed | 0..999, default 0 | the random phases and the noise are the same for a note on every play; another seed gives others (voice-instrument-roadmap.md, A3) |
+| New per play | toggle | new random values on every play instead |
 
 The output is stereo (spread); the copies are mixed at equal power (1/√n). `reset()` sets the phases, unless the
 phase is free. Pitch, fine, pulse width and level follow per-sample modulation; pitch and fine without smoothing.

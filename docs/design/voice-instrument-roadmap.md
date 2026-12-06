@@ -1,6 +1,6 @@
 # Plan: what the Voice Instrument is missing
 
-Status: **proposal** (2026-12-06), for the owner's review. Nothing here is built. The architecture items, A1–A8,
+Status: **in progress** (2026-12-06). A1–A3 are built; the rest is a proposal. The architecture items, A1–A8,
 come first; the features in phases B–E are built on them. Each item is sized S (a day or less), M (two to four days)
 or L (a week or more).
 
@@ -39,6 +39,12 @@ buffer, filled from its sources at their per-sample values. The graph view draws
 port, labelled by name rather than by the parameter it targets. This is what every modulation utility (B3), the
 random node's trigger and value inputs (B1) and the envelope follower's output path need. **M.**
 
+*Built:* `PortInfo::signal`. The compiler already summed every modulation port's sources into a per-sample buffer in
+`ProcessContext::audioInputs`, for slots and signal ports alike, so it needed no new buffers: a signal port is only
+kept out of what treats a port as a slot (assigning a parameter, a source dropped on a knob, compiling a slot). The
+port list sent to the UI carries `signal: true`, and the graph view always shows such a port, by its name, without a
+target picker. No built-in node has one yet; the first come with phase B.
+
 **(A2) Audio inputs on sources.** Sound generators may take audio inputs: the oscillator gets **FM** and **Sync**
 inputs (C2, C3), and a two-input **Ring Mod** node multiplies its inputs (C4). These are ordinary audio ports, so the
 voice graph's per-voice cables already carry them; what's new is a generator with inputs, and the compiler ordering
@@ -47,11 +53,23 @@ still no audio-rate modulation of arbitrary parameters (M5 stays). A cycle (two 
 stays impossible, as everywhere in the graph; the oscillator gets its own **Feedback** amount for self-modulation
 instead. **S** (the ports and ordering); the features are in phase C.
 
+*Built, by what was there:* the graph compiler orders every node after the sources of all its inputs, in voice graphs
+as in track graphs, so a generator with an audio input needs no engine change. The FM, Sync and Ring Mod ports are
+added with their features (C2–C4).
+
 **(A3) Randomness that repeats.** One rule for every random source: a generator per node instance, seeded from the
 node's id, the voice's note id and a per-node **Seed** parameter. So a note gets the same random values every time
 the project plays or exports, and changing the seed gives new ones. A **New per play** toggle on a node opts out (a
 seed from the clock). The oscillator's random phase and the Sampler's random takes move to the same generator
 (`dawg/Random.h`: a small, allocation-free generator, xoshiro128 or PCG32). **S.**
+
+*Built:* `dawg/Random.h` holds a PCG32 generator and `mixSeed()`. The graph compiler gives each node instance an
+identity from its track and node ids (every voice slot's copy the same one), and a voice slot tells its nodes the id of
+the note it starts before it resets them (`Node::seedForNote`). `Node::randomSeed()` mixes the two with the node's
+own seed. The Oscillator (random phase, free phases, noise) and the Sampler (random takes) have **Seed** (0–999) and
+**New per play** parameters; the Sampler on a track, which plays all the notes itself, mixes in each note's id too.
+The take after the last still depends on the take before it, as before (TL2), so takes repeat from one play to the
+next when it starts at the same place.
 
 **(A4) Controllers in voices.** The Voice Instrument passes `controller` and `sustain` events to every voice slot,
 sounding or not, and remembers each controller's last value, so a voice that starts later reads the current value. A
@@ -173,8 +191,8 @@ Only test projects exist, so the migration fills in defaults and nothing more.
 
 ## 5. Open questions for the owner
 
-1. **Repeatable randomness (A3):** should a note get the same random values every play and export by default, with
-   "new per play" as the option? Or the reverse?
+1. ~~**Repeatable randomness (A3):** should a note get the same random values every play and export by default, with
+   "new per play" as the option? Or the reverse?~~ Built repeatable by default, as recommended.
 2. **Voice count:** is 32 enough as the maximum? CPU per voice decides whether more is useful.
 3. **FM flavour (C2):** linear through-zero FM only, or exponential FM as a second mode for analogue-style sounds?
 4. **Generic audio-rate modulation:** this plan keeps it out (A2) and uses dedicated inputs. Is that acceptable for
@@ -186,9 +204,9 @@ Only test projects exist, so the migration fills in defaults and nothing more.
 
 | # | Decision | Status |
 |---|---|---|
-| A1 | Signal ports for modulation, beside the parameter slots | Proposed |
-| A2 | Audio inputs on generators (FM, sync, ring); no generic audio-rate parameter modulation | Proposed |
-| A3 | One seeded random generator per node and voice; repeatable by default | Proposed |
+| A1 | Signal ports for modulation, beside the parameter slots | Built |
+| A2 | Audio inputs on generators (FM, sync, ring); no generic audio-rate parameter modulation | Built (no engine change; ports come with C2–C4) |
+| A3 | One seeded random generator per node and voice; repeatable by default | Built |
 | A4 | Controller events reach every voice; a Controller source; release velocity on Note Expression | Proposed |
 | A5 | Depth modulation by a Multiply utility, not by slot depth as a target | Proposed |
 | A6 | Voice count, modes, stealing, glide and unison in the Voice Instrument; allocator capacity 32 | Proposed |

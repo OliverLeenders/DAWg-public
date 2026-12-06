@@ -90,7 +90,9 @@ now a note played the first zone that held it.
   no more voices. Within a layer, the first zone that holds the note plays it, as before.
 * **TL2 Takes.** The zones of that layer with the same keys and velocities as that first zone are its takes. The
   Sampler's **Takes** choice says which plays: **In turn** (the default), or **Random**, which never plays the same take
-  twice in a row. A take that has its keys or velocities changed stops being one. Each set of takes counts on its own; the
+  twice in a row. Random picks come from the Sampler's **Seed** and each note's id, so a play gives the same takes
+  every time it starts at the same place; **New per play** draws new ones (voice-instrument-roadmap.md, A3). A take
+  that has its keys or velocities changed stops being one. Each set of takes counts on its own; the
   count lives with the compiled zones on the audio thread, as the choke counts do, and starts over when the zones change.
 * **TL3 Choke groups.** A note starting counts once in each choke group its layers are in, so its own layers don't choke
   each other.

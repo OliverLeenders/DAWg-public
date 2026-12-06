@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dawg/Model.h"
+#include "dawg/Random.h"
 #include "dawg/Time.h"
 
 #include <array>
@@ -49,6 +50,13 @@ struct PortInfo
         from ProcessContext::channels. Ignored for other port types.
     */
     int channels = 2;
+
+    /**
+        Modulation ports: a signal port (docs/design/voice-instrument-roadmap.md, A1), which the node reads itself, per
+        sample, from ProcessContext::audioInputs, rather than a slot of the modulation pool that the engine applies to a
+        parameter (docs/design/modulation.md, M2). Several sources on it sum, as on a slot. Ignored for other types.
+    */
+    bool signal = false;
 };
 
 /**
@@ -638,7 +646,9 @@ struct ProcessContext
     int numSamples = 0;
 
     /**
-        Audio inputs, by input port index (only audio ports have entries; others are silent).
+        Audio inputs, by input port index. Audio and modulation ports have entries, a modulation port's the sum of its
+        sources (channel 0 is enough: modulation is mono); event ports are silent. A node reads its signal ports
+        (PortInfo::signal) here; the engine applies the slots itself.
     */
     std::span<const AudioInput> audioInputs;
 
@@ -863,6 +873,35 @@ public:
         Returns a number no other node created in this process has, which never changes.
     */
     [[nodiscard]] juce::uint64 serial() const noexcept { return m_serial; }
+
+    /**
+        Sets the number that identifies the node to its random sources, derived from its track and node ids, so that
+        it stays the same across compiles and sessions (docs/design/voice-instrument-roadmap.md, A3).
+
+        @param identity  The identity.
+        @note  Message thread, when the graph compiler creates the instance.
+    */
+    void setRandomIdentity (juce::uint64 identity) noexcept { m_randomIdentity = identity; }
+
+    /**
+        Notes the note a voice slot starts, before reset(): randomSeed() then depends on it, so a note gets the same
+        random values on every play (A3).
+
+        @param noteId  The note's id, or 0 outside a voice.
+        @note  Audio thread.
+    */
+    void seedForNote (ObjectId noteId) noexcept { m_randomNote = noteId; }
+
+    /**
+        Returns the seed for the node's random sources, mixed from its identity, the note it plays and a seed of its
+        own (A3): its Seed parameter, or a freshSeed() when it is set to new values on every play.
+
+        @param own  The node's own seed.
+    */
+    [[nodiscard]] juce::uint64 randomSeed (juce::uint64 own) const noexcept
+    {
+        return mixSeed (mixSeed (m_randomIdentity, static_cast<juce::uint64> (m_randomNote)), own);
+    }
 
     /**
         Notes which node now feeds this node's event input (its serial, 0 for none), and returns whether that differs
@@ -1099,6 +1138,8 @@ private:
     const NodeDescriptor& m_descriptor;
     const juce::uint64 m_serial;
     std::optional<juce::uint64> m_heardSource;
+    juce::uint64 m_randomIdentity = 0;
+    ObjectId m_randomNote = 0;
     ParamBlock m_params;
     std::unique_ptr<AnalyserTap> m_tap;
     std::atomic<AnalyserTap*> m_activeTap { nullptr };

@@ -3,6 +3,7 @@
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
 #include "dawg/PolyBlep.h"
+#include "dawg/Random.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -37,7 +38,7 @@ enum class Waveform
     noise,
 };
 
-constexpr std::array<ParamInfo, 12> oscillatorParams { {
+constexpr std::array<ParamInfo, 14> oscillatorParams { {
     { "waveform", "Waveform", 0.0f, 4.0f, 2.0f, ParamKind::choice, "", 0.0f, waveformChoices },
     { "pitch", "Pitch", -120.0f, 120.0f, 0.0f, ParamKind::continuous, "st" },
     { "coarse", "Coarse", -48.0f, 48.0f, 0.0f, ParamKind::integer, "st" },
@@ -50,6 +51,8 @@ constexpr std::array<ParamInfo, 12> oscillatorParams { {
     { "phase", "Phase", 0.0f, 360.0f, 0.0f, ParamKind::continuous, "deg" },
     { "randomPhase", "Random phase", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "free", "Free phase", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
+    { "seed", "Seed", 0.0f, 999.0f, 0.0f, ParamKind::integer },
+    { "newPerPlay", "New per play", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
 } };
 
 enum OscillatorParam : size_t
@@ -66,6 +69,8 @@ enum OscillatorParam : size_t
     phaseParam,
     randomPhaseParam,
     freeParam,
+    seedParam,
+    newPerPlayParam,
 };
 
 constexpr std::array<PortInfo, 0> noInputs {};
@@ -92,8 +97,7 @@ class OscillatorNode final : public Node
 {
 public:
     OscillatorNode()
-        : Node (oscillatorDescriptor),
-          m_phaseRandom (nextPhaseSeed())
+        : Node (oscillatorDescriptor)
     {
     }
 
@@ -265,38 +269,28 @@ private:
     }
 
     // The copies start at the phase parameter, each further one offset by the golden ratio so they don't start in step.
-    // Random phase moves each copy's start by up to a whole cycle, differently on every start (a new note in a voice
-    // slot), so unison copies don't phase the same way at every attack. Free-running copies start at random phases.
+    // Random phase moves each copy's start by up to a whole cycle, differently for every note, so unison copies don't
+    // phase the same way at every attack. Free-running copies start at random phases. The random values, and the
+    // noise, come from the node's seed (docs/design/voice-instrument-roadmap.md, A3): a note gets the same ones on every
+    // play, unless the node is set to new ones per play.
     void startPhases() noexcept
     {
         constexpr double golden = 0.6180339887498949;
         const auto free = params().get (freeParam) >= toggleThreshold;
         const auto start = static_cast<double> (params().get (phaseParam)) / 360.0;
         const auto randomness = std::clamp (static_cast<double> (params().get (randomPhaseParam)) / 100.0, 0.0, 1.0);
-        m_noise = noiseSeed;
+        const auto own = params().get (newPerPlayParam) >= toggleThreshold
+                             ? freshSeed()
+                             : static_cast<juce::uint64> (params().get (seedParam));
+        const auto seed = randomSeed (own);
+        Random phases { seed };
+        m_noise.seed (mixSeed (seed, noiseStream));
 
         for (size_t i = 0; i < m_phases.size(); ++i)
         {
-            const auto offset = randomness * static_cast<double> (randomPhase());
-            m_phases[i] =
-                free ? static_cast<double> (random()) : wrap (start + golden * static_cast<double> (i) + offset);
+            const auto value = static_cast<double> (phases.unit());
+            m_phases[i] = free ? value : wrap (start + golden * static_cast<double> (i) + randomness * value);
         }
-    }
-
-    // Each instance draws its random phases from its own sequence, so voice slots don't start alike.
-    [[nodiscard]] static std::uint32_t nextPhaseSeed() noexcept
-    {
-        static std::atomic<std::uint32_t> instances { 0 };
-        return 0x2545f491U ^ (0x9e3779b9U * (instances.fetch_add (1) + 1U));
-    }
-
-    // A xorshift32 number in 0..1 from the phase sequence, which, unlike the noise's, carries on across starts.
-    [[nodiscard]] float randomPhase() noexcept
-    {
-        m_phaseRandom ^= m_phaseRandom << 13U;
-        m_phaseRandom ^= m_phaseRandom >> 17U;
-        m_phaseRandom ^= m_phaseRandom << 5U;
-        return static_cast<float> (m_phaseRandom) / static_cast<float> (UINT32_MAX);
     }
 
     // One sample of a waveform at a phase, advancing the phase.
@@ -321,27 +315,18 @@ private:
                 return (t < width ? 1.0 : -1.0) + blep (t, dt) - blep (wrap (t - width), dt);
 
             case Waveform::noise:
-                return static_cast<double> (random()) * 2.0 - 1.0;
+                return static_cast<double> (m_noise.bipolar());
         }
 
         return 0.0;
     }
 
-    // A xorshift32 number in 0..1.
-    [[nodiscard]] float random() noexcept
-    {
-        m_noise ^= m_noise << 13U;
-        m_noise ^= m_noise >> 17U;
-        m_noise ^= m_noise << 5U;
-        return static_cast<float> (m_noise) / static_cast<float> (UINT32_MAX);
-    }
-
-    static constexpr std::uint32_t noiseSeed = 0x9e3779b9U;
+    // Separates the noise's sequence from the phases'.
+    static constexpr juce::uint64 noiseStream = 1;
 
     double m_sampleRate = 48000.0;
     std::array<double, maxUnison> m_phases {};
-    std::uint32_t m_noise = noiseSeed;
-    std::uint32_t m_phaseRandom;
+    Random m_noise;
     float m_level = 0.0f;
     float m_levelGain = 0.0f; // the level's gain, worked out in process()
     float m_levelCoefficient = 1.0f;
