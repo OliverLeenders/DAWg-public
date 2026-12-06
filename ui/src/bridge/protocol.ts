@@ -241,6 +241,7 @@ export const NODE_TYPES = {
   lfo: 'dawg.lfo',
   adsr: 'dawg.adsr',
   noteExpression: 'dawg.noteExpression',
+  controller: 'dawg.controller',
   macros: 'dawg.macros',
   oscillator: 'dawg.oscillator',
   sampler: 'dawg.sampler',

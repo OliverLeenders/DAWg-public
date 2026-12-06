@@ -1,6 +1,6 @@
 # Plan: what the Voice Instrument is missing
 
-Status: **in progress** (2026-12-06). A1–A3 are built; the rest is a proposal. The architecture items, A1–A8,
+Status: **in progress** (2026-12-06). A1–A6 are built; the rest is a proposal. The architecture items, A1–A8,
 come first; the features in phases B–E are built on them. Each item is sized S (a day or less), M (two to four days)
 or L (a week or more).
 
@@ -77,10 +77,20 @@ new **Controller** source reads one of them: a CC number, pitch bend or channel 
 voice and track graphs. Release velocity goes into the voice events too, for a **Release velocity** output on Note
 Expression (appended as port 5, so the existing port indexes stay). **M.**
 
+*Built:* the Voice Instrument keeps every controller's last value (`VoiceSlotInfo::controllers`, which a slot's nodes
+read through `ProcessContext::voiceInfo`) and routes each controller event to every voice that sounds; a voice that
+starts later starts from the kept values. Controller events are dropped only when a slot's event queue is nearly
+full, so they never push out a note event. The **Controller** source (`dawg.controller`) follows a CC (its number a
+parameter, the mod wheel by default), pitch bend or channel pressure, with 0–500 ms of smoothing; it is in the
+modulation column's Add menu. Release velocity is the released note's `CompiledNote::releaseVelocity`, 0 before any;
+to a plugin it goes as the track's value, not per note.
+
 **(A5) Depth modulation through utilities, not through slots.** Velocity scaling an LFO's depth is done with a
 **Multiply** utility (B3) between the LFO and the slot, rather than by making a slot's depth a modulation target.
 That keeps M2 and M5 unchanged and the graph explicit. If the graph view gets crowded, a shortcut can come later: a
 slot's second source multiplies the first. **No new work**; recorded so it isn't designed twice.
+
+*Done:* nothing to build; the Multiply utility comes with B3.
 
 **(A6) Voice modes.** The Voice Instrument gets parameters for how it allocates:
 
@@ -98,6 +108,29 @@ voices per note, each with a **unison index** (B5) and its detune and pan applie
 `VoiceAllocator` grows from a fixed 16 to a capacity of 32, and the per-voice buffers are allocated for the capacity
 at prepare time, not at the count, so changing the count never allocates on the audio thread. **L.**
 
+*Built,* with these choices:
+
+* **Voices** compiles that many voice programs (`CompiledVoice::count`); changing it recompiles, as a structural
+  edit does, rather than every slot up to 32 being compiled and prepared for every Voice Instrument. The allocator's
+  arrays and the instrument's slots are sized for 32, so the audio thread never allocates.
+* **Steal:** Oldest is the released-first order the voice scope had (V9); Quietest takes the voice whose last block was
+  quietest, released ones first; Same note first takes a voice on the same key before any other, once no voice is free.
+* **Mono and Legato** play every note in one voice (as many slots as Unison). The instrument keeps the notes the voice
+  holds; a new note goes into the sounding voice as a note-on that Note Expression follows, and when the newest is
+  released, Note Expression goes back to an older one still held. The voice ends when its last note does. A note-on
+  carries a `NoteOnset`: in Mono `retrigger`, so the ADSR starts its attack again from its level; in Legato with
+  another note held `tied`, so neither the ADSR nor a retriggering LFO restarts. A Mono or Legato voice in its release
+  takes the next note as well, so nothing fades out and in.
+* **Glide** is Note Expression's: a straight line in semitones over the glide time, from the last note played. In Poly a
+  new voice glides from the last note started; in Mono and Legato the voice glides from where its pitch is. Legato only
+  glides when another note is held. Linked notes keep their own drawn glide.
+* **Unison** starts 1–8 voices per note (`VoiceAllocator::startMany`), each told its place (`VoiceSlotInfo`), which B5's
+  unison source can read. Detune spreads them evenly, the outermost the Detune apart in cents, as Note Expression's
+  pitch. Spread pans them evenly across the stereo field, as a balance, and each plays at 1/√N so a note keeps its
+  loudness.
+
+No format version change: the new parameters fill in their defaults when a project lacks them.
+
 **(A7) Drawn and table waveforms.** A waveform stored the way the LFO's shape is (a curve over one cycle), and a
 **wavetable**: up to 256 single-cycle frames. Neither can be played straight from the model: each change builds
 band-limited copies per octave (a mipmap, by FFT and truncation of the harmonics) on a worker thread. The finished set
@@ -110,7 +143,8 @@ sync or fold is in use. The Filter's oversampling code is the starting point. Pl
 so the cost doesn't change for existing patches. **M.**
 
 **Project format.** A1, A4, A6 and A7 add fields; they share one format version bump, in the first of them to land.
-Only test projects exist, so the migration fills in defaults and nothing more.
+Only test projects exist, so the migration fills in defaults and nothing more. *As built,* A1–A6 added only parameters
+and a port, which need no migration: a missing parameter takes its default.
 
 ## 3. Features, in order
 
@@ -193,7 +227,7 @@ Only test projects exist, so the migration fills in defaults and nothing more.
 
 1. ~~**Repeatable randomness (A3):** should a note get the same random values every play and export by default, with
    "new per play" as the option? Or the reverse?~~ Built repeatable by default, as recommended.
-2. **Voice count:** is 32 enough as the maximum? CPU per voice decides whether more is useful.
+2. **Voice count:** is 32 enough as the maximum? CPU per voice decides whether more is useful. (Built at 32.)
 3. **FM flavour (C2):** linear through-zero FM only, or exponential FM as a second mode for analogue-style sounds?
 4. **Generic audio-rate modulation:** this plan keeps it out (A2) and uses dedicated inputs. Is that acceptable for
    the foreseeable future?
@@ -207,8 +241,8 @@ Only test projects exist, so the migration fills in defaults and nothing more.
 | A1 | Signal ports for modulation, beside the parameter slots | Built |
 | A2 | Audio inputs on generators (FM, sync, ring); no generic audio-rate parameter modulation | Built (no engine change; ports come with C2–C4) |
 | A3 | One seeded random generator per node and voice; repeatable by default | Built |
-| A4 | Controller events reach every voice; a Controller source; release velocity on Note Expression | Proposed |
-| A5 | Depth modulation by a Multiply utility, not by slot depth as a target | Proposed |
-| A6 | Voice count, modes, stealing, glide and unison in the Voice Instrument; allocator capacity 32 | Proposed |
+| A4 | Controller events reach every voice; a Controller source; release velocity on Note Expression | Built |
+| A5 | Depth modulation by a Multiply utility, not by slot depth as a target | Agreed (no work) |
+| A6 | Voice count, modes, stealing, glide and unison in the Voice Instrument; allocator capacity 32 | Built |
 | A7 | Curve and wavetable waveforms as band-limited mipmaps built off the audio thread | Proposed |
 | A8 | Oversampled oscillator rendering for FM, sync and folding; plain waveforms stay at 1× | Proposed |

@@ -67,6 +67,11 @@ position maps the shape onto -1..0, -1..1 or 0..1. The inspector shows the plain
 rate or the cycle, whichever the sync mode uses. Early builds stored the cycle as `syncBeats`, a number of beats;
 format version 8 (`migrate7To8`) turns it into the nearest note length.
 
+The **Controller** (`dawg.controller`; voice-instrument-roadmap.md, A4) follows one controller from the controller
+events on its note input: a CC (0..1), pitch bend (-1..1) or channel pressure (0..1), smoothed by a one-pole filter
+of 0–500 ms so a 7-bit CC doesn't zipper. In a voice graph it starts each note from the controller's value when the
+note started, which the Voice Instrument keeps for every controller.
+
 **(M5) Applying modulation.** Once per block, just before the target node runs, the engine samples each slot's
 source at the middle of the block, applies the target's polarity, multiplies by the depth and adds the result,
 scaled by the target's range or, for a very wide one, a smaller span it declares (plugin parameters are normalised 0..1), to a **base** value. Since 2026-11-09 a frequency is modulated in octaves and another skewed parameter along its knob (macros-and-modulation-column.md, MC1 to MC3); linear parameters keep this rule. Slots on one parameter sum

@@ -2692,7 +2692,7 @@ void MainComponent::registerPluginHandlers()
                      if (auto* node = m_compiler.findInstance (trackId, nodeId))
                          node->requestClear();
 
-                     for (int voice = 0; std::cmp_less (voice, VoiceAllocator::numVoices); ++voice)
+                     for (int voice = 0; std::cmp_less (voice, VoiceAllocator::maxVoices); ++voice)
                          if (auto* node = m_compiler.findVoiceInstance (trackId, nodeId, voice))
                              node->requestClear();
 
@@ -2881,7 +2881,7 @@ juce::var MainComponent::loopMeters()
             };
 
             if (voices)
-                for (int voice = 0; std::cmp_less (voice, VoiceAllocator::numVoices); ++voice)
+                for (int voice = 0; std::cmp_less (voice, VoiceAllocator::maxVoices); ++voice)
                     read (m_compiler.findVoiceInstance (track.id, node.id, voice));
             else
                 read (m_compiler.findInstance (track.id, node.id));

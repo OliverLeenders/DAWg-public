@@ -113,7 +113,13 @@ export function isInstrument(node: GraphNode) {
 
 /** Node types that are modulation sources (LFO, ADSR, Note Expression, Macros), not inserts. */
 export function isModulationSourceType(type: string) {
-  return type === NODE_TYPES.lfo || type === NODE_TYPES.adsr || type === NODE_TYPES.noteExpression || type === NODE_TYPES.macros;
+  return (
+    type === NODE_TYPES.lfo ||
+    type === NODE_TYPES.adsr ||
+    type === NODE_TYPES.noteExpression ||
+    type === NODE_TYPES.controller ||
+    type === NODE_TYPES.macros
+  );
 }
 
 /** Where a built-in node type goes in a track's chain (the engine's insertNode), or null when it only goes in a graph:

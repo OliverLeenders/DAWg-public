@@ -1186,7 +1186,7 @@ TEST_CASE ("Clear empties a loop in every voice", "[feedback][safety]")
     StringRig rig (57.0);
     CHECK (peakOf (rig.play (4800), 2400, 4800) > 0.01f);
 
-    for (int voice = 0; std::cmp_less (voice, VoiceAllocator::numVoices); ++voice)
+    for (int voice = 0; std::cmp_less (voice, VoiceAllocator::maxVoices); ++voice)
         if (auto* node = rig.compiler.findVoiceInstance (rig.trackId, rig.loop, voice))
             node->requestClear();
 

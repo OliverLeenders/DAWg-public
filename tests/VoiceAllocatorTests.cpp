@@ -5,7 +5,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <array>
 #include <deque>
+#include <set>
 
 using namespace dawg;
 using namespace dawg::test;
@@ -125,4 +127,73 @@ TEST_CASE ("the voice allocator follows curves, then live expression", "[voice]"
     const auto live = voices.updateExpression (*index, 0.0, transport);
     CHECK_THAT (live.pitch, WithinAbs (66.0, 1e-9));
     CHECK_THAT (live.pressure, WithinAbs (0.25, 1e-9));
+}
+
+TEST_CASE ("the voice allocator plays as many voices as it is set to", "[voice]")
+{
+    VoiceAllocator voices;
+    Notes notes;
+    voices.setVoiceCount (2);
+    CHECK (voices.voices().size() == 2);
+
+    CHECK (voices.handle (noteOn (notes.make (1))) == 0u);
+    CHECK (voices.handle (noteOn (notes.make (2))) == 1u);
+    CHECK (voices.handle (noteOn (notes.make (3))) == 0u); // the third steals the first
+
+    voices.setVoiceCount (VoiceAllocator::maxVoices);
+    CHECK (voices.voices().size() == VoiceAllocator::maxVoices);
+    CHECK (voices.handle (noteOn (notes.make (4))) == 2u);
+}
+
+TEST_CASE ("the voice allocator can steal the quietest voice, or the one on the same key", "[voice]")
+{
+    Notes notes;
+
+    {
+        VoiceAllocator voices (StealPolicy::quietest);
+        voices.setVoiceCount (3);
+
+        for (ObjectId id = 1; id <= 3; ++id)
+            std::ignore = voices.handle (noteOn (notes.make (id, 60.0 + static_cast<double> (id))));
+
+        voices.setLevel (0, 0.5f);
+        voices.setLevel (1, 0.1f);
+        voices.setLevel (2, 0.9f);
+        CHECK (voices.handle (noteOn (notes.make (10))) == 1u);
+    }
+
+    {
+        VoiceAllocator voices (StealPolicy::sameNoteFirst);
+        voices.setVoiceCount (3);
+        std::ignore = voices.handle (noteOn (notes.make (1, 60.0)));
+        std::ignore = voices.handle (noteOn (notes.make (2, 64.0)));
+        std::ignore = voices.handle (noteOn (notes.make (3, 67.0)));
+        CHECK (voices.handle (noteOn (notes.make (4, 64.0))) == 1u); // the voice on its key, not the oldest
+        CHECK (voices.handle (noteOn (notes.make (5, 72.0))) == 0u); // no voice on its key: the oldest
+    }
+}
+
+TEST_CASE ("the voice allocator starts a note in several voices, and a voice can take another note", "[voice]")
+{
+    VoiceAllocator voices;
+    Notes notes;
+    voices.setVoiceCount (4);
+    std::ignore = voices.handle (noteOn (notes.make (1)));
+
+    // Unison: three voices for one note, never the same twice, the oldest stolen once the free ones are taken.
+    std::array<size_t, 3> started {};
+    CHECK (voices.startMany (noteOn (notes.make (2)), started) == 3);
+    CHECK (started == std::array<size_t, 3> { 1, 2, 3 });
+
+    std::array<size_t, 3> again {};
+    CHECK (voices.startMany (noteOn (notes.make (3)), again) == 3);
+    CHECK (std::set<size_t> (again.begin(), again.end()).size() == 3);
+    CHECK (stateOf (voices, 3) == VoiceState::held);
+
+    // A voice in its release takes a new note and is held again.
+    std::ignore = voices.handle (event (NoteEventType::noteOff, 3));
+    voices.retake (again[0], noteOn (notes.make (4, 72.0)));
+    CHECK (voices.voices()[again[0]].state == VoiceState::held);
+    CHECK (voices.voices()[again[0]].noteId == 4);
+    CHECK_THAT (voices.voices()[again[0]].basePitch, WithinAbs (72.0, 1e-9));
 }

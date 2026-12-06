@@ -356,7 +356,7 @@ enum class NoteEventType
     chokeAll,   ///< Stop every note quickly (seek).
     expression, ///< A live note's expression changed: lane (a Lane) and value (docs/design/phase9-export-midi-input.md, M2).
     sustain,    ///< The sustain pedal: value >= 0.5 is down.
-    controller, ///< Any other controller for plugins: lane is the CC number, controllerPitchBend or controllerPressure.
+    controller, ///< Any other controller: lane is the CC number, controllerPitchBend or controllerPressure.
     legato,     ///< A linked note continues another's voice: note is set, fromNoteId is the note it continues.
     /**
         What feeds the node's event input is no longer what fed it (docs/design/midi-effects.md, ME6): a MIDI effect was
@@ -375,6 +375,22 @@ inline constexpr int controllerPitchBend = 128;
     NoteEvent::lane of a controller event carrying channel pressure (value 0..1).
 */
 inline constexpr int controllerPressure = 129;
+
+/**
+    How many controllers a controller event can carry: CC 0–127, pitch bend and channel pressure.
+*/
+inline constexpr int numControllers = 130;
+
+/**
+    What a note-on in a voice that already sounds does to its envelopes and LFOs (docs/design/voice-instrument-roadmap.md,
+    A6). A Voice Instrument in Mono or Legato mode plays every note in one voice.
+*/
+enum class NoteOnset
+{
+    normal,    ///< As a note-on always does: an envelope that is already open stays open, an LFO restarts.
+    retrigger, ///< Mono: envelopes start their attack again, from where they are.
+    tied,      ///< Legato, with another note held: nothing restarts; the note only changes the pitch.
+};
 
 /**
     A note event within a block.
@@ -416,6 +432,54 @@ struct NoteEvent
         legato: the note whose voice this note continues.
     */
     ObjectId fromNoteId = 0;
+
+    /**
+        noteOn: what it does to a voice that already sounds (A6).
+    */
+    NoteOnset onset = NoteOnset::normal;
+};
+
+/**
+    What a Voice Instrument tells the nodes of one voice slot about the note the slot plays
+    (docs/design/voice-instrument-roadmap.md, A4, A6). The instrument sets it when the note starts.
+*/
+struct VoiceSlotInfo
+{
+    /**
+        Every controller's value when the note started, by NoteEvent::lane: CC 0..1, pitch bend -1..1, pressure 0..1.
+        A Controller source starts from it; later changes reach the slot as controller events.
+    */
+    std::array<float, numControllers> controllers {};
+
+    /**
+        The slot's place among the voices one note starts (Unison), 0..unisonCount - 1.
+    */
+    int unisonIndex = 0;
+
+    /**
+        How many voices the note starts.
+    */
+    int unisonCount = 1;
+
+    /**
+        Semitones added to the note's pitch: the slot's share of the unison detune.
+    */
+    double detune = 0.0;
+
+    /**
+        The glide time in seconds; 0 for none.
+    */
+    double glideSeconds = 0.0;
+
+    /**
+        Whether a note glides only when it is played while another is held (otherwise every note glides).
+    */
+    bool glideLegatoOnly = false;
+
+    /**
+        The pitch, in MIDI semitones, the slot's note glides from when it starts; none when it doesn't glide.
+    */
+    std::optional<double> glideFrom;
 };
 
 /**
@@ -559,7 +623,7 @@ struct NoteModulation
     int parameter = -1;
 
     /**
-        Which output of Note Expression: 0 pitch, 1 pressure, 2 timbre, 3 velocity, 4 gate.
+        Which output of Note Expression: 0 pitch, 1 pressure, 2 timbre, 3 velocity, 4 gate (not 5, release velocity).
     */
     int source = 0;
 
@@ -710,6 +774,11 @@ struct ProcessContext
         (docs/design/phase12-voice-scope.md, V8, V9). Null for every other node.
     */
     const CompiledVoice* voice = nullptr;
+
+    /**
+        Nodes in a voice slot: what the Voice Instrument says about the slot's note (A4, A6). Null elsewhere.
+    */
+    const VoiceSlotInfo* voiceInfo = nullptr;
 
     /**
         Samplers only: the node's compiled zones. Null for every other node.

@@ -279,7 +279,7 @@ void MainComponent::emitAnalysis (const WatchedNode& watched)
         int modulatedVoice = -1;
         Node* sticky = nullptr;
 
-        for (int voice = 0; voice < static_cast<int> (VoiceAllocator::numVoices); ++voice)
+        for (int voice = 0; voice < static_cast<int> (VoiceAllocator::maxVoices); ++voice)
         {
             auto* candidate = m_compiler.findVoiceInstance (watched.first, watched.second, voice);
 

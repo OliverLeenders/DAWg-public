@@ -221,6 +221,18 @@ using NoteSourceFactory = std::function<std::vector<Node*> (const GraphNode&)>;
                                });
 }
 
+// How many voice slots a Voice Instrument compiles: its Voices parameter (docs/design/voice-instrument-roadmap.md, A6).
+[[nodiscard]] size_t voiceCountOf (const GraphNode& node)
+{
+    const auto voices = node.params.find ("voices");
+
+    if (node.type != nodetype::voiceInstrument || voices == node.params.end())
+        return VoiceAllocator::numVoices;
+
+    return std::clamp (static_cast<size_t> (std::lround (std::max (1.0, static_cast<double> (voices->second)))),
+                       size_t { 1 }, VoiceAllocator::maxVoices);
+}
+
 [[nodiscard]] bool sameStructure (const TrackGraph& a, const TrackGraph& b)
 {
     if (a.connections != b.connections || a.nodes.size() != b.nodes.size())
@@ -237,7 +249,8 @@ using NoteSourceFactory = std::function<std::vector<Node*> (const GraphNode&)>;
                                    return x.id == y.id && x.type == y.type && x.code == y.code && x.target == y.target
                                           && x.allOutputs == y.allOutputs && x.pluginChannels == y.pluginChannels
                                           && sameModulationSlots (x.modulations, y.modulations)
-                                          && sameVoiceGraph (x.voiceGraph, y.voiceGraph) && sameComponent (x, y);
+                                          && sameVoiceGraph (x.voiceGraph, y.voiceGraph) && sameComponent (x, y)
+                                          && voiceCountOf (x) == voiceCountOf (y);
                                });
 }
 
@@ -1008,9 +1021,11 @@ private:
         if (! hasNotes)
             return;
 
+        // Per note from pitch to gate; Release velocity (port 5) reaches a plugin as the track's value.
         if (source.type == nodetype::noteExpression)
         {
-            compiled.noteSource = feed->fromPort;
+            if (feed->fromPort <= 4)
+                compiled.noteSource = feed->fromPort;
         }
         else if ((source.type == nodetype::lfo || source.type == nodetype::adsr) && m_noteSources != nullptr)
         {
@@ -2226,7 +2241,7 @@ void GraphCompiler::publishSampleMaps (const Project& project, ObjectId trackId,
 
             if (voice)
             {
-                for (int slot = 0; std::cmp_less (slot, VoiceAllocator::numVoices); ++slot)
+                for (int slot = 0; std::cmp_less (slot, VoiceAllocator::maxVoices); ++slot)
                     if (auto* instance = findVoiceInstance (trackId, node.id, slot))
                         instance->setSampleMap (map);
             }
@@ -2295,7 +2310,7 @@ void GraphCompiler::applyVoiceParams (ObjectId trackId, const TrackGraph& graph)
 {
     for (const auto& node : graph.nodes)
     {
-        for (int voice = 0; std::cmp_less (voice, VoiceAllocator::numVoices); ++voice)
+        for (int voice = 0; std::cmp_less (voice, VoiceAllocator::maxVoices); ++voice)
             if (auto* instance = findVoiceInstance (trackId, node.id, voice))
                 applyParams (*instance, node);
 
@@ -2744,7 +2759,9 @@ std::shared_ptr<const CompiledVoice> GraphCompiler::CompileRun::compileVoice (co
         wireMacros (flat, macros->id);
     }
 
-    for (size_t slot = 0; slot < voice->slots.size(); ++slot)
+    voice->count = voiceCountOf (owner);
+
+    for (size_t slot = 0; slot < voice->count; ++slot)
     {
         const auto index = static_cast<int> (slot);
         const InstanceFactory factory =

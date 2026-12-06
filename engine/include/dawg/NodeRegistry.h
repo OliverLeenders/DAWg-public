@@ -186,6 +186,12 @@ inline constexpr const char* adsr = "dawg.adsr";
 inline constexpr const char* noteExpression = "dawg.noteExpression";
 
 /**
+    A modulation source that follows one controller: a CC, pitch bend or channel pressure
+    (docs/design/voice-instrument-roadmap.md, A4).
+*/
+inline constexpr const char* controller = "dawg.controller";
+
+/**
     A track's eight macro knobs, a modulation source whose knobs feed macro slots anywhere on the track
     (docs/design/macros-and-modulation-column.md, MC5). One per track, in the track's own graph.
 */
@@ -326,7 +332,7 @@ inline constexpr const char* pluginEffect = "dawg.pluginEffect";
 */
 [[nodiscard]] inline bool isModulationSource (const juce::String& type)
 {
-    return type == lfo || type == adsr || type == noteExpression || type == macros;
+    return type == lfo || type == adsr || type == noteExpression || type == controller || type == macros;
 }
 
 /**

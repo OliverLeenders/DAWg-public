@@ -378,7 +378,7 @@ TEST_CASE ("a voice graph compiles once per voice slot, and its latency is the i
     // Each slot has its own instances and memory. Nothing reads the Voice Input, so it gets no event buffer.
     std::set<const Node*> oscillators;
 
-    for (int slot = 0; std::cmp_less (slot, VoiceAllocator::numVoices); ++slot)
+    for (int slot = 0; std::cmp_less (slot, step->voice->count); ++slot)
     {
         const auto& program = step->voice->slots[static_cast<size_t> (slot)];
         CHECK (program.steps.size() == 2);

@@ -79,6 +79,13 @@ struct VoiceRig
         engine.play();
     }
 
+    // Sets a parameter of the Voice Instrument itself (docs/design/voice-instrument-roadmap.md, A6).
+    void setInstrument (const char* param, double value)
+    {
+        project = apply (project, "setNodeParam",
+                         { { "trackId", trackId }, { "nodeId", voiceId }, { "param", param }, { "value", value } });
+    }
+
     [[nodiscard]] int activeVoices() const
     {
         const auto* node = compiler.findInstance (trackId, voiceId);
@@ -110,6 +117,12 @@ struct VoiceRig
         largest = std::max (largest, std::abs (samples[i] - samples[i - 1]));
 
     return largest;
+}
+
+// The frequency in [from, to), from its zero crossings.
+[[nodiscard]] double frequencyIn (const std::vector<float>& samples, size_t from, size_t to)
+{
+    return static_cast<double> (zeroCrossings (samples, from, to)) / 2.0 * 48000.0 / static_cast<double> (to - from);
 }
 
 [[nodiscard]] float peak (const std::vector<float>& samples, size_t from, size_t to)
@@ -615,4 +628,132 @@ TEST_CASE ("sixteen voices: CPU", "[.][benchmark][voice]")
     const auto faustShare = realTimeShare (faust, 8.0);
     WARN ("16 voices of the default voice graph: " << builtinShare * 100.0 << " % of real time");
     WARN ("16 voices of the Voice synth Faust script: " << faustShare * 100.0 << " % of real time");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Voice modes, unison, glide and controllers (docs/design/voice-instrument-roadmap.md, A4, A6)
+
+TEST_CASE ("Voices sets how many notes sound at once", "[voice][engine][modes]")
+{
+    VoiceRig rig (
+        { noteArgs (0, 4 * ticksPerBeat, 60), noteArgs (0, 4 * ticksPerBeat, 64), noteArgs (0, 4 * ticksPerBeat, 67) });
+    rig.setInstrument ("voices", 2.0);
+    rig.start();
+    std::ignore = render (rig.engine, 4800);
+    CHECK (rig.activeVoices() == 2);
+}
+
+TEST_CASE ("Mono plays every note in one voice, and goes back to a note still held", "[voice][engine][modes]")
+{
+    // A4 held for two beats; A5 from half a beat to one beat.
+    VoiceRig rig ({ noteArgs (0, 2 * ticksPerBeat, 69), noteArgs (ticksPerBeat / 2, ticksPerBeat / 2, 81) });
+    rig.setInstrument ("mode", 1.0);
+    rig.start();
+    const auto output = render (rig.engine, 46000).left();
+
+    CHECK_THAT (frequencyIn (output, 2048, 11648), WithinAbs (440.0, 5.0));
+    CHECK_THAT (frequencyIn (output, 14048, 23048), WithinAbs (880.0, 5.0));
+    CHECK_THAT (frequencyIn (output, 26048, 45048), WithinAbs (440.0, 5.0));
+    CHECK (rig.activeVoices() == 1);
+}
+
+TEST_CASE ("Mono starts the envelope again on each note; Legato doesn't", "[voice][engine][modes]")
+{
+    // A short decay to a low sustain: a restarted attack is much louder than the sustain it would stay at.
+    const auto levelAfterSecond = [] (double mode)
+    {
+        VoiceRig rig ({ noteArgs (0, 2 * ticksPerBeat, 69), noteArgs (ticksPerBeat / 2, ticksPerBeat / 2, 72) });
+        const auto adsr = nodeOfType (rig.voice(), nodetype::adsr).id;
+        rig.edit ("setNodeParam", { { "nodeId", adsr }, { "param", "attackMs" }, { "value", 1.0 } });
+        rig.edit ("setNodeParam", { { "nodeId", adsr }, { "param", "decayMs" }, { "value", 30.0 } });
+        rig.edit ("setNodeParam", { { "nodeId", adsr }, { "param", "sustain" }, { "value", 10.0 } });
+        rig.setInstrument ("mode", mode);
+        rig.start();
+        const auto output = render (rig.engine, 16000).left();
+        return std::pair { peak (output, 9000, 11000), peak (output, 12100, 12600) };
+    };
+
+    const auto [monoBefore, mono] = levelAfterSecond (1.0);
+    const auto [legatoBefore, legato] = levelAfterSecond (2.0);
+    CHECK (mono > 3.0f * monoBefore);
+    CHECK (legato < 1.5f * legatoBefore);
+}
+
+TEST_CASE ("Glide takes the pitch to the next note over its time", "[voice][engine][modes]")
+{
+    VoiceRig rig ({ noteArgs (0, 2 * ticksPerBeat, 69), noteArgs (ticksPerBeat / 2, ticksPerBeat, 81) });
+    rig.setInstrument ("mode", 2.0);
+    rig.setInstrument ("glideMs", 200.0);
+    rig.start();
+    const auto output = render (rig.engine, 36000).left();
+
+    // On its way during the first 100 ms (from 440 to 880 Hz), there after 200 ms.
+    const auto early = frequencyIn (output, 12000, 14400);
+    CHECK (early > 450.0);
+    CHECK (early < 700.0);
+    CHECK_THAT (frequencyIn (output, 24000, 33600), WithinAbs (880.0, 5.0));
+}
+
+TEST_CASE ("Unison starts several voices per note, spread across the stereo field", "[voice][engine][modes]")
+{
+    VoiceRig rig ({ noteArgs (0, 4 * ticksPerBeat, 69) });
+    rig.setInstrument ("unison", 3.0);
+    rig.setInstrument ("unisonSpread", 100.0);
+    rig.start();
+    const auto output = render (rig.engine, 24000);
+    CHECK (rig.activeVoices() == 3);
+    CHECK (output.left() != output.right());
+    CHECK_THAT (frequencyIn (output.left(), 2048, 23048), WithinAbs (440.0, 5.0));
+}
+
+TEST_CASE ("a Controller source follows a controller in each voice, from its value at the note's start",
+           "[voice][engine][controller]")
+{
+    // Pitch bend drives the oscillator's pitch beside the note's: 0.05 of the 240-semitone signal is an octave.
+    VoiceRig rig ({ noteArgs (ticksPerBeat / 4, 2 * ticksPerBeat, 69) });
+    rig.edit ("addNode", { { "type", nodetype::controller } });
+    const auto controller = rig.voice().nodes.back().id;
+    const auto input = nodeOfType (rig.voice(), nodetype::voiceInput).id;
+    rig.edit ("setNodeParam", { { "nodeId", controller }, { "param", "kind" }, { "value", 1.0 } });
+    rig.edit ("setNodeParam", { { "nodeId", controller }, { "param", "smoothMs" }, { "value", 0.0 } });
+    rig.edit ("connect", { { "fromNode", input }, { "fromPort", 0 }, { "toNode", controller }, { "toPort", 0 } });
+    rig.edit ("connect",
+              { { "fromNode", controller }, { "fromPort", 0 }, { "toNode", rig.oscillatorId }, { "toPort", 1 } });
+    rig.edit ("setModulation",
+              { { "nodeId", rig.oscillatorId }, { "port", 1 }, { "param", "pitch" }, { "depth", 1.0 } });
+    rig.start();
+
+    // Bent before the note starts: no voice hears the event, but the note starts from it.
+    LiveInput bend;
+    bend.trackId = rig.trackId;
+    bend.type = NoteEventType::controller;
+    bend.lane = controllerPitchBend;
+    bend.value = 0.05f;
+    REQUIRE (rig.engine.sendLiveInput (bend));
+    const auto first = render (rig.engine, 24000).left();
+    CHECK_THAT (frequencyIn (first, 8048, 23048), WithinAbs (880.0, 5.0));
+
+    // Back to the centre while the note plays.
+    bend.value = 0.0f;
+    REQUIRE (rig.engine.sendLiveInput (bend));
+    const auto second = render (rig.engine, 24000).left();
+    CHECK_THAT (frequencyIn (second, 2048, 23048), WithinAbs (440.0, 5.0));
+}
+
+TEST_CASE ("Note Expression's Release velocity is the released note's", "[voice][engine][controller]")
+{
+    // Release velocity 0.5 at depth 0.1 lifts the pitch by an octave (0.05 of 240 semitones) once the note is released.
+    auto note = noteArgs (0, ticksPerBeat, 69);
+    note.getDynamicObject()->setProperty ("releaseVelocity", 0.5);
+    VoiceRig rig ({ note });
+    const auto expression = nodeOfType (rig.voice(), nodetype::noteExpression).id;
+    rig.edit ("connect",
+              { { "fromNode", expression }, { "fromPort", 5 }, { "toNode", rig.oscillatorId }, { "toPort", 1 } });
+    rig.edit ("setModulation",
+              { { "nodeId", rig.oscillatorId }, { "port", 1 }, { "param", "pitch" }, { "depth", 0.1 } });
+    rig.start();
+    const auto output = render (rig.engine, 30000).left();
+
+    CHECK_THAT (frequencyIn (output, 2048, 21048), WithinAbs (440.0, 5.0));
+    CHECK_THAT (frequencyIn (output, 24480, 28800), WithinAbs (880.0, 10.0));
 }

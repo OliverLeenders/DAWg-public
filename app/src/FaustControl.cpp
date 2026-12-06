@@ -32,7 +32,7 @@ void forEachFaustNode (const GraphCompiler& compiler, const Track& track, Visit&
                      if (! voice)
                          instances.push_back (dynamic_cast<FaustNode*> (compiler.findInstance (track.id, node.id)));
                      else
-                         for (int slot = 0; std::cmp_less (slot, VoiceAllocator::numVoices); ++slot)
+                         for (int slot = 0; std::cmp_less (slot, VoiceAllocator::maxVoices); ++slot)
                              instances.push_back (
                                  dynamic_cast<FaustNode*> (compiler.findVoiceInstance (track.id, node.id, slot)));
 

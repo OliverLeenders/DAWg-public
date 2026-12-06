@@ -121,6 +121,8 @@ export function signalRange(source: GraphNode | undefined, port: number): [numbe
   if (source.type === NODE_TYPES.adsr) return [0, 1];
   // Note Expression: Pitch is bipolar; pressure, timbre, velocity and gate run 0..1.
   if (source.type === NODE_TYPES.noteExpression) return port === 0 ? [-1, 1] : [0, 1];
+  // A Controller: pitch bend is bipolar, a CC and channel pressure aren't (voice-instrument-roadmap.md, A4).
+  if (source.type === NODE_TYPES.controller) return Math.round(source.params.kind ?? 0) === 1 ? [-1, 1] : [0, 1];
   return [-1, 1];
 }
 

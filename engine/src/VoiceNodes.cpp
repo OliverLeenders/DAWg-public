@@ -10,6 +10,8 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <optional>
+#include <span>
 #include <vector>
 
 // The voice scope's node types (docs/design/phase12-voice-scope.md): the Voice Instrument, which owns a voice graph and
@@ -24,10 +26,6 @@ namespace
 constexpr std::array<PortInfo, 1> notesPort { { { PortType::events, "Notes" } } };
 constexpr std::array<PortInfo, 1> audioPort { { { PortType::audio, "Audio" } } };
 constexpr auto voiceInstrumentInputs = withModulationInputs (notesPort);
-
-const NodeDescriptor voiceInstrumentDescriptor {
-    nodetype::voiceInstrument, "Voice Instrument", voiceInstrumentInputs, audioPort, {}, true, NodeCategory::instrument
-};
 
 const NodeDescriptor voiceInputDescriptor { nodetype::voiceInput, "Voice Input", {}, notesPort, {}, false,
                                             NodeCategory::io };
@@ -68,6 +66,49 @@ constexpr double fadeSeconds = 0.005;        // a stolen or choked voice fades o
 constexpr double silenceSeconds = 0.05;      // a released voice ends after 50 ms of silence
 constexpr double safetyTailSeconds = 10.0;   // or 10 s after its release, whatever it plays
 constexpr float silenceThreshold = 3.16e-5f; // -90 dB
+constexpr size_t maxUnison = 8;
+constexpr size_t controllerHeadroom = 16; // queue entries a controller event leaves free for note events
+
+// How the instrument allocates (docs/design/voice-instrument-roadmap.md, A6).
+constexpr std::array<const char*, 3> modeChoices { "Poly", "Mono", "Legato" };
+constexpr std::array<const char*, 3> stealChoices { "Oldest", "Quietest", "Same note first" };
+constexpr std::array<const char*, 2> glideModeChoices { "Always", "Legato only" };
+
+constexpr std::array<ParamInfo, 8> voiceInstrumentParams { {
+    { "voices", "Voices", 1.0f, static_cast<float> (VoiceAllocator::maxVoices),
+      static_cast<float> (VoiceAllocator::numVoices), ParamKind::integer },
+    { "mode", "Mode", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, modeChoices },
+    { "steal", "Steal", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, stealChoices },
+    { "glideMs", "Glide", 0.0f, 2000.0f, 0.0f, ParamKind::continuous, "ms", 200.0f },
+    { "glideMode", "Glide mode", 0.0f, 1.0f, 0.0f, ParamKind::choice, "", 0.0f, glideModeChoices },
+    { "unison", "Unison", 1.0f, static_cast<float> (maxUnison), 1.0f, ParamKind::integer },
+    { "unisonDetune", "Detune", 0.0f, 100.0f, 20.0f, ParamKind::continuous, "ct" },
+    { "unisonSpread", "Spread", 0.0f, 100.0f, 50.0f, ParamKind::continuous, "%" },
+} };
+
+enum VoiceInstrumentParam : size_t
+{
+    voicesParam,
+    modeParam,
+    stealParam,
+    glideParam,
+    glideModeParam,
+    unisonParam,
+    detuneParam,
+    spreadParam,
+};
+
+enum class VoiceMode
+{
+    poly,
+    mono,
+    legato,
+};
+
+const NodeDescriptor voiceInstrumentDescriptor { nodetype::voiceInstrument, "Voice Instrument",
+                                                 voiceInstrumentInputs,     audioPort,
+                                                 voiceInstrumentParams,     true,
+                                                 NodeCategory::instrument };
 
 // Plays a voice graph once per note (docs/design/phase12-voice-scope.md, V9). The VoiceAllocator decides which slot a
 // note plays in; this node keeps each slot's sound: whether its program runs, its fade-out, a note waiting for that
@@ -102,6 +143,10 @@ public:
         for (auto& slot : m_slots)
             slot = Slot {};
         m_active.store (0);
+        m_controllers = {};
+        m_lastPitch.reset();
+        m_monoCount = 0;
+        m_heldCount = 0;
     }
 
     void process (const ProcessContext& context) noexcept override
@@ -112,6 +157,8 @@ public:
 
         if (context.voice == nullptr || context.transport == nullptr || context.audioOutputs.empty())
             return;
+
+        useVoiceCount (std::min (context.voice->count, VoiceAllocator::maxVoices));
 
         if (context.sequence != nullptr)
         {
@@ -124,10 +171,10 @@ public:
                 handle (event);
 
         const auto& out = context.audioOutputs[0];
-        std::array<size_t, VoiceAllocator::numVoices> playing {};
+        std::array<size_t, VoiceAllocator::maxVoices> playing {};
         size_t numPlaying = 0;
 
-        for (size_t i = 0; i < m_slots.size(); ++i)
+        for (size_t i = 0; i < m_count; ++i)
             if (m_slots[i].running || m_slots[i].starting)
                 playing[numPlaying++] = i;
             else
@@ -145,7 +192,7 @@ public:
 
         int active = 0;
 
-        for (size_t i = 0; i < m_slots.size(); ++i)
+        for (size_t i = 0; i < m_count; ++i)
         {
             if (m_slots[i].freeing)
             {
@@ -154,6 +201,7 @@ public:
             }
 
             finishBlock (i, context.numSamples, m_peaks[i]);
+            m_voices.setLevel (i, m_peaks[i]);
             active += m_voices.voices()[i].state != VoiceState::free ? 1 : 0;
         }
 
@@ -190,8 +238,10 @@ private:
         juce::int64 silentSamples = 0;   // since its output last rose above the threshold
         std::array<NoteEvent, queueCapacity> queue {}; // events not played yet, by offset (may lie beyond the block)
         size_t queued = 0;
-        size_t played = 0;    // queue entries already handed to the program
-        bool freeing = false; // its voice is freed when the block's slots are done (they may render at once)
+        size_t played = 0;     // queue entries already handed to the program
+        bool freeing = false;  // its voice is freed when the block's slots are done (they may render at once)
+        float gainLeft = 1.0f; // its place in the unison: its pan and share of the level (A6)
+        float gainRight = 1.0f;
     };
 
     // Inserts an event after those at the same offset or earlier. A full queue drops it.
@@ -244,34 +294,209 @@ private:
         }
     }
 
-    // A note-on: its slot starts it now, or after the slot's current sound has faded (a stolen voice).
-    void startNote (const NoteEvent& event) noexcept
+    // Voices past a new count stop at once; their programs are gone with the recompile (A6).
+    void useVoiceCount (size_t count) noexcept
     {
-        const auto index = m_voices.handle (event);
-
-        if (! index.has_value())
+        if (count == m_count)
             return;
 
-        auto& slot = m_slots[*index];
-        cancelStart (slot);
+        m_voices.setVoiceCount (count);
 
-        if (slot.running)
-            startFade (slot, event.sampleOffset);
+        for (auto i = count; i < m_slots.size(); ++i)
+            m_slots[i] = Slot {};
 
-        slot.starting = true;
-        slot.noteId = event.noteId;
-        slot.startAt = slot.fading ? std::max (event.sampleOffset, slot.fadeEnd) : event.sampleOffset;
+        m_count = count;
+        m_monoCount = 0;
+        m_heldCount = 0;
+    }
 
-        // A note starting while the pedal is down is sustained from the start.
-        if (m_voices.sustainDown())
+    [[nodiscard]] VoiceMode mode() const noexcept
+    {
+        return static_cast<VoiceMode> (std::clamp (static_cast<int> (std::lround (params().get (modeParam))), 0, 2));
+    }
+
+    [[nodiscard]] StealPolicy stealPolicy() const noexcept
+    {
+        switch (std::lround (params().get (stealParam)))
         {
-            NoteEvent pedal;
-            pedal.type = NoteEventType::sustain;
-            pedal.value = 1.0f;
-            enqueue (slot, pedal, slot.startAt);
+            case 1:
+                return StealPolicy::quietest;
+            case 2:
+                return StealPolicy::sameNoteFirst;
+            default:
+                return StealPolicy::releasedFirst;
+        }
+    }
+
+    // A note-on: it starts in as many slots as Unison says (A6), each now or after the slot's current sound has faded
+    // (a stolen voice). Returns how many, with the slots in `started`.
+    size_t startNote (const NoteEvent& event, std::span<size_t, maxUnison> started) noexcept
+    {
+        if (event.note == nullptr)
+            return 0;
+
+        const auto voices = m_voices.voices();
+        const auto anyHeld =
+            std::ranges::any_of (voices, [] (const Voice& voice) { return voice.state == VoiceState::held; });
+        const auto unison = static_cast<size_t> (
+            std::clamp (static_cast<int> (std::lround (params().get (unisonParam))), 1, static_cast<int> (maxUnison)));
+        m_voices.setStealPolicy (stealPolicy());
+        const auto count = m_voices.startMany (event, std::span (started).first (unison));
+
+        // A glide starts from the last note played: always, or only when another note is still held (A6).
+        const auto glideSeconds = static_cast<double> (std::max (0.0f, params().get (glideParam))) / 1000.0;
+        const auto legatoOnly = params().get (glideModeParam) >= 0.5f;
+        const auto glides = glideSeconds > 0.0 && m_lastPitch.has_value() && (! legatoOnly || anyHeld);
+        const auto detune = static_cast<double> (params().get (detuneParam)) / 100.0; // semitones, outermost apart
+        const auto spread = std::clamp (params().get (spreadParam) / 100.0f, 0.0f, 1.0f);
+        const auto level = 1.0f / std::sqrt (static_cast<float> (count));
+
+        for (size_t k = 0; k < count; ++k)
+        {
+            const auto index = started[k];
+            // -1 for the first copy to 1 for the last, 0 alone.
+            const auto position =
+                count > 1 ? 2.0 * static_cast<double> (k) / static_cast<double> (count - 1) - 1.0 : 0.0;
+            const auto pan = spread * static_cast<float> (position);
+
+            auto& info = m_infos[index];
+            info.controllers = m_controllers;
+            info.unisonIndex = static_cast<int> (k);
+            info.unisonCount = static_cast<int> (count);
+            info.detune = detune * position / 2.0;
+            info.glideSeconds = glideSeconds;
+            info.glideLegatoOnly = legatoOnly;
+            info.glideFrom = glides ? m_lastPitch : std::nullopt;
+
+            auto& slot = m_slots[index];
+            cancelStart (slot);
+
+            if (slot.running)
+                startFade (slot, event.sampleOffset);
+
+            slot.starting = true;
+            slot.noteId = event.noteId;
+            slot.startAt = slot.fading ? std::max (event.sampleOffset, slot.fadeEnd) : event.sampleOffset;
+            slot.gainLeft = level * std::min (1.0f, 1.0f - pan);
+            slot.gainRight = level * std::min (1.0f, 1.0f + pan);
+
+            // A note starting while the pedal is down is sustained from the start.
+            if (m_voices.sustainDown())
+            {
+                NoteEvent pedal;
+                pedal.type = NoteEventType::sustain;
+                pedal.value = 1.0f;
+                enqueue (slot, pedal, slot.startAt);
+            }
+
+            auto start = event;
+            start.type = NoteEventType::noteOn;
+            start.onset = NoteOnset::normal;
+            enqueue (slot, start, slot.startAt);
         }
 
-        enqueue (slot, event, slot.startAt);
+        m_lastPitch = event.note->pitch;
+        return count;
+    }
+
+    void startNote (const NoteEvent& event) noexcept
+    {
+        std::array<size_t, maxUnison> started {};
+        std::ignore = startNote (event, started);
+    }
+
+    // Mono and Legato (A6): every note plays in one voice (as many slots as Unison). A note while that voice sounds goes
+    // on in it: in Mono its envelopes start again, in Legato they don't while another note is held. Note Expression in
+    // the voice follows the newest held note, and goes back to an older one when the newest is released.
+    void playMono (const NoteEvent& event, VoiceMode mode) noexcept
+    {
+        if (event.note == nullptr)
+            return;
+
+        if (! monoSounding())
+        {
+            std::array<size_t, maxUnison> started {};
+            m_monoCount = startNote (event, started);
+            std::ranges::copy (started, m_mono.begin());
+            m_heldCount = 0;
+            hold (event.noteId);
+            return;
+        }
+
+        auto note = event;
+        note.type = NoteEventType::noteOn;
+        note.onset = mode == VoiceMode::legato && m_heldCount > 0 ? NoteOnset::tied : NoteOnset::retrigger;
+
+        for (const auto index : monoSlots())
+        {
+            route (m_slots[index], note);
+            m_voices.retake (index, event);
+        }
+
+        m_lastPitch = event.note->pitch;
+        hold (event.noteId);
+    }
+
+    [[nodiscard]] std::span<const size_t> monoSlots() const noexcept { return std::span (m_mono).first (m_monoCount); }
+
+    // Whether the mono voice still sounds, held or in its release, so that a new note goes on in it.
+    [[nodiscard]] bool monoSounding() const noexcept
+    {
+        if (m_monoCount == 0)
+            return false;
+
+        const auto voices = m_voices.voices();
+        const auto index = m_mono[0];
+
+        return index < voices.size()
+               && (voices[index].state == VoiceState::held || voices[index].state == VoiceState::releasing)
+               && (m_slots[index].running || m_slots[index].starting);
+    }
+
+    void hold (ObjectId noteId) noexcept
+    {
+        if (m_heldCount < m_held.size())
+            m_held[m_heldCount++] = noteId;
+    }
+
+    // Takes a note off the mono voice's held notes; returns whether it was one.
+    bool unhold (ObjectId noteId) noexcept
+    {
+        const auto held = std::span (m_held).first (m_heldCount);
+        const auto it = std::ranges::find (held, noteId);
+
+        if (it == held.end())
+            return false;
+
+        std::copy (it + 1, held.end(), it);
+        --m_heldCount;
+        return true;
+    }
+
+    [[nodiscard]] bool monoHolds (ObjectId noteId) const noexcept
+    {
+        const auto held = std::span (m_held).first (m_heldCount);
+        return std::ranges::find (held, noteId) != held.end();
+    }
+
+    // A note-off, choke or expression for a note the mono voice plays: the voice's program hears it; the voice ends only
+    // when its last held note does.
+    void handleMono (const NoteEvent& event) noexcept
+    {
+        for (const auto index : monoSlots())
+            route (m_slots[index], event);
+
+        if (event.type == NoteEventType::expression || ! unhold (event.noteId) || m_heldCount > 0)
+            return;
+
+        for (const auto index : monoSlots())
+        {
+            auto end = event;
+            end.noteId = m_voices.voices()[index].noteId;
+            std::ignore = m_voices.handle (end);
+        }
+
+        endChokedVoices (event.sampleOffset);
     }
 
     void handle (const NoteEvent& event) noexcept
@@ -279,11 +504,28 @@ private:
         switch (event.type)
         {
             case NoteEventType::noteOn:
-                startNote (event);
+                if (const auto voiceMode = mode(); voiceMode != VoiceMode::poly)
+                    playMono (event, voiceMode);
+                else
+                    startNote (event);
                 return;
 
             case NoteEventType::legato:
             {
+                // A linked note in the mono voice takes the place of the note it continues.
+                if (monoHolds (event.fromNoteId) && monoSounding())
+                {
+                    for (const auto index : monoSlots())
+                    {
+                        route (m_slots[index], event);
+                        m_voices.retake (index, event);
+                    }
+
+                    std::ignore = unhold (event.fromNoteId);
+                    hold (event.noteId);
+                    return;
+                }
+
                 // The voice's program goes on as the new note; with no voice to continue, the note starts as usual.
                 const auto voices = m_voices.voices();
                 const auto continued = std::ranges::find_if (
@@ -306,6 +548,12 @@ private:
             case NoteEventType::choke:
             case NoteEventType::expression:
             {
+                if (monoHolds (event.noteId))
+                {
+                    handleMono (event);
+                    return;
+                }
+
                 const auto voices = m_voices.voices();
 
                 for (size_t i = 0; i < voices.size(); ++i)
@@ -319,6 +567,9 @@ private:
             case NoteEventType::releaseAll:
             case NoteEventType::chokeAll:
             {
+                if (event.type != NoteEventType::sustain)
+                    m_heldCount = 0;
+
                 const auto voices = m_voices.voices();
 
                 for (size_t i = 0; i < voices.size(); ++i)
@@ -333,6 +584,7 @@ private:
                 // The voices' programs see a choke; the allocator forgets the notes.
                 auto choke = event;
                 choke.type = NoteEventType::chokeAll;
+                m_heldCount = 0;
                 const auto voices = m_voices.voices();
 
                 for (size_t i = 0; i < voices.size(); ++i)
@@ -343,7 +595,19 @@ private:
             }
 
             case NoteEventType::controller:
-                return; // for plugins only
+            {
+                // Every voice hears it, and one that starts later starts from its last value (A4).
+                if (event.lane >= 0 && event.lane < numControllers)
+                    m_controllers[static_cast<size_t> (event.lane)] = event.value;
+
+                const auto voices = m_voices.voices();
+
+                for (size_t i = 0; i < voices.size(); ++i)
+                    if (voices[i].state != VoiceState::free && m_slots[i].queued + controllerHeadroom < queueCapacity)
+                        route (m_slots[i], event);
+
+                return;
+            }
         }
 
         std::ignore = m_voices.handle (event);
@@ -526,6 +790,7 @@ private:
         base.numSamples = numSamples;
         base.transport = &transport;
         base.sequence = context.sequence;
+        base.voiceInfo = &m_infos[index];
         runSteps (program.steps, program.eventBuffers.get(), base, 0, m_maxBlockSize);
 
         float peak = 0.0f;
@@ -537,13 +802,15 @@ private:
                 continue;
 
             auto* destination = into[ch] + from;
+            const auto pan = ch == 0 ? slot.gainLeft : slot.gainRight;
 
             for (int s = 0; s < numSamples; ++s)
             {
-                const auto gain = slot.fading ? std::clamp (static_cast<float> (slot.fadeEnd - (from + s))
-                                                                / static_cast<float> (m_fadeSamples),
-                                                            0.0f, 1.0f)
-                                              : 1.0f;
+                const auto gain = pan
+                                  * (slot.fading ? std::clamp (static_cast<float> (slot.fadeEnd - (from + s))
+                                                                   / static_cast<float> (m_fadeSamples),
+                                                               0.0f, 1.0f)
+                                                 : 1.0f);
                 const auto sample = source[s] * gain;
                 destination[s] += sample;
                 peak = std::max (peak, std::abs (sample));
@@ -588,8 +855,16 @@ private:
     }
 
     VoiceAllocator m_voices { StealPolicy::releasedFirst };
-    std::array<Slot, VoiceAllocator::numVoices> m_slots {};
-    std::array<float, VoiceAllocator::numVoices> m_peaks {};
+    std::array<Slot, VoiceAllocator::maxVoices> m_slots {};
+    std::array<float, VoiceAllocator::maxVoices> m_peaks {};
+    std::array<VoiceSlotInfo, VoiceAllocator::maxVoices> m_infos {};
+    size_t m_count = VoiceAllocator::numVoices;         // the compiled slots
+    std::array<float, numControllers> m_controllers {}; // every controller's last value (A4)
+    std::optional<double> m_lastPitch;                  // the last note started, which a glide starts from (A6)
+    std::array<size_t, maxUnison> m_mono {};            // Mono and Legato: the voice's slots
+    size_t m_monoCount = 0;
+    std::array<ObjectId, VoiceAllocator::maxVoices> m_held {}; // and the notes it holds, oldest first
+    size_t m_heldCount = 0;
     std::vector<float> m_slotAudio; // each slot's two channels, for slots rendering at once
     int m_maxBlockSize = 0;
     int m_fadeSamples = 1;

@@ -37,6 +37,8 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.sampleVoice]: { initial: 880, min: 824 },
   [NODE_TYPES.drumSynth]: { initial: 860, min: 700 },
   [NODE_TYPES.component]: { initial: 320, min: 200 },
+  [NODE_TYPES.voiceInstrument]: { initial: 640, min: 520 },
+  [NODE_TYPES.controller]: { initial: 260, min: 200 },
 };
 
 /** The dock's modulation column (docs/design/macros-and-modulation-column.md, MC12): four macro knobs to a row, and the
@@ -75,7 +77,7 @@ export function widthKey(node: GraphNode): string {
 /** A device's widths. `params` is how many knobs it shows, for a panel that's only knobs (or a component's pinned
     controls). */
 export function deviceWidth(type: string, params: number): DeviceWidth {
-  if (type === NODE_TYPES.pluginInstrument || type === NODE_TYPES.pluginEffect || type === NODE_TYPES.voiceInstrument) return NAMED;
+  if (type === NODE_TYPES.pluginInstrument || type === NODE_TYPES.pluginEffect) return NAMED;
   if (type === NODE_TYPES.component) {
     const knobs = knobsWidth(params);
     return { initial: Math.max(COMPONENT_HEAD, knobs.initial), min: 200 };

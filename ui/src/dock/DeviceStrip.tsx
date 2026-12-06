@@ -1,4 +1,4 @@
-import { ChevronLeft, Code, CornerLeftUp, ExternalLink, Layers, Music, Plus, RotateCw, Waves } from 'lucide-react';
+import { ChevronLeft, Code, CornerLeftUp, ExternalLink, Music, Plus, RotateCw, Waves } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NODE_TYPES, type GraphNode, type Track } from '../bridge/protocol';
 import { isInstrument, nodeName, reorderIndex, trackChain } from '../components/chain';
@@ -555,7 +555,7 @@ function DeviceCard({
   const sizeKey = widthKey(node);
   const saved = useLayout((s) => s.deviceWidths[sizeKey]);
   const width = clampDeviceWidth(saved ?? device.initial, device);
-  const named = node.plugin !== undefined || node.type === NODE_TYPES.voiceInstrument;
+  const named = node.plugin !== undefined;
   const isFaust = node.type === NODE_TYPES.faust;
   const editing = useUi((s) => s.centre === 'code' && s.codeNode?.trackId === track.id && s.codeNode.nodeId === node.id);
   const name = nodeName(node, types);
@@ -657,15 +657,6 @@ function DeviceBody({ track, node }: { track: Track; node: GraphNode }) {
     return <p className="dock-empty">{status?.status === 'compiling' ? 'Compiling…' : 'The script has not compiled yet.'}</p>;
   }
   if (Panel && info) return <Panel key={`${track.id}:${node.id}`} track={track} node={node} info={info} />;
-  if (node.type === NODE_TYPES.voiceInstrument) {
-    return (
-      <div className="device-card-named">
-        <Button title="Plays its voice graph once per note: open it" onClick={() => ui.enterGraph(track.id, node.id)}>
-          <Layers size={12} /> Open
-        </Button>
-      </div>
-    );
-  }
   const params = info?.params.filter((param) => paramApplies(node, param.id)) ?? [];
   if (params.length === 0) return <p className="dock-empty">No parameters.</p>;
   return (

@@ -26,12 +26,22 @@ const ADDABLE = [
   { type: NODE_TYPES.lfo, label: 'LFO' },
   { type: NODE_TYPES.adsr, label: 'ADSR' },
   { type: NODE_TYPES.noteExpression, label: 'Note Expression' },
+  { type: NODE_TYPES.controller, label: 'Controller' },
 ];
 
 /** A source's chip label: "LFO 2", "ADSR", "Expr", "Macros". */
 function chipLabel(node: GraphNode, all: GraphNode[]) {
   const same = all.filter((n) => n.type === node.type);
-  const base = node.type === NODE_TYPES.lfo ? 'LFO' : node.type === NODE_TYPES.adsr ? 'ADSR' : node.type === NODE_TYPES.noteExpression ? 'Expr' : 'Macros';
+  const base =
+    node.type === NODE_TYPES.lfo
+      ? 'LFO'
+      : node.type === NODE_TYPES.adsr
+        ? 'ADSR'
+        : node.type === NODE_TYPES.noteExpression
+          ? 'Expr'
+          : node.type === NODE_TYPES.controller
+            ? 'Ctrl'
+            : 'Macros';
   return node.type === NODE_TYPES.lfo || same.length > 1 ? `${base} ${same.indexOf(node) + 1}` : base;
 }
 

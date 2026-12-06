@@ -98,6 +98,7 @@ struct VoiceGraph
   | Timbre | 0..1 | The timbre curve, or live timbre |
   | Velocity | 0..1 | The note-on velocity, held for the note |
   | Gate | 0 or 1 | 1 while the note is held (or sustained), 0 after its note-off |
+  | Release velocity | 0..1 | The release velocity of the last note released, 0 before any (voice-instrument-roadmap.md, A4) |
 
 * In a voice graph it follows the voice's note. In a track graph it follows the most recent held note (a mono
   expression source for track effects); when that note ends, an older held one takes over at once. With no note
@@ -141,7 +142,8 @@ to ±2.
 The two fixed nodes appear only in voice graphs. The compressor's key input is internal only in a voice graph (no
 key sends into a voice).
 
-**(V7) Polyphony is fixed at 16 voices** (`VoiceAllocator::numVoices`). The node reports its sounding voices; the
+**(V7) Polyphony is 16 voices by default**, 1 to 32 with the Voice Instrument's Voices parameter, along with mono,
+legato, stealing, glide and unison modes (voice-instrument-roadmap.md, A6). The node reports its sounding voices; the
 telemetry carries them as `voices` by `"<trackId>:<nodeId>"`, and the graph view shows them on the node.
 
 ## 4. Compiler and runtime
@@ -318,7 +320,7 @@ Each step is its own branch-sized piece with tests, approved before it starts.
 | V4 | Voice graph opt-in; new tracks keep the MPE Synth; a convert command | Agreed by owner |
 | V5 | Plugin instruments default to plain MIDI; MPE opt-in | Agreed by owner |
 | V6 | All built-ins except track-level nodes, plus Faust; no plugins | Agreed by owner |
-| V7 | 16 voices, fixed | Agreed |
+| V7 | 16 voices by default, 1–32 (A6) | Agreed |
 | V8 | One voice program, instantiated per voice slot | Agreed |
 | V9 | The instrument allocates; per-voice event buffers; steal released first with a 5 ms fade | Agreed by owner |
 | V10 | Recompiles keep instances and voices | Agreed |

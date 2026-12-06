@@ -128,6 +128,7 @@ const BUILTIN_FOLDERS: Record<string, FolderKey[]> = {
   [NODE_TYPES.lfo]: ['modulators'],
   [NODE_TYPES.adsr]: ['modulators'],
   [NODE_TYPES.noteExpression]: ['modulators'],
+  [NODE_TYPES.controller]: ['modulators'],
   [NODE_TYPES.macros]: ['modulators'],
   [NODE_TYPES.faust]: ['faust'],
 };

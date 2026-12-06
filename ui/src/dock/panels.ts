@@ -4,6 +4,7 @@ import { AdsrPanel } from './AdsrPanel';
 import { BitCrusherPanel } from './BitCrusherPanel';
 import { ClipperPanel } from './ClipperPanel';
 import { ComponentPanel } from './ComponentPanel';
+import { ControllerPanel } from './ControllerPanel';
 import { CompressorPanel } from './CompressorPanel';
 import { ConvolutionReverbPanel } from './ConvolutionReverbPanel';
 import { DelayPanel } from './DelayPanel';
@@ -22,6 +23,7 @@ import { ChorusPanel, FlangerPanel, PhaserPanel } from './ModulationEffectPanels
 import { SamplerPanel } from './SamplerPanel';
 import { SaturatorPanel } from './SaturatorPanel';
 import { UtilityPanel } from './UtilityPanel';
+import { VoiceInstrumentPanel } from './VoiceInstrumentPanel';
 import { WaveshaperPanel } from './WaveshaperPanel';
 
 // The graphical panels of the built-in effects (docs/design/phase11-faust-panels.md, P4), by node type.
@@ -63,6 +65,8 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.noteRepeat]: NoteRepeatPanel,
   [NODE_TYPES.stepSequencer]: StepSequencerPanel,
   [NODE_TYPES.oscillator]: OscillatorPanel,
+  [NODE_TYPES.voiceInstrument]: VoiceInstrumentPanel,
+  [NODE_TYPES.controller]: ControllerPanel,
 };
 
 export const panelFor = (type: string): ComponentType<PanelProps> | null => PANELS[type] ?? null;

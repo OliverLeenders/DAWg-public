@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <span>
 #include <vector>
 
 // Modulation sources (docs/design/modulation.md): a MIDI/audio-triggered ADSR, a free or tempo-synced LFO with an
@@ -98,12 +99,13 @@ const NodeDescriptor adsrDescriptor { nodetype::adsr, "ADSR", modulationSourceIn
 
 constexpr std::array<PortInfo, 1> noteExpressionInputs { { { PortType::events, "Notes" } } };
 
-constexpr std::array<PortInfo, 5> noteExpressionOutputs { {
+constexpr std::array<PortInfo, 6> noteExpressionOutputs { {
     { PortType::modulation, "Pitch" },
     { PortType::modulation, "Pressure" },
     { PortType::modulation, "Timbre" },
     { PortType::modulation, "Velocity" },
     { PortType::modulation, "Gate" },
+    { PortType::modulation, "Release velocity" }, // docs/design/voice-instrument-roadmap.md, A4
 } };
 
 const NodeDescriptor noteExpressionDescriptor {
@@ -332,7 +334,8 @@ private:
     {
         for (; next < events.size() && events[next].sampleOffset <= s; ++next)
         {
-            if (events[next].type == NoteEventType::noteOn)
+            // A tied note (Legato, docs/design/voice-instrument-roadmap.md, A6) goes on with the phase as it is.
+            if (events[next].type == NoteEventType::noteOn && events[next].onset != NoteOnset::tied)
                 phase = onNote;
 
             m_gate.handle (events[next]);
@@ -409,7 +412,14 @@ public:
         for (int s = 0; s < context.numSamples; ++s)
         {
             while (nextEvent < events.size() && events[nextEvent].sampleOffset <= s)
-                m_gate.handle (events[nextEvent++]);
+            {
+                const auto& event = events[nextEvent++];
+                m_gate.handle (event);
+
+                // Mono (A6): a note played while one is held starts the attack again, from where the level is.
+                if (event.type == NoteEventType::noteOn && event.onset == NoteOnset::retrigger && m_gateOn)
+                    startAttack (steps);
+            }
 
             const auto trigger = triggerInput != nullptr ? triggerLevel (*triggerInput, s) : 0.0f;
             const auto audioGate = trigger > triggerThreshold;
@@ -544,6 +554,10 @@ private:
 // The expression of the most recent held note as modulation signals (docs/design/phase12-voice-scope.md, V2). Notes
 // are tracked by a VoiceAllocator, so sustain, live expression and edits work as in the synth; when the newest note
 // ends, an older held one takes over, and when none is held the values stay where they were with the gate at 0.
+//
+// In a Voice Instrument's slot (docs/design/voice-instrument-roadmap.md, A6) the pitch also carries the slot's share of
+// the unison detune, and glides: into the slot's first note from the instrument's last one, and, in the one voice Mono
+// and Legato play, from one note to the next. Release velocity is the last released note's (A4), 0 before any.
 class NoteExpressionNode final : public Node
 {
 public:
@@ -552,7 +566,11 @@ public:
     {
     }
 
-    void prepare (const ProcessSpec& /*spec*/) override { reset(); }
+    void prepare (const ProcessSpec& spec) override
+    {
+        m_sampleRate = spec.sampleRate;
+        reset();
+    }
 
     void reset() noexcept override
     {
@@ -560,6 +578,10 @@ public:
         m_current.reset();
         m_expression = {};
         m_velocity = 0.0f;
+        m_releaseVelocity = 0.0f;
+        m_glide = 0.0;
+        m_glideStep = 0.0;
+        m_started = false;
     }
 
     void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
@@ -586,7 +608,7 @@ public:
             {
                 render (context, position, event.sampleOffset);
                 handle (context, event);
-                position = event.sampleOffset;
+                position = std::max (position, event.sampleOffset);
             }
         }
 
@@ -605,10 +627,18 @@ private:
 
     void handle (const ProcessContext& context, const NoteEvent& event) noexcept
     {
+        const auto voices = m_notes.voices();
+
+        if (event.type == NoteEventType::noteOff)
+            for (const auto& voice : voices)
+                if (voice.state == VoiceState::held && voice.noteId == event.noteId && voice.note != nullptr)
+                    m_releaseVelocity = voice.note->releaseVelocity;
+
+        const auto previous = m_current.has_value() ? std::optional (voices[*m_current].noteId) : std::nullopt;
+        const auto previousPitch = m_expression.pitch + m_glide;
         std::ignore = m_notes.handle (event);
 
         // Only held notes count: released and choked ones end at once.
-        const auto voices = m_notes.voices();
 
         for (size_t i = 0; i < voices.size(); ++i)
             if (voices[i].state == VoiceState::releasing || voices[i].state == VoiceState::choking)
@@ -620,14 +650,51 @@ private:
             if (voices[i].state == VoiceState::held && (! newest.has_value() || voices[i].age > voices[*newest].age))
                 newest = i;
 
-        // A different note (or live expression on this one) jumps to its values at once.
+        // A different note (or live expression on this one) jumps to its values at once, but for the glide.
         if (newest.has_value())
         {
             m_expression = m_notes.updateExpression (*newest, tickAt (context, event.sampleOffset), *context.transport);
             m_velocity = voices[*newest].velocity;
+
+            if (const auto* info = context.voiceInfo; info != nullptr && voices[*newest].noteId != previous)
+            {
+                if (! m_started)
+                {
+                    if (info->glideFrom.has_value())
+                        startGlide (*info->glideFrom - m_expression.pitch, info->glideSeconds);
+                }
+                else if (previous.has_value() || ! info->glideLegatoOnly)
+                {
+                    startGlide (previousPitch - m_expression.pitch, info->glideSeconds);
+                }
+            }
+
+            m_started = true;
         }
 
         m_current = newest;
+    }
+
+    // The pitch starts `offset` semitones away and reaches the note's own over `seconds`, in a straight line.
+    void startGlide (double offset, double seconds) noexcept
+    {
+        const auto samples = seconds * m_sampleRate;
+
+        if (samples < 1.0)
+        {
+            m_glide = 0.0;
+            return;
+        }
+
+        m_glide = offset;
+        m_glideStep = std::abs (offset) / samples;
+    }
+
+    // The glide's offset after `samples` more.
+    [[nodiscard]] double glideAfter (int samples) const noexcept
+    {
+        const auto left = std::max (0.0, std::abs (m_glide) - m_glideStep * static_cast<double> (samples));
+        return m_glide < 0.0 ? -left : left;
     }
 
     // Writes [from, to): the expression interpolated linearly in steps of controlInterval, velocity and gate held.
@@ -636,26 +703,32 @@ private:
         const auto& outputs = context.audioOutputs;
         const auto velocity = m_velocity;
         const auto gate = m_current.has_value() ? 1.0f : 0.0f;
+        const auto detune = context.voiceInfo != nullptr ? context.voiceInfo->detune : 0.0;
 
         for (int start = from; start < to; start += controlInterval)
         {
             const auto end = std::min (to, start + controlInterval);
             const auto first = m_expression;
+            const auto firstGlide = m_glide;
 
             if (m_current.has_value())
                 m_expression = m_notes.updateExpression (*m_current, tickAt (context, end), *context.transport);
 
+            m_glide = glideAfter (end - start);
             const auto length = static_cast<double> (end - start);
+            const auto firstPitch = first.pitch + firstGlide + detune;
+            const auto lastPitch = m_expression.pitch + m_glide + detune;
 
             for (int s = start; s < end; ++s)
             {
                 const auto x = static_cast<double> (s - start + 1) / length;
                 const std::array values {
-                    static_cast<float> (pitchSignal (first.pitch + (m_expression.pitch - first.pitch) * x)),
+                    static_cast<float> (pitchSignal (firstPitch + (lastPitch - firstPitch) * x)),
                     static_cast<float> (first.pressure + (m_expression.pressure - first.pressure) * x),
                     static_cast<float> (first.timbre + (m_expression.timbre - first.timbre) * x),
                     velocity,
                     gate,
+                    m_releaseVelocity,
                 };
 
                 for (size_t output = 0; output < values.size() && output < outputs.size(); ++output)
@@ -671,6 +744,120 @@ private:
     std::optional<size_t> m_current; // the newest held note's voice
     VoiceExpression m_expression;
     float m_velocity = 0.0f;
+    float m_releaseVelocity = 0.0f;
+    double m_sampleRate = 48000.0;
+    double m_glide = 0.0;     // semitones the pitch is still away from the note's, on its way there (A6)
+    double m_glideStep = 0.0; // how far it gets each sample
+    bool m_started = false;   // whether a note played since reset()
+    std::atomic<bool> m_bypassed { false };
+};
+
+// A controller as a modulation signal (docs/design/voice-instrument-roadmap.md, A4): a CC (0..1), pitch bend (-1..1)
+// or channel pressure (0..1), from the controller events on its note input, smoothed so that the steps of a 7-bit CC
+// don't zipper. In a Voice Instrument's slot it starts each note from the controller's value when the note started.
+constexpr std::array<const char*, 3> controllerKindChoices { "CC", "Pitch bend", "Channel pressure" };
+
+constexpr std::array<ParamInfo, 3> controllerParams { {
+    { "kind", "Controller", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, controllerKindChoices },
+    { "cc", "CC", 0.0f, 127.0f, 1.0f, ParamKind::integer }, // the mod wheel
+    { "smoothMs", "Smoothing", 0.0f, 500.0f, 10.0f, ParamKind::continuous, "ms", 50.0f },
+} };
+
+enum ControllerParam : size_t
+{
+    kindParam,
+    ccParam,
+    smoothParam,
+};
+
+constexpr std::array<PortInfo, 1> controllerInputs { { { PortType::events, "Notes" } } };
+
+const NodeDescriptor controllerDescriptor { nodetype::controller, "Controller", controllerInputs,     modulationOutput,
+                                            controllerParams,     true,         NodeCategory::utility };
+
+class ControllerNode final : public Node
+{
+public:
+    ControllerNode()
+        : Node (controllerDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& spec) override
+    {
+        m_sampleRate = spec.sampleRate;
+        reset();
+    }
+
+    void reset() noexcept override
+    {
+        m_target = 0.0f;
+        m_value = 0.0f;
+        m_starting = true;
+    }
+
+    void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        const auto& out = context.audioOutputs[0];
+
+        if (m_bypassed.load())
+        {
+            for (auto* channel : out)
+                std::fill_n (channel, context.numSamples, 0.0f);
+
+            return;
+        }
+
+        const auto lane = this->lane();
+
+        // A voice's note starts from the controller's value when it started.
+        if (m_starting)
+        {
+            if (context.voiceInfo != nullptr)
+                m_target = context.voiceInfo->controllers[static_cast<size_t> (lane)];
+
+            m_value = m_target;
+            m_starting = false;
+        }
+
+        const auto smoothMs = std::max (0.0f, params().get (smoothParam));
+        const auto coefficient =
+            smoothMs > 0.0f ? 1.0f - std::exp (-1000.0f / (smoothMs * static_cast<float> (m_sampleRate))) : 1.0f;
+        const auto events = context.eventsIn != nullptr ? context.eventsIn->events() : std::span<const NoteEvent>();
+        size_t next = 0;
+
+        for (int s = 0; s < context.numSamples; ++s)
+        {
+            for (; next < events.size() && events[next].sampleOffset <= s; ++next)
+                if (events[next].type == NoteEventType::controller && events[next].lane == lane)
+                    m_target = events[next].value;
+
+            m_value += (m_target - m_value) * coefficient;
+            out[0][s] = m_value;
+            out[1][s] = m_value;
+        }
+    }
+
+private:
+    [[nodiscard]] int lane() const noexcept
+    {
+        switch (std::lround (params().get (kindParam)))
+        {
+            case 1:
+                return controllerPitchBend;
+            case 2:
+                return controllerPressure;
+            default:
+                return std::clamp (static_cast<int> (std::lround (params().get (ccParam))), 0, 127);
+        }
+    }
+
+    double m_sampleRate = 48000.0;
+    float m_target = 0.0f;
+    float m_value = 0.0f;
+    bool m_starting = true;
     std::atomic<bool> m_bypassed { false };
 };
 
@@ -807,6 +994,7 @@ void registerModulationNodes (NodeRegistry& registry)
     registry.add (lfoDescriptor, [] { return std::make_unique<LfoNode>(); });
     registry.add (adsrDescriptor, [] { return std::make_unique<AdsrNode>(); });
     registry.add (noteExpressionDescriptor, [] { return std::make_unique<NoteExpressionNode>(); });
+    registry.add (controllerDescriptor, [] { return std::make_unique<ControllerNode>(); });
     registry.add (macrosDescriptor, [] { return std::make_unique<MacrosNode>(); });
 }
 

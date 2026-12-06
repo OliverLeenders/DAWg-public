@@ -31,6 +31,14 @@ export function paramActive(node: GraphNode, paramId: string) {
     if (paramId === 'seed') return random && (node.params.newPerPlay ?? 0) < 0.5;
     if (paramId === 'newPerPlay') return random;
   }
+  // A Controller's CC number only for a CC; the Voice Instrument's steal policy only in Poly, the glide mode only with a
+  // glide, and the unison detune and spread only with more than one voice (voice-instrument-roadmap.md, A4, A6).
+  if (node.type === NODE_TYPES.controller && paramId === 'cc') return Math.round(node.params.kind ?? 0) === 0;
+  if (node.type === NODE_TYPES.voiceInstrument) {
+    if (paramId === 'steal') return Math.round(node.params.mode ?? 0) === 0;
+    if (paramId === 'glideMode') return (node.params.glideMs ?? 0) > 0;
+    if (paramId === 'unisonDetune' || paramId === 'unisonSpread') return Math.round(node.params.unison ?? 1) > 1;
+  }
   if ((node.type === NODE_TYPES.arpeggiator || node.type === NODE_TYPES.noteRepeat) && paramId === 'fixedVelocity') {
     return Math.round(node.params.velocity ?? 0) === 1;
   }

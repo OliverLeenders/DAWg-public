@@ -105,6 +105,11 @@ struct Voice
         The way from a linked note to the note it plays now (docs/design/linked-notes.md).
     */
     LinkGlide glide;
+
+    /**
+        How loud the voice was lately (its last block's peak), which the owner reports for StealPolicy::quietest.
+    */
+    float level = 0.0f;
 };
 
 /**
@@ -114,6 +119,8 @@ enum class StealPolicy
 {
     oldest,        ///< The oldest voice (the MPE Synth).
     releasedFirst, ///< The oldest releasing or choking voice, else the oldest held one (the voice scope, V9).
+    quietest, ///< The quietest releasing or choking voice, else the quietest held one (docs/design/voice-instrument-roadmap.md, A6).
+    sameNoteFirst, ///< A voice playing the same pitch, else as releasedFirst (A6).
 };
 
 /**
@@ -127,9 +134,14 @@ class VoiceAllocator final
 {
 public:
     /**
-        How many voices play at once.
+        How many voices play at once unless setVoiceCount() says otherwise.
     */
     static constexpr size_t numVoices = 16;
+
+    /**
+        The most voices an allocator can play (docs/design/voice-instrument-roadmap.md, A6).
+    */
+    static constexpr size_t maxVoices = 32;
 
     /**
         Creates an allocator with every voice free.
@@ -145,6 +157,47 @@ public:
         Frees every voice and lifts the sustain pedal.
     */
     void clear() noexcept;
+
+    /**
+        Sets how many voices play. Voices past the new count are freed.
+
+        @param count  1..maxVoices (clamped).
+    */
+    void setVoiceCount (size_t count) noexcept;
+
+    /**
+        Sets which voice a note-on takes when every voice is busy.
+
+        @param policy  The policy.
+    */
+    void setStealPolicy (StealPolicy policy) noexcept { m_policy = policy; }
+
+    /**
+        Starts a note in several voices at once (Unison, A6). Each is chosen as handle() chooses for a note-on, never one
+        this call already took.
+
+        @param event    A note-on; its note must be set.
+        @param indices  Receives the voices, as many as fit and as there are voices.
+        @return         How many voices it started.
+    */
+    size_t startMany (const NoteEvent& event, std::span<size_t> indices) noexcept;
+
+    /**
+        Gives a sounding voice another note, which it goes on playing without starting again (Mono and Legato, A6):
+        the voice is held again, as the youngest.
+
+        @param index  The voice.
+        @param event  A note-on or legato; its note must be set.
+    */
+    void retake (size_t index, const NoteEvent& event) noexcept;
+
+    /**
+        Notes how loud a voice was lately, for StealPolicy::quietest.
+
+        @param index  The voice.
+        @param level  Its last block's peak.
+    */
+    void setLevel (size_t index, float level) noexcept { m_voices[index].level = level; }
 
     /**
         Re-resolves the voices' notes in a new sequence; a voice whose note is gone is choked. Does nothing if the
@@ -185,7 +238,7 @@ public:
     /**
         Returns the voices.
     */
-    [[nodiscard]] std::span<const Voice, numVoices> voices() const noexcept { return m_voices; }
+    [[nodiscard]] std::span<const Voice> voices() const noexcept { return std::span (m_voices).first (m_count); }
 
     /**
         Returns whether the sustain pedal is down.
@@ -194,7 +247,8 @@ public:
 
 private:
     void start (const NoteEvent& event, size_t index) noexcept;
-    [[nodiscard]] size_t choose() const noexcept;
+    [[nodiscard]] size_t choose (juce::uint64 youngerExcluded = 0) const noexcept;
+    [[nodiscard]] size_t chooseFor (const NoteEvent& event) const noexcept;
     [[nodiscard]] static bool plays (const Voice& voice, ObjectId noteId) noexcept;
     void endAll (bool release) noexcept;
     void release (ObjectId noteId) noexcept;
@@ -202,7 +256,8 @@ private:
     static void applyExpression (Voice& voice, const NoteEvent& event) noexcept;
 
     StealPolicy m_policy;
-    std::array<Voice, numVoices> m_voices {};
+    std::array<Voice, maxVoices> m_voices {};
+    size_t m_count = numVoices;
     const TrackSequence* m_sequence = nullptr;
     juce::uint64 m_ageCounter = 0;
     bool m_sustain = false;

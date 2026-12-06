@@ -211,7 +211,7 @@ public:
 
         @param trackId  The track id.
         @param nodeId   The voice-graph node's id.
-        @param voice    The voice slot, 0..VoiceAllocator::numVoices - 1.
+        @param voice    The voice slot, 0..VoiceAllocator::maxVoices - 1.
         @return         The instance, or nullptr.
     */
     [[nodiscard]] Node* findVoiceInstance (ObjectId trackId, ObjectId nodeId, int voice) const;

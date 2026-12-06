@@ -693,9 +693,15 @@ struct CompiledVoiceSlot
 struct CompiledVoice
 {
     /**
-        The slots, indexed like VoiceAllocator::voices().
+        The slots, indexed like VoiceAllocator::voices(). The first `count` are compiled.
     */
-    std::array<CompiledVoiceSlot, VoiceAllocator::numVoices> slots;
+    std::array<CompiledVoiceSlot, VoiceAllocator::maxVoices> slots;
+
+    /**
+        How many slots are compiled: the Voice Instrument's Voices parameter (docs/design/voice-instrument-roadmap.md,
+        A6). Changing it recompiles.
+    */
+    size_t count = VoiceAllocator::numVoices;
 
     /**
         Latency of the voice graph in samples, the same in every slot.
