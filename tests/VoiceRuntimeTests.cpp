@@ -1,8 +1,10 @@
 #include "TestUtils.h"
 #include "dawg/AllocationGuard.h"
+#include "dawg/AudioSource.h"
 #include "dawg/FaustNode.h"
 #include "dawg/GraphCompiler.h"
 #include "dawg/NodeRegistry.h"
+#include "dawg/Wavetable.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -756,4 +758,51 @@ TEST_CASE ("Note Expression's Release velocity is the released note's", "[voice]
 
     CHECK_THAT (frequencyIn (output, 2048, 21048), WithinAbs (440.0, 5.0));
     CHECK_THAT (frequencyIn (output, 24480, 28800), WithinAbs (880.0, 10.0));
+}
+
+TEST_CASE ("every voice slot's oscillator plays the wavetable file, and the next one loaded", "[voice][wavetable]")
+{
+    // Two pool files: a cycle of a sine, and silence.
+    juce::AudioBuffer<float> sine (1, wavetable::frameLength);
+
+    for (int i = 0; i < wavetable::frameLength; ++i)
+        sine.setSample (
+            0, i, static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * i / wavetable::frameLength)));
+
+    juce::AudioBuffer<float> silence (1, wavetable::frameLength);
+    silence.clear();
+    const auto sineSource = AudioSource::fromBuffer (std::move (sine), sampleRate);
+    const auto silentSource = AudioSource::fromBuffer (std::move (silence), sampleRate);
+
+    // Two notes at once, so two voice slots play.
+    VoiceRig rig ({ noteArgs (0, 4 * ticksPerBeat, 60), noteArgs (0, 4 * ticksPerBeat, 67) });
+    rig.compiler.setAudioSourceResolver ([&] (const AudioFile& file)
+                                         { return file.path.contains ("silent") ? silentSource : sineSource; });
+    rig.edit ("setNodeParam", { { "nodeId", rig.oscillatorId }, { "param", "waveform" }, { "value", 6.0 } });
+
+    const auto fileArgs = [] (const char* path)
+    {
+        return makeObject ({ { "path", path },
+                             { "name", path },
+                             { "sampleRate", sampleRate },
+                             { "channels", 1 },
+                             { "frames", wavetable::frameLength } });
+    };
+
+    // Both pooled first: pooling a new file recompiles anyway.
+    rig.edit ("setNodeFile", { { "nodeId", rig.oscillatorId }, { "file", fileArgs ("Audio/silent.wav") } });
+    const auto silentId = rig.project.audioFiles.back().id;
+    rig.edit ("setNodeFile", { { "nodeId", rig.oscillatorId }, { "file", fileArgs ("Audio/sine.wav") } });
+    rig.start();
+    wavetable::Builder::shared().waitIdle();
+    const auto playing = render (rig.engine, 12000).left();
+    const auto loud = std::ranges::max (playing, {}, [] (float x) { return std::abs (x); });
+    CHECK (std::abs (loud) > 0.05f);
+
+    // Choosing another pooled file is no structural change: every voice slot gets it.
+    rig.edit ("setNodeFile", { { "nodeId", rig.oscillatorId }, { "fileId", silentId } });
+    REQUIRE (rig.compiler.update (rig.project, spec) == nullptr);
+    wavetable::Builder::shared().waitIdle();
+    const auto quiet = render (rig.engine, 12000).left();
+    CHECK (std::ranges::all_of (std::span (quiet).subspan (6000), [] (float x) { return std::abs (x) < 1.0e-4f; }));
 }

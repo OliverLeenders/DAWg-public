@@ -21,6 +21,15 @@ describe('parameters that apply', () => {
     expect(paramApplies(oscillator({ free: 1 }), 'phase')).toBe(false);
     expect(paramApplies(oscillator({ free: 1 }), 'randomPhase')).toBe(false);
     expect(paramApplies(oscillator({}), 'randomPhase')).toBe(true);
+  });
+
+  it("shows the wavetable's Position, Table and Frame size only for the wavetable, the last two by its source", () => {
+    expect(paramApplies(oscillator({}), 'position')).toBe(false);
+    expect(paramApplies(oscillator({ waveform: 6 }), 'position')).toBe(true);
+    expect(paramApplies(oscillator({ waveform: 6 }), 'table')).toBe(true);
+    expect(paramApplies(oscillator({ waveform: 6 }), 'frameSize')).toBe(false);
+    expect(paramApplies({ ...oscillator({ waveform: 6 }), fileId: 3 }, 'table')).toBe(false);
+    expect(paramApplies({ ...oscillator({ waveform: 6 }), fileId: 3 }, 'frameSize')).toBe(true);
     expect(paramApplies(oscillator({}), 'pitch')).toBe(true);
   });
 });

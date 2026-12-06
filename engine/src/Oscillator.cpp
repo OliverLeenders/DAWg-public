@@ -4,8 +4,10 @@
 #include "dawg/NodeRegistry.h"
 #include "dawg/PolyBlep.h"
 #include "dawg/Random.h"
+#include "dawg/Wavetable.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_dsp/juce_dsp.h>
 
 #include <algorithm>
 #include <array>
@@ -13,10 +15,16 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <memory>
+#include <optional>
 
-// The oscillator (docs/design/phase12-voice-scope.md, V3, V14): band-limited sine, triangle, saw and pulse, and white
-// noise, with up to eight detuned unison copies spread across the stereo field. It has no note input: its pitch is a
-// parameter, which Note Expression's pitch signal drives at 100 % depth.
+// The oscillator (docs/design/phase12-voice-scope.md, V3, V14): band-limited sine, triangle, saw and pulse, white
+// noise, a drawn cycle and a wavetable, with up to eight detuned unison copies spread across the stereo field. It has
+// no note input: its pitch is a parameter, which Note Expression's pitch signal drives at 100 % depth.
+//
+// The drawn cycle and the wavetable play from band-limited copies per octave that a worker thread builds
+// (dawg/Wavetable.h; docs/design/voice-instrument-roadmap.md, A7). Quality renders at 2x or 4x and decimates with
+// half-band filters, as the Filter does (A8); at 1x the classic waveforms stay on polyBLEP.
 
 namespace dawg
 {
@@ -27,7 +35,10 @@ constexpr double twoPi = juce::MathConstants<double>::twoPi;
 constexpr size_t maxUnison = 8;
 constexpr float toggleThreshold = 0.5f;
 
-constexpr std::array<const char*, 5> waveformChoices { "Sine", "Triangle", "Saw", "Pulse", "Noise" };
+constexpr std::array<const char*, 7> waveformChoices { "Sine",  "Triangle", "Saw",      "Pulse",
+                                                       "Noise", "Custom",   "Wavetable" };
+constexpr std::array<const char*, 5> frameSizeChoices { "256", "512", "1024", "2048", "4096" };
+constexpr std::array<const char*, 3> qualityChoices { "1x", "2x", "4x" };
 
 enum class Waveform
 {
@@ -36,10 +47,12 @@ enum class Waveform
     saw,
     pulse,
     noise,
+    custom,
+    wavetable,
 };
 
-constexpr std::array<ParamInfo, 14> oscillatorParams { {
-    { "waveform", "Waveform", 0.0f, 4.0f, 2.0f, ParamKind::choice, "", 0.0f, waveformChoices },
+constexpr std::array<ParamInfo, 18> oscillatorParams { {
+    { "waveform", "Waveform", 0.0f, 6.0f, 2.0f, ParamKind::choice, "", 0.0f, waveformChoices },
     { "pitch", "Pitch", -120.0f, 120.0f, 0.0f, ParamKind::continuous, "st" },
     { "coarse", "Coarse", -48.0f, 48.0f, 0.0f, ParamKind::integer, "st" },
     { "fine", "Fine", -100.0f, 100.0f, 0.0f, ParamKind::continuous, "ct" },
@@ -53,6 +66,11 @@ constexpr std::array<ParamInfo, 14> oscillatorParams { {
     { "free", "Free phase", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
     { "seed", "Seed", 0.0f, 999.0f, 0.0f, ParamKind::integer },
     { "newPerPlay", "New per play", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
+    { "position", "Position", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
+    { "table", "Table", 0.0f, static_cast<float> (wavetable::builtinNames.size() - 1), 0.0f, ParamKind::choice, "",
+      0.0f, wavetable::builtinNames },
+    { "frameSize", "Frame size", 0.0f, 4.0f, 3.0f, ParamKind::choice, "", 0.0f, frameSizeChoices },
+    { "quality", "Quality", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, qualityChoices },
 } };
 
 enum OscillatorParam : size_t
@@ -71,6 +89,10 @@ enum OscillatorParam : size_t
     freeParam,
     seedParam,
     newPerPlayParam,
+    positionParam,
+    tableParam,
+    frameSizeParam,
+    qualityParam,
 };
 
 constexpr std::array<PortInfo, 0> noInputs {};
@@ -99,6 +121,9 @@ public:
     OscillatorNode()
         : Node (oscillatorDescriptor)
     {
+        for (size_t i = 0; i < m_oversamplers.size(); ++i)
+            m_oversamplers[i] = std::make_unique<juce::dsp::Oversampling<float>> (
+                2, i + 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
     }
 
     void prepare (const ProcessSpec& spec) override
@@ -107,6 +132,9 @@ public:
         m_levelCoefficient = modulationSmoothingCoefficient (spec.sampleRate);
         m_started = false;
         m_snapLevel = true;
+
+        for (auto& oversampler : m_oversamplers)
+            oversampler->initProcessing (static_cast<size_t> (std::max (spec.maxBlockSize, 1)));
     }
 
     void reset() noexcept override
@@ -116,9 +144,24 @@ public:
             m_started = false;
 
         m_snapLevel = true;
+
+        for (auto& oversampler : m_oversamplers)
+            (*oversampler).reset(); // the oversampler's state, not the pointer
     }
 
-    void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
+    void configure (const GraphNode& node) override
+    {
+        m_bypassed.store (node.bypassed);
+        m_curve = node.modulationShape;
+        m_hasFile = node.fileId != 0;
+        requestTable();
+    }
+
+    void setAudioFile (std::shared_ptr<const AudioSource> source) override
+    {
+        m_source = std::move (source);
+        requestTable();
+    }
 
     void process (const ProcessContext& context) noexcept override
     {
@@ -140,7 +183,8 @@ public:
 
         const auto unison = layout();
         const Signals signals { context.modulatedValues (pitchParam), context.modulatedValues (fineParam),
-                                context.modulatedValues (pulseWidthParam), context.modulatedValues (levelParam) };
+                                context.modulatedValues (pulseWidthParam), context.modulatedValues (levelParam),
+                                context.modulatedValues (positionParam) };
 
         if (m_snapLevel)
         {
@@ -148,14 +192,48 @@ public:
             m_snapLevel = false;
         }
 
-        const auto waveform = static_cast<Waveform> (std::clamp (
-            static_cast<int> (std::lround (params().get (waveformParam))), 0, static_cast<int> (Waveform::noise)));
+        Shape shape;
+        shape.waveform = static_cast<Waveform> (std::clamp (
+            static_cast<int> (std::lround (params().get (waveformParam))), 0, static_cast<int> (Waveform::wavetable)));
 
-        // The pitch and the level usually hold still for many samples (a note's pitch, an unmodulated level): their
-        // exponentials, and the copies' phase steps, are worked out again only when what they come from changes.
+        // The newest table, even while a plain waveform plays, so the one a switch back finds is current.
+        const auto* table = m_tables->exchange.acquire();
+
+        if (shape.waveform == Waveform::custom || shape.waveform == Waveform::wavetable)
+            shape.table = table;
+
+        // Oversampled, the copies render into the oversampler's buffer, which is then filtered back down (A8).
+        const auto shift = oversamplingShift();
+
+        if (shift != m_shift)
+        {
+            if (shift > 0)
+                (*m_oversamplers[static_cast<size_t> (shift - 1)]).reset();
+
+            m_shift = shift;
+        }
+
+        const auto factor = 1 << shift;
+        const auto rate = m_sampleRate * static_cast<double> (factor);
+        const auto count = static_cast<size_t> (context.numSamples);
+        std::array<float*, 2> render { out[0], out[1] };
+        juce::dsp::Oversampling<float>* oversampler = nullptr;
+
+        if (shift > 0)
+        {
+            oversampler = m_oversamplers[static_cast<size_t> (shift - 1)].get();
+            juce::FloatVectorOperations::clear (out[0], context.numSamples);
+            juce::FloatVectorOperations::clear (out[1], context.numSamples);
+            const std::array<const float*, 2> silence { out[0], out[1] };
+            auto up = oversampler->processSamplesUp (juce::dsp::AudioBlock<const float> (silence.data(), 2, count));
+            render = { up.getChannelPointer (0), up.getChannelPointer (1) };
+        }
+
+        // The pitch usually holds still for many samples (a note's pitch): its exponential, and the copies' phase
+        // steps and table levels, are worked out again only when it changes.
         Recent pitch;
-        Recent level;
         std::array<double, maxUnison> steps {};
+        std::array<int, maxUnison> levels {};
 
         for (int s = 0; s < context.numSamples; ++s)
         {
@@ -167,33 +245,59 @@ public:
                 const auto frequency = frequencyOf (pitchValue, fineValue);
 
                 for (size_t i = 0; i < unison.count; ++i)
-                    steps[i] = std::min (0.49, frequency * unison.ratios[i] / m_sampleRate);
+                {
+                    steps[i] = std::min (0.49, frequency * unison.ratios[i] / rate);
+                    levels[i] = wavetable::levelFor (steps[i], rate);
+                }
             }
 
-            const auto width = std::clamp (
+            shape.width = std::clamp (
                 static_cast<double> (signals.width != nullptr ? signals.width[s] : params().get (pulseWidthParam))
                     / 100.0,
                 0.01, 0.99);
+            shape.position = std::clamp (
+                static_cast<double> (signals.position != nullptr ? signals.position[s] : params().get (positionParam))
+                    / 100.0,
+                0.0, 1.0);
+
+            for (int j = 0; j < factor; ++j)
+            {
+                float left = 0.0f;
+                float right = 0.0f;
+
+                for (size_t i = 0; i < unison.count; ++i)
+                {
+                    const auto value = static_cast<float> (next (shape, m_phases[i], steps[i], levels[i]));
+                    left += value * unison.gains[i][0];
+                    right += value * unison.gains[i][1];
+                }
+
+                const auto index = static_cast<size_t> (s * factor + j);
+                render[0][index] = left;
+                render[1][index] = right;
+            }
+        }
+
+        if (oversampler != nullptr)
+        {
+            const std::array<float*, 2> outputs { out[0], out[1] };
+            juce::dsp::AudioBlock<float> down (outputs.data(), 2, count);
+            oversampler->processSamplesDown (down);
+        }
+
+        // The level, after the decimation, at the base rate. An unmodulated level is worked out once.
+        Recent level;
+
+        for (int s = 0; s < context.numSamples; ++s)
+        {
             const auto levelDb = signals.level != nullptr ? signals.level[s] : params().get (levelParam);
 
             if (level.changed (levelDb, 0.0f))
                 m_levelGain = dbToGain (levelDb);
 
             m_level += (m_levelGain - m_level) * m_levelCoefficient;
-
-            float left = 0.0f;
-            float right = 0.0f;
-
-            for (size_t i = 0; i < unison.count; ++i)
-            {
-                const auto dt = steps[i];
-                const auto value = static_cast<float> (next (waveform, m_phases[i], dt, width));
-                left += value * unison.gains[i][0];
-                right += value * unison.gains[i][1];
-            }
-
-            out[0][s] = left * m_level;
-            out[1][s] = right * m_level;
+            out[0][s] *= m_level;
+            out[1][s] *= m_level;
         }
     }
 
@@ -205,6 +309,16 @@ private:
         const float* fine = nullptr;
         const float* width = nullptr;
         const float* level = nullptr;
+        const float* position = nullptr;
+    };
+
+    // What every copy plays at a sample.
+    struct Shape
+    {
+        Waveform waveform = Waveform::saw;
+        double width = 0.5;                      // the pulse's, 0.01 to 0.99
+        double position = 0.0;                   // the wavetable's, 0 to 1
+        const wavetable::Table* table = nullptr; // the drawn cycle's or the wavetable's, once built
     };
 
     // The unison copies for this block: each one's frequency ratio and stereo gains.
@@ -214,6 +328,50 @@ private:
         std::array<double, maxUnison> ratios {};
         std::array<std::array<float, 2>, maxUnison> gains {};
     };
+
+    // The oversampling Quality asks for, as a power of two. FM, sync and fold, when they come (phase C), raise it to
+    // at least 2x whatever Quality says.
+    [[nodiscard]] int oversamplingShift() const noexcept
+    {
+        return std::clamp (static_cast<int> (std::lround (params().get (qualityParam))), 0, 2);
+    }
+
+    // Asks the builder for the table the waveform plays: the drawn cycle for Custom, the file or the built-in for
+    // Wavetable. Only a new recipe is sent, and the classic waveforms send none. Message thread.
+    void requestTable()
+    {
+        const auto waveform = static_cast<int> (std::lround (params().get (waveformParam)));
+        wavetable::Recipe recipe;
+
+        if (waveform == static_cast<int> (Waveform::custom))
+        {
+            recipe.kind = wavetable::Kind::curve;
+            recipe.curve = m_curve;
+        }
+        else if (waveform == static_cast<int> (Waveform::wavetable) && m_hasFile)
+        {
+            recipe.kind = wavetable::Kind::file;
+            recipe.source = m_source;
+            const auto size = std::clamp (static_cast<int> (std::lround (params().get (frameSizeParam))), 0,
+                                          static_cast<int> (wavetable::fileFrameLengths.size()) - 1);
+            recipe.fileFrameLength = wavetable::fileFrameLengths[static_cast<size_t> (size)];
+        }
+        else if (waveform == static_cast<int> (Waveform::wavetable))
+        {
+            recipe.kind = wavetable::Kind::builtin;
+            recipe.builtin = static_cast<int> (std::lround (params().get (tableParam)));
+        }
+        else
+        {
+            return;
+        }
+
+        if (m_requested.has_value() && *m_requested == recipe)
+            return;
+
+        m_requested = recipe;
+        wavetable::Builder::shared().request (m_tables, std::move (recipe));
+    }
 
     [[nodiscard]] Unison layout() const noexcept
     {
@@ -293,13 +451,15 @@ private:
         }
     }
 
-    // One sample of a waveform at a phase, advancing the phase.
-    [[nodiscard]] double next (Waveform waveform, double& phase, double dt, double width) noexcept
+    // One sample of a waveform at a phase, advancing the phase by dt; the drawn cycle and the wavetable play at a
+    // table level.
+    [[nodiscard]] double next (const Shape& shape, double& phase, double dt, int level) noexcept
     {
         const auto t = phase;
+        const auto width = shape.width;
         phase = wrap (phase + dt);
 
-        switch (waveform)
+        switch (shape.waveform)
         {
             case Waveform::sine:
                 return std::sin (twoPi * t);
@@ -316,6 +476,12 @@ private:
 
             case Waveform::noise:
                 return static_cast<double> (m_noise.bipolar());
+
+            case Waveform::custom:
+            case Waveform::wavetable:
+                return shape.table != nullptr
+                           ? static_cast<double> (wavetable::read (*shape.table, level, shape.position, t))
+                           : 0.0;
         }
 
         return 0.0;
@@ -333,6 +499,16 @@ private:
     bool m_started = false;   // whether the phases have been set from the parameters
     bool m_snapLevel = false; // whether the level jumps to its value on the next block
     std::atomic<bool> m_bypassed { false };
+
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> m_oversamplers; // 2x and 4x
+    int m_shift = 0; // the oversampling the last block ran at, as a power of two
+
+    // The tables (A7). The audio thread only reads m_tables->exchange; the rest is the message thread's.
+    std::shared_ptr<wavetable::Inbox> m_tables = std::make_shared<wavetable::Inbox>();
+    std::optional<wavetable::Recipe> m_requested;
+    std::shared_ptr<const AudioSource> m_source;
+    Curve m_curve;
+    bool m_hasFile = false;
 };
 } // namespace
 

@@ -40,6 +40,12 @@
 .osc-panel { display: block; }
 .osc-panel .osc-sections { display: grid; grid-template-columns: repeat(3, max-content); gap: var(--space-5) var(--space-7); align-content: start; }
 .osc-fields { display: flex; gap: var(--space-4); align-items: flex-start; }
+.osc-panel .osc-shape { margin-top: var(--space-5); }
+.osc-panel .osc-shape .lfo-shape-canvas { height: 96px; }
+.osc-panel .osc-table { margin-top: var(--space-5); display: flex; gap: var(--space-4); align-items: center; padding: var(--space-2); border: 1px dashed transparent; border-radius: var(--radius); }
+.osc-panel .osc-table.dropping { border-color: var(--accent); }
+.osc-panel .osc-table-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.osc-panel .osc-table-name.missing { color: var(--danger); }
 .global-switches .switch { width: 18px; height: var(--control-s); font-size: var(--text-xs); }
 .global-switches .switch:disabled { cursor: default; opacity: 0.55; }
 .global-switches .switch:disabled:hover { border-color: var(--border); color: var(--text-dim); }

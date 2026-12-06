@@ -1004,7 +1004,8 @@ struct GraphNode
         The shape of an LFO source's cycle (nodetype::lfo): breakpoints over 0..modulationShapeTicks, values -1..1
         (docs/design/modulation.md, M4). Empty uses a sine. A Waveshaper's drawn curve (nodetype::waveshaper) uses it
         too, its times mapped to the shaper's input from -1 to 1 (docs/design/waveshaper.md, S6); empty is the
-        identity.
+        identity. An Oscillator's Custom waveform (nodetype::oscillator) is one cycle of it, empty a sine
+        (docs/design/voice-instrument-roadmap.md, A7).
     */
     Curve modulationShape;
 
@@ -1038,7 +1039,8 @@ struct GraphNode
 
     /**
         The pool file a node reads (nodetype::usesAudioFile): a Convolution Reverb's impulse response
-        (docs/design/convolution-reverb.md, I10). 0 for none.
+        (docs/design/convolution-reverb.md, I10) or an Oscillator's wavetable (docs/design/voice-instrument-roadmap.md,
+        A7). 0 for none.
     */
     ObjectId fileId = 0;
 

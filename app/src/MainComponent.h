@@ -131,6 +131,8 @@ private:
     void importSamples (std::vector<juce::File> files, ObjectId trackId, ObjectId nodeId, const juce::var& options);
     void importSfz (const juce::File& patch, ObjectId trackId, ObjectId nodeId);
     void importImpulse (juce::File file, ObjectId trackId, ObjectId nodeId);
+    void importWavetable (juce::File file, ObjectId trackId, ObjectId nodeId);
+    void importNodeFile (juce::File file, ObjectId trackId, ObjectId nodeId, juce::Array<juce::var> after);
     void locateMissing (ObjectId fileId);
     void registerRecordHandlers();
     void registerExplorerHandlers();

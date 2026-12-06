@@ -5572,31 +5572,33 @@ template <typename EditFn>
     if (! shape.empty() && (shape.front().time < 0 || shape.back().time > modulationShapeTicks))
         throw CommandError ("Shape points must be inside one cycle");
 
-    return updateGraph (project, args,
-                        [&] (GraphScope& scope, Project&)
-                        {
-                            auto& node = requireNode (scope.graph, nodeId);
+    return updateGraph (
+        project, args,
+        [&] (GraphScope& scope, Project&)
+        {
+            auto& node = requireNode (scope.graph, nodeId);
 
-                            if (node.type != nodetype::lfo && node.type != nodetype::waveshaper)
-                                throw CommandError ("Only LFO and Waveshaper nodes have a shape");
+            if (node.type != nodetype::lfo && node.type != nodetype::waveshaper && node.type != nodetype::oscillator)
+                throw CommandError ("Only LFO, Waveshaper and Oscillator nodes have a shape");
 
-                            auto anchored = shape;
+            // A cycle (an LFO's, an oscillator's drawn waveform) ends where it starts.
+            const auto cyclic = node.type != nodetype::waveshaper;
 
-                            if (! anchored.empty())
-                            {
-                                if (anchored.front().time > 0)
-                                    anchored.insert (anchored.begin(),
-                                                     CurvePoint { 0, anchored.front().value, CurveShape::linear, 0.0 });
+            auto anchored = shape;
 
-                                if (anchored.back().time < modulationShapeTicks)
-                                    anchored.push_back (
-                                        { modulationShapeTicks,
-                                          node.type == nodetype::lfo ? anchored.front().value : anchored.back().value,
+            if (! anchored.empty())
+            {
+                if (anchored.front().time > 0)
+                    anchored.insert (anchored.begin(),
+                                     CurvePoint { 0, anchored.front().value, CurveShape::linear, 0.0 });
+
+                if (anchored.back().time < modulationShapeTicks)
+                    anchored.push_back ({ modulationShapeTicks, cyclic ? anchored.front().value : anchored.back().value,
                                           CurveShape::linear, 0.0 });
-                            }
+            }
 
-                            node.modulationShape = std::move (anchored);
-                        });
+            node.modulationShape = std::move (anchored);
+        });
 }
 
 // Sets a built-in parameter where it is, without following links (setNodeParam does).

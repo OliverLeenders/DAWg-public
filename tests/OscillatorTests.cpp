@@ -1,5 +1,7 @@
 #include "TestUtils.h"
+#include "dawg/AudioSource.h"
 #include "dawg/NodeRegistry.h"
+#include "dawg/Wavetable.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -30,21 +32,45 @@ struct Oscillator
         }
     }
 
+    // Hands the node its model state, as a compilation does, and waits for the table it asks for (A7).
+    void configure (const Curve& shape = {}, std::shared_ptr<const AudioSource> file = nullptr) const
+    {
+        GraphNode model;
+        model.type = nodetype::oscillator;
+        model.modulationShape = shape;
+        model.fileId = file != nullptr ? 1 : 0;
+        node->configure (model);
+        node->setAudioFile (std::move (file));
+        wavetable::Builder::shared().waitIdle();
+    }
+
+    void set (const char* id, float value) const
+    {
+        const auto index = node->descriptor().indexOfParam (id);
+        REQUIRE (index >= 0);
+        node->params().set (static_cast<size_t> (index), value);
+    }
+
+    // Renders in blocks of up to 48000 samples, optionally with a constant modulated pitch.
     [[nodiscard]] StereoBuffer render (int numSamples, std::optional<float> modulatedPitch = std::nullopt) const
     {
         StereoBuffer out (numSamples);
-        std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0], out.channels()[1] } };
-        std::vector<float> pitch (static_cast<size_t> (numSamples), modulatedPitch.value_or (0.0f));
+        std::vector<float> pitch (48000, modulatedPitch.value_or (0.0f));
         const std::array modulated { ModulatedParam { 1, pitch.data() } };
 
-        ProcessContext context;
-        context.numSamples = numSamples;
-        context.audioOutputs = outputs;
+        for (int start = 0; start < numSamples; start += 48000)
+        {
+            std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0] + start, out.channels()[1] + start } };
+            ProcessContext context;
+            context.numSamples = std::min (48000, numSamples - start);
+            context.audioOutputs = outputs;
 
-        if (modulatedPitch.has_value())
-            context.modulatedParams = modulated;
+            if (modulatedPitch.has_value())
+                context.modulatedParams = modulated;
 
-        node->process (context);
+            node->process (context);
+        }
+
         return out;
     }
 
@@ -60,13 +86,14 @@ struct Oscillator
 
 // The energy of a periodic signal outside its harmonics, against the energy on them, in dB. The window is
 // `length` samples with the fundamental on bin `bin` (Hann-windowed; a harmonic's two neighbours count as harmonic).
-[[nodiscard]] double aliasingDb (const std::vector<float>& samples, size_t length, size_t bin)
+// Only bins up to `highest` count, all of them by default.
+[[nodiscard]] double aliasingDb (const std::vector<float>& samples, size_t length, size_t bin, size_t highest = 0)
 {
     constexpr double pi = juce::MathConstants<double>::pi;
     double harmonic = 0.0;
     double alias = 0.0;
 
-    for (size_t k = 0; k <= length / 2; ++k)
+    for (size_t k = 0; k <= (highest > 0 ? highest : length / 2); ++k)
     {
         std::complex<double> sum;
 
@@ -236,4 +263,96 @@ TEST_CASE ("random phase starts each note's unison copies at new phases, the sam
     first.node->setRandomIdentity (1);
     second.node->setRandomIdentity (2);
     CHECK (first.render (64).left() != second.render (64).left());
+}
+
+TEST_CASE ("a custom waveform plays its drawn cycle, band-limited", "[oscillator][dsp][wavetable]")
+{
+    constexpr int second = static_cast<int> (sampleRate);
+    const auto middleC = 440.0 * std::exp2 (-9.0 / 12.0);
+
+    // No curve is a sine, like the LFO's.
+    Oscillator sine ({ { "waveform", 5.0f }, { "level", 0.0f } });
+    sine.configure();
+    const auto plain = sine.render (second);
+    CHECK_THAT (frequencyOf (plain.left()), WithinAbs (middleC, 1.0));
+    CHECK_THAT (rms (plain.left()), WithinAbs (std::sqrt (0.5), 0.01));
+
+    // A drawn ramp is a saw: what folds back below 18 kHz stays well under the harmonics, at both test pitches of
+    // the classic waveforms (A7's levels leave the folds above 18 kHz).
+    constexpr size_t length = 4800;
+    const Curve ramp { { 0, -1.0 }, { modulationShapeTicks - 1, 1.0 }, { modulationShapeTicks, -1.0 } };
+
+    for (const size_t bin : { 43U, 173U })
+    {
+        Oscillator saw ({ { "waveform", 5.0f } });
+        saw.configure (ramp);
+        const auto pitch = pitchOf (sampleRate * static_cast<double> (bin) / static_cast<double> (length));
+        const auto out = saw.render (static_cast<int> (length), pitch);
+        const auto db = aliasingDb (out.left(), length, bin, 18000 * length / static_cast<size_t> (sampleRate));
+        INFO ("bin " << bin << ": aliasing below 18 kHz " << db << " dB");
+        CHECK (db < -75.0); // measured -82 dB at bin 43, -100 dB at bin 173
+    }
+}
+
+TEST_CASE ("a wavetable morphs between its frames with Position", "[oscillator][dsp][wavetable]")
+{
+    constexpr int second = static_cast<int> (sampleRate);
+    const auto middleC = 440.0 * std::exp2 (-9.0 / 12.0);
+
+    // Basic: a sine at the start, a square at the end, louder.
+    Oscillator start ({ { "waveform", 6.0f }, { "table", 0.0f }, { "position", 0.0f } });
+    start.configure();
+    const auto sine = start.render (second);
+    CHECK_THAT (frequencyOf (sine.left()), WithinAbs (middleC, 1.0));
+
+    Oscillator end ({ { "waveform", 6.0f }, { "table", 0.0f }, { "position", 100.0f } });
+    end.configure();
+    const auto square = end.render (second);
+    CHECK_THAT (frequencyOf (square.left()), WithinAbs (middleC, 1.0));
+    CHECK (rms (square.left()) > 1.3 * rms (sine.left()));
+
+    // A table from a file: two frames, a sine and its inverse, which cancel halfway.
+    juce::AudioBuffer<float> buffer (1, 2 * wavetable::frameLength);
+
+    for (int i = 0; i < wavetable::frameLength; ++i)
+    {
+        const auto value = static_cast<float> (
+            std::sin (juce::MathConstants<double>::twoPi * i / static_cast<double> (wavetable::frameLength)));
+        buffer.setSample (0, i, value);
+        buffer.setSample (0, i + wavetable::frameLength, -value);
+    }
+
+    Oscillator file ({ { "waveform", 6.0f }, { "position", 50.0f }, { "level", 0.0f } });
+    file.configure ({}, AudioSource::fromBuffer (std::move (buffer), sampleRate));
+    CHECK (rms (file.render (second).left()) < 1.0e-4);
+
+    file.set ("position", 0.0f);
+    CHECK_THAT (rms (file.render (second).left()), WithinAbs (std::sqrt (0.5), 0.01));
+}
+
+TEST_CASE ("Quality oversamples the oscillator, cutting what aliasing polyBLEP leaves", "[oscillator][dsp]")
+{
+    // The saw at 1730 Hz, as in the band-limiting test, counting what folds back below 18 kHz: polyBLEP alone measured
+    // -38 dB there, 2x -59 dB and 4x -78 dB.
+    constexpr size_t length = 4800;
+    constexpr size_t bin = 173;
+    const auto pitch = pitchOf (sampleRate * static_cast<double> (bin) / static_cast<double> (length));
+    std::array<double, 3> measured {};
+
+    for (size_t quality = 0; quality < measured.size(); ++quality)
+    {
+        Oscillator saw ({ { "waveform", 2.0f }, { "quality", static_cast<float> (quality) } });
+
+        // Past the half-band filters' settling.
+        std::ignore = saw.render (static_cast<int> (length), pitch);
+        const auto out = saw.render (static_cast<int> (length), pitch);
+        measured[quality] = aliasingDb (out.left(), length, bin, 18000 * length / static_cast<size_t> (sampleRate));
+        INFO ("quality " << quality << ": aliasing " << measured[quality] << " dB");
+        CHECK_THAT (frequencyOf (saw.render (static_cast<int> (sampleRate), pitch).left()),
+                    WithinAbs (sampleRate * static_cast<double> (bin) / static_cast<double> (length), 1.0));
+    }
+
+    INFO ("1x " << measured[0] << " dB, 2x " << measured[1] << " dB, 4x " << measured[2] << " dB");
+    CHECK (measured[1] < measured[0] - 15.0);
+    CHECK (measured[2] < measured[1] - 12.0);
 }

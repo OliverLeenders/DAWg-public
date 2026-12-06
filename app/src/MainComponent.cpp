@@ -12,6 +12,7 @@
 #include "dawg/SampleMapping.h"
 #include "dawg/Sfz.h"
 #include "dawg/VarUtils.h"
+#include "dawg/Wavetable.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -1866,9 +1867,35 @@ void MainComponent::importFiles (std::vector<juce::File> files, ObjectId trackId
 // A Convolution Reverb's impulse response, copied into the pool like a sample (docs/design/convolution-reverb.md, I10).
 void MainComponent::importImpulse (juce::File file, ObjectId trackId, ObjectId nodeId)
 {
+    importNodeFile (std::move (file), trackId, nodeId, {});
+}
+
+// A wavetable that names its frame length in a 'clm ' chunk sets the oscillator's Frame size with the file
+// (docs/design/voice-instrument-roadmap.md, A7).
+void MainComponent::importWavetable (juce::File file, ObjectId trackId, ObjectId nodeId)
+{
+    juce::Array<juce::var> after;
+
+    if (const auto length = wavetable::frameLengthIn (file))
+    {
+        const auto index =
+            std::ranges::find (wavetable::fileFrameLengths, *length) - wavetable::fileFrameLengths.begin();
+        after.add (makeObject ({ { "command", "setNodeParam" },
+                                 { "args", makeObject ({ { "trackId", trackId },
+                                                         { "nodeId", nodeId },
+                                                         { "param", "frameSize" },
+                                                         { "value", static_cast<int> (index) } }) } }));
+    }
+
+    importNodeFile (std::move (file), trackId, nodeId, std::move (after));
+}
+
+void MainComponent::importNodeFile (juce::File file, ObjectId trackId, ObjectId nodeId, juce::Array<juce::var> after)
+{
     m_audio->importFiles (
         { std::move (file) },
-        [this, trackId, nodeId] (const std::vector<AudioLibrary::Imported>& imported, const juce::StringArray& failed)
+        [this, trackId, nodeId, after] (const std::vector<AudioLibrary::Imported>& imported,
+                                        const juce::StringArray& failed)
         {
             if (! failed.isEmpty())
                 m_bridge.emit ("dawg_error", "Could not import " + failed.joinIntoString (", "));
@@ -1883,8 +1910,14 @@ void MainComponent::importImpulse (juce::File file, ObjectId trackId, ObjectId n
                                                 { "channels", first.channels },
                                                 { "frames", first.frames } });
 
-            if (const auto result = m_session.apply (
-                    "setNodeFile", makeObject ({ { "trackId", trackId }, { "nodeId", nodeId }, { "file", fileArgs } }));
+            const auto setFile = makeObject ({ { "trackId", trackId }, { "nodeId", nodeId }, { "file", fileArgs } });
+            juce::Array<juce::var> commands { makeObject ({ { "command", "setNodeFile" }, { "args", setFile } }) };
+            commands.addArray (after);
+
+            if (const auto result = after.isEmpty()
+                                        ? m_session.apply ("setNodeFile", setFile)
+                                        : m_session.apply ("batch", makeObject ({ { "label", "Load wavetable" },
+                                                                                  { "commands", commands } }));
                 ! result.ok)
                 m_bridge.emit ("dawg_error", result.error);
         });
@@ -2022,6 +2055,34 @@ void MainComponent::registerAudioHandlers()
                          {
                              if (const auto result = chooser.getResult(); result != juce::File())
                                  importImpulse (result, trackId, nodeId);
+                         });
+                     return juce::var();
+                 });
+
+    m_bridge.on ("oscillator.importTable",
+                 [this] (const juce::var& p)
+                 {
+                     if (const auto* paths = p["paths"].getArray(); paths != nullptr && ! paths->isEmpty())
+                         importWavetable (juce::File (paths->getFirst().toString()),
+                                          static_cast<ObjectId> (static_cast<juce::int64> (p["trackId"])),
+                                          static_cast<ObjectId> (static_cast<juce::int64> (p["nodeId"])));
+
+                     return juce::var();
+                 });
+
+    m_bridge.on ("oscillator.importTableDialog",
+                 [this] (const juce::var& p)
+                 {
+                     const auto trackId = static_cast<ObjectId> (static_cast<juce::int64> (p["trackId"]));
+                     const auto nodeId = static_cast<ObjectId> (static_cast<juce::int64> (p["nodeId"]));
+                     m_samplerChooser = std::make_unique<juce::FileChooser> ("Load wavetable", juce::File(),
+                                                                             "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+                     m_samplerChooser->launchAsync (
+                         juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                         [this, trackId, nodeId] (const juce::FileChooser& chooser)
+                         {
+                             if (const auto result = chooser.getResult(); result != juce::File())
+                                 importWavetable (result, trackId, nodeId);
                          });
                      return juce::var();
                  });

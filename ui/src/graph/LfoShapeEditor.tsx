@@ -65,7 +65,11 @@ const zeroIcons = [Minus, BipolarIcon, Plus];
 const zeroOf = (node: GraphNode) =>
   Math.max(0, Math.min(2, Math.round(node.params.zero ?? 1)));
 
-export function LfoShapeEditor({ track, node }: { track: Track; node: GraphNode }) {
+/**
+ * One cycle's curve with its presets: an LFO's shape, with its zero position, or an oscillator's Custom waveform
+ * (docs/design/voice-instrument-roadmap.md, A7), which has none (`polarity` false).
+ */
+export function LfoShapeEditor({ track, node, polarity = true }: { track: Track; node: GraphNode; polarity?: boolean }) {
   const [points, setPoints] = useState<CurvePoint[]>(() => pointsOf(node));
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -103,7 +107,7 @@ export function LfoShapeEditor({ track, node }: { track: Track; node: GraphNode 
     dispatch({ command: 'setModulationShape', args: { trackId: track.id, nodeId: node.id, points: next } });
   };
 
-  const zero = zeroOf(node);
+  const zero = polarity ? zeroOf(node) : 1;
   const mapping: CurveMapping = {
     toX: (time) => PAD + (time / cycle) * (100 - 2 * PAD),
     toY: (value) => 50 - value * (50 - PAD),
@@ -165,28 +169,30 @@ export function LfoShapeEditor({ track, node }: { track: Track; node: GraphNode 
           ))}
         </div>
       </div>
-      <div className="lfo-zero-row">
-        <span>Zero</span>
-        <div className="lfo-zero-options" role="group" aria-label="Zero position">
-          {zeroIcons.map((Icon, position) => (
-            <button
-              key={position}
-              type="button"
-              className={zero === position ? 'active' : ''}
-              title={zeroTitles[position]}
-              aria-label={zeroTitles[position]}
-              onClick={() =>
-                dispatch({
-                  command: 'setNodeParam',
-                  args: { trackId: track.id, nodeId: node.id, param: 'zero', value: position },
-                })
-              }
-            >
-              <Icon size={13} />
-            </button>
-          ))}
+      {polarity && (
+        <div className="lfo-zero-row">
+          <span>Zero</span>
+          <div className="lfo-zero-options" role="group" aria-label="Zero position">
+            {zeroIcons.map((Icon, position) => (
+              <button
+                key={position}
+                type="button"
+                className={zero === position ? 'active' : ''}
+                title={zeroTitles[position]}
+                aria-label={zeroTitles[position]}
+                onClick={() =>
+                  dispatch({
+                    command: 'setNodeParam',
+                    args: { trackId: track.id, nodeId: node.id, param: 'zero', value: position },
+                  })
+                }
+              >
+                <Icon size={13} />
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       <svg
         ref={svg}
         className="lfo-shape-canvas"

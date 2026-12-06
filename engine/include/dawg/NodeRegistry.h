@@ -365,11 +365,11 @@ inline constexpr const char* pluginEffect = "dawg.pluginEffect";
     Returns true for the node types that read one pool file, named by GraphNode::fileId.
 
     @param type  A node type identifier.
-    @return      True for a Convolution Reverb.
+    @return      True for a Convolution Reverb (its impulse response) and an Oscillator (its wavetable).
 */
 [[nodiscard]] inline bool usesAudioFile (const juce::String& type)
 {
-    return type == convolutionReverb;
+    return type == convolutionReverb || type == oscillator;
 }
 
 /**

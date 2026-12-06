@@ -1,6 +1,6 @@
 # Plan: what the Voice Instrument is missing
 
-Status: **in progress** (2026-12-06). A1–A6 are built; the rest is a proposal. The architecture items, A1–A8,
+Status: **in progress** (2026-12-06). A1–A8 are built; the rest is a proposal. The architecture items, A1–A8,
 come first; the features in phases B–E are built on them. Each item is sized S (a day or less), M (two to four days)
 or L (a week or more).
 
@@ -137,13 +137,37 @@ band-limited copies per octave (a mipmap, by FFT and truncation of the harmonics
 is handed to the audio thread the way the convolution reverb hands over its built impulses (Convolver.cpp). The curve editor from the LFO panel
 is reused for the drawn waveform. **M.**
 
+*Built* (dawg/Wavetable.h), with these choices:
+
+* **Waveforms:** the Oscillator's Waveform gains **Custom** and **Wavetable**. Custom plays one cycle of
+  `GraphNode::modulationShape`, set by `setModulationShape` as an LFO's is (a cycle ends where it starts); empty is the
+  LFO's sine. Wavetable plays a table, morphing between adjacent frames with **Position** (0–100 %, modulatable).
+* **Tables:** four built-ins of 64 frames (**Table**: Basic sine–triangle–saw–square, Pulse width, Harmonics, Sync), or
+  an audio file in the node's `fileId` (Oscillators now read a pool file, as the Convolution Reverb does), mixed to
+  mono and cut into up to 256 frames of **Frame size** samples (256–4096). Loading a WAV with Serum's `clm ` chunk
+  sets Frame size from it. Frames of other lengths are moved to 2048 samples through their spectrum. Files and
+  built-ins are normalised to a peak of 1; a drawn cycle plays as drawn.
+* **Mipmap:** each frame is stored at 2048 samples in ten levels, level k keeping the harmonics up to 512 >> k
+  (a quarter of the frame, so linear interpolation reads the highest from four samples a cycle), DC removed. A copy
+  plays the level that keeps every harmonic from folding back below 18 kHz, chosen when its pitch changes.
+* **Hand-over:** one shared builder thread takes the newest request per node and publishes the finished table into
+  the node's `SnapshotExchange`, which the audio thread reads; until then the previous table plays. Equal recipes share
+  one table, so a voice graph's oscillator builds once for all its voice slots. A table of 256 frames takes about
+  21 MB. Voice slots now get their pool file on compilation and when it changes, as track graph nodes did.
+
 **(A8) Oscillator anti-aliasing for the harder cases.** Before FM, sync and folding: the oscillator renders at 2× or
 4× and decimates with a half-band filter when its **Quality** parameter asks for it, or automatically whenever FM,
 sync or fold is in use. The Filter's oversampling code is the starting point. Plain waveforms stay on polyBLEP at 1×,
 so the cost doesn't change for existing patches. **M.**
 
+*Built:* the Oscillator's **Quality** (1×, 2× or 4×; default 1×) renders every copy at that rate into a
+`juce::dsp::Oversampling` buffer (the Filter's polyphase IIR half-bands) and filters it back down; Level is applied
+after, at the base rate. Measured on a 1730 Hz saw, what folds back below 18 kHz falls from −38 dB (polyBLEP at 1×) to
+−59 dB at 2× and −78 dB at 4×. FM, sync and fold, when they come (C2, C3, C7), raise the rate to at least 2× whatever
+Quality says.
+
 **Project format.** A1, A4, A6 and A7 add fields; they share one format version bump, in the first of them to land.
-Only test projects exist, so the migration fills in defaults and nothing more. *As built,* A1–A6 added only parameters
+Only test projects exist, so the migration fills in defaults and nothing more. *As built,* A1–A8 added only parameters
 and a port, which need no migration: a missing parameter takes its default.
 
 ## 3. Features, in order
@@ -183,7 +207,8 @@ and a port, which need no migration: a missing parameter takes its default.
 ### Phase C: the oscillator (on A2, A7, A8)
 
 1. **(C1) Oversampling and new sources:** the A8 core with its **Quality** parameter. Also **pink** and **brown**
-   noise, and a **sub-oscillator** (−1 or −2 octaves, square or sine, its own level). **M.**
+   noise, and a **sub-oscillator** (−1 or −2 octaves, square or sine, its own level). **M.** *Quality came with A8;
+   the noises and the sub-oscillator remain.*
 2. **(C2) FM:** the **FM** input as linear through-zero frequency modulation (phase modulation in effect, the way FM
    synths do it), with an **FM amount** that can be modulated, and the oscillator's own **Feedback**. A two-operator
    voice graph template shows the setup. **M.**
@@ -191,9 +216,11 @@ and a port, which need no migration: a missing parameter takes its default.
    the reset. The usual sweep is the synced oscillator's pitch under an envelope. **S.**
 4. **(C4) Ring Mod:** a node multiplying two audio inputs, with a **Mix**. It also works in track graphs. **S.**
 5. **(C5) Drawn waveform:** a **Custom** waveform from a curve (A7), edited in the oscillator's dock panel. **M.**
+   *Built with A7:* the panel shows the LFO's curve editor, without its zero position, under the sections.
 6. **(C6) Wavetable:** a **Wavetable** waveform with a **Position** that can be modulated, morphing between frames.
    Tables come from a few built-ins and from audio files cut into frames of 2048 samples (or a length the file names,
-   as Serum's do). **L.**
+   as Serum's do). **L.** *Built with A7:* four built-ins, files loaded or dropped on the panel, Serum's `clm` chunk
+   read. A picture of the table (frames stacked, the playing one lit) remains.
 7. **(C7) Shaping inside the oscillator:** **Fold** (a sine wavefolder) and **Phase distortion** amounts, both
    oversampled (A8), both modulatable. **M.**
 
@@ -232,7 +259,7 @@ and a port, which need no migration: a missing parameter takes its default.
 4. **Generic audio-rate modulation:** this plan keeps it out (A2) and uses dedicated inputs. Is that acceptable for
    the foreseeable future?
 5. **Wavetable files (C6):** besides plain audio files, should Serum-style wavetable WAVs (frame size in a `clm`
-   chunk) be read?
+   chunk) be read? *Yes, as built in A7.*
 
 ## 6. Decisions
 
@@ -244,5 +271,5 @@ and a port, which need no migration: a missing parameter takes its default.
 | A4 | Controller events reach every voice; a Controller source; release velocity on Note Expression | Built |
 | A5 | Depth modulation by a Multiply utility, not by slot depth as a target | Agreed (no work) |
 | A6 | Voice count, modes, stealing, glide and unison in the Voice Instrument; allocator capacity 32 | Built |
-| A7 | Curve and wavetable waveforms as band-limited mipmaps built off the audio thread | Proposed |
-| A8 | Oversampled oscillator rendering for FM, sync and folding; plain waveforms stay at 1× | Proposed |
+| A7 | Curve and wavetable waveforms as band-limited mipmaps built off the audio thread | Built |
+| A8 | Oversampled oscillator rendering for FM, sync and folding; plain waveforms stay at 1× | Built |

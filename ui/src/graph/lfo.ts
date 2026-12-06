@@ -47,10 +47,16 @@ export function paramActive(node: GraphNode, paramId: string) {
 }
 
 // The oscillator's pulse width applies to the pulse wave, detune and spread to unison, the phase and random phase
-// unless it runs free (docs/design/phase12-voice-scope.md, V14).
+// unless it runs free (docs/design/phase12-voice-scope.md, V14). The wavetable's Position applies to it, its built-in
+// Table without a file and its Frame size with one (docs/design/voice-instrument-roadmap.md, A7).
 const PULSE_WAVEFORM = 3;
+const WAVETABLE_WAVEFORM = 6;
 
 function oscillatorParamApplies(node: GraphNode, paramId: string) {
+  const wavetable = Math.round(node.params.waveform ?? 2) === WAVETABLE_WAVEFORM;
+  if (paramId === 'position') return wavetable;
+  if (paramId === 'table') return wavetable && !node.fileId;
+  if (paramId === 'frameSize') return wavetable && !!node.fileId;
   if (paramId === 'pulseWidth') return Math.round(node.params.waveform ?? 2) === PULSE_WAVEFORM;
   if (paramId === 'detune' || paramId === 'spread') return Math.round(node.params.unison ?? 1) > 1;
   if (paramId === 'phase' || paramId === 'randomPhase') return (node.params.free ?? 0) < 0.5;

@@ -189,7 +189,7 @@ public:
                                                         the canvas, along and across the flow; none clears them)
     - setModulation    { trackId, nodeId, port, param, depth?, active? }  (param empty removes the slot; depth
                                                         -1..1, scaled by the target parameter's range)
-    - setModulationShape { trackId, nodeId, points }   (LFO or Waveshaper; times 0..ticksPerBeat, values -1..1)
+    - setModulationShape { trackId, nodeId, points }   (LFO, Waveshaper or Oscillator; times 0..ticksPerBeat, values -1..1)
     - setNodeParam     { trackId, nodeId, param, value }
     - setNodePosition  { trackId, nodeId, x, y }
     - setNodeBypass    { trackId, nodeId, bypassed }

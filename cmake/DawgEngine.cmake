@@ -64,7 +64,8 @@ set(DAWG_ENGINE_SOURCES
     "${DAWG_ENGINE_DIR}/src/TimingMap.cpp"
     "${DAWG_ENGINE_DIR}/src/Vibrato.cpp"
     "${DAWG_ENGINE_DIR}/src/VoiceAllocator.cpp"
-    "${DAWG_ENGINE_DIR}/src/VoiceNodes.cpp")
+    "${DAWG_ENGINE_DIR}/src/VoiceNodes.cpp"
+    "${DAWG_ENGINE_DIR}/src/Wavetable.cpp")
 
 # Extra nodes kept outside the repository (DAWG_PRIVATE_NODES_DIR). The folder's DawgPrivateNodes.cmake sets
 # DAWG_PRIVATE_ENGINE_SOURCES (which define registerPrivateNodes()), DAWG_PRIVATE_TEST_SOURCES and, for extra

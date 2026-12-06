@@ -410,7 +410,8 @@ export interface GraphNode {
   zones?: SampleZone[];
   /** Drum Synths only: the sixteen pads, keys 36-51 (docs/design/drum-synth.md, DR2); absent for the default kit. */
   pads?: DrumPad[];
-  /** Convolution Reverbs only: the impulse response's pool file (docs/design/convolution-reverb.md, I10); absent for none. */
+  /** Convolution Reverbs and Oscillators only: the impulse response or the wavetable, a pool file (docs/design/convolution-reverb.md, I10;
+      voice-instrument-roadmap.md, A7); absent for none. */
   fileId?: number;
   /** Output to track nodes only: the output track it feeds, or 0 (docs/design/multi-output-instruments.md, MO3). */
   target?: number;
@@ -1429,6 +1430,9 @@ export interface Methods {
   /** A Convolution Reverb's impulse response, copied into the pool (docs/design/convolution-reverb.md, I10). */
   'convolution.import': [{ trackId: number; nodeId: number; paths: string[] }, null];
   'convolution.importDialog': [{ trackId: number; nodeId: number }, null];
+  /** An Oscillator's wavetable, copied into the pool; a 'clm ' chunk sets its Frame size (voice-instrument-roadmap.md, A7). */
+  'oscillator.importTable': [{ trackId: number; nodeId: number; paths: string[] }, null];
+  'oscillator.importTableDialog': [{ trackId: number; nodeId: number }, null];
   'audio.upload': [{ id: string; name: string; data: string; last: boolean; trackId?: number; start?: number }, null];
   'audio.peaks': [{ fileId?: number; path?: string; level: number }, PeaksReply];
   'audio.missing': [void, Array<{ id: number; name: string; path: string }>];

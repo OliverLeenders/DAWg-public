@@ -2223,9 +2223,21 @@ void GraphCompiler::publishSampleMaps (const Project& project, ObjectId trackId,
         const auto& node = graph.nodes[i];
         const auto& before = old.nodes[i];
 
-        if (nodetype::usesAudioFile (node.type) && node.fileId != before.fileId && ! voice)
-            if (auto* instance = findInstance (trackId, node.id))
-                instance->setAudioFile (openFile (project, node.fileId));
+        if (nodetype::usesAudioFile (node.type) && node.fileId != before.fileId)
+        {
+            const auto file = openFile (project, node.fileId);
+
+            if (voice)
+            {
+                for (int slot = 0; std::cmp_less (slot, VoiceAllocator::maxVoices); ++slot)
+                    if (auto* instance = findVoiceInstance (trackId, node.id, slot))
+                        instance->setAudioFile (file);
+            }
+            else if (auto* instance = findInstance (trackId, node.id))
+            {
+                instance->setAudioFile (file);
+            }
+        }
 
         // Turning Keep length on or off changes the zones' renders too (PM2, PM4).
         const auto keepsLength = [] (const GraphNode& n)
@@ -2778,6 +2790,7 @@ std::shared_ptr<const CompiledVoice> GraphCompiler::CompileRun::compileVoice (co
         int eventCount = 0;
         const auto plan =
             TrackPlanner (flat, owner.id, m_compiler.m_registry, factory, modulationState, eventCount, nullptr, samples)
+                .withFiles ([this, &project] (ObjectId fileId) { return m_compiler.openFile (project, fileId); })
                 .run();
 
         auto& compiled = voice->slots[slot];
