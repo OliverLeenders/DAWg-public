@@ -5,6 +5,14 @@ node-based effects routing, and scriptable effects. C++20 / JUCE 9 engine with a
 
 See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap.
 
+![The main window: the arrangement with the inspector on the left and the selected track's devices in the dock below](docs/images/arrangement.png)
+
+The MIDI editor opens in its own window, with expression lanes per note (the last chord's top note glides up):
+
+![The MIDI editor window showing a chord progression](docs/images/midi-editor.png)
+
+DAWg is alpha software: expect rough edges, and project files from one version may not open in the next.
+
 **Status:** phases 1–13 are done (among the latest: the voice-scope graph with polyphonic Faust, group tracks,
 effect sends, sidechain inputs, the mixer window, the tempo map with time signatures, and per-track timing offsets).
 The app arranges audio and MIDI clips, records, hosts VST3 instruments and effects, automates parameters, scripts
