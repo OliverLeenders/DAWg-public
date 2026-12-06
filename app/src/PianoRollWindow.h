@@ -21,20 +21,21 @@ class PianoRollWindow final : public juce::DocumentWindow
 {
 public:
     /**
-        Creates and shows the window.
+        Creates the window and shows it, or loads it hidden for reveal() to show at once.
 
         @param bridge    The bridge the web view talks to. Must outlive the window.
         @param options   The web view's options, with the bridge installed.
         @param url       The page to load.
         @param settings  Where the window's bounds are stored. Must outlive the window.
-        @param onClose   Called (asynchronously) after the user closed the window; it should destroy it.
+        @param onClose   Called (asynchronously) after the user closed the window; it should hide it.
         @param title     The window's title.
         @param boundsKey The settings key its bounds are kept under.
+        @param show      Whether to show it now; otherwise it loads its page hidden.
     */
     PianoRollWindow (Bridge& bridge, const juce::WebBrowserComponent::Options& options, const juce::String& url,
                      juce::PropertiesFile& settings, std::function<void()> onClose,
                      const juce::String& title = "MIDI Editor - DAWg",
-                     const juce::String& boundsKey = "pianoRollWindow");
+                     const juce::String& boundsKey = "pianoRollWindow", bool show = true);
 
     /**
         Remembers the bounds and detaches the web view from the bridge.
@@ -50,6 +51,17 @@ public:
         Asks the owner to close the window.
     */
     void closeButtonPressed() override;
+
+    /**
+        Closes the window by hiding it, remembering its bounds. Its page stays loaded and attached to the bridge, so
+        showing it again with reveal() is instant rather than a new web view loading the UI.
+    */
+    void hide();
+
+    /**
+        Shows the window again (restoring it if minimised) and brings it to the front.
+    */
+    void reveal();
 
     /**
         Leaves the resize edges free of the web view (windowchrome::contentBorder).

@@ -79,11 +79,24 @@ public:
     */
     void emit (const juce::Identifier& event, const juce::var& payload);
 
+    /**
+        Sends an event only to the browsers on screen: for the frequent ones (telemetry, analysis), which each replace
+        the last, so a hidden or minimised window loses nothing by skipping them.
+
+        @param event    The event name, e.g. "dawg_telemetry".
+        @param payload  The event payload.
+    */
+    void emitToShown (const juce::Identifier& event, const juce::var& payload);
+
 private:
     [[nodiscard]] juce::var dispatch (const juce::String& method, const juce::var& params);
 
     // Answers a call in every attached web view; the one that made it reads the answer.
     void reply (const juce::var& id, const juce::var& answer);
+
+    // Sends an event to the attached web views the filter picks.
+    void send (const juce::Identifier& event, const juce::var& payload,
+               const std::function<bool (const juce::WebBrowserComponent&)>& to);
 
     std::map<juce::String, Handler> m_handlers;
     std::vector<juce::WebBrowserComponent*> m_targets;

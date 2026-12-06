@@ -80,6 +80,13 @@ void removeStaleUploads()
 {
     return makeObject ({ { "rev", result.revision }, { "applied", result.ok } });
 }
+
+// Whether a window exists and is shown: closing one only hides it.
+template <typename Window>
+[[nodiscard]] bool isShown (const std::unique_ptr<Window>& window)
+{
+    return window != nullptr && window->isVisible();
+}
 } // namespace
 
 MainComponent::MainComponent (juce::ApplicationProperties& appProperties, std::optional<juce::String> devServerUrl)
@@ -691,6 +698,7 @@ void MainComponent::initialiseBrowser()
 
 void MainComponent::showMixer (bool show)
 {
+    // A closed window is only hidden, its page loaded: opening it again shows it at once.
     if (show && m_mixerWindow == nullptr && m_missingUiMessage.isEmpty())
     {
         m_mixerWindow = std::make_unique<MixerWindow> (m_bridge, browserOptions(), pageUrl ("mixer"),
@@ -703,15 +711,15 @@ void MainComponent::showMixer (bool show)
     }
     else if (show && m_mixerWindow != nullptr)
     {
-        m_mixerWindow->toFront (true);
+        m_mixerWindow->reveal();
     }
     else if (! show && m_mixerWindow != nullptr)
     {
-        m_mixerWindow.reset();
-        watchNodes ("mixer", {}); // a closed window watches nothing
+        m_mixerWindow->hide();
     }
 
-    m_bridge.emit ("dawg_mixer", makeObject ({ { "open", m_mixerWindow != nullptr } }));
+    updateWatchedNodes(); // a hidden window's panels watch nothing
+    m_bridge.emit ("dawg_mixer", makeObject ({ { "open", isShown (m_mixerWindow) } }));
 }
 
 juce::DocumentWindow* MainComponent::windowNamed (const juce::String& name)
@@ -745,25 +753,44 @@ void MainComponent::showPianoRoll (bool show, int trackId, int clipId)
         if (clipId > 0)
             url += "&clip=" + juce::String (clipId);
 
-        m_pianoRollWindow =
-            std::make_unique<PianoRollWindow> (m_bridge, browserOptions(), url, *m_properties.getUserSettings(),
-                                               [safe = juce::Component::SafePointer (this)]
-                                               {
-                                                   if (safe != nullptr)
-                                                       safe->showPianoRoll (false, 0, 0);
-                                               });
+        createPianoRoll (url, true);
     }
     else if (show && m_pianoRollWindow != nullptr)
     {
-        m_pianoRollWindow->toFront (true);
+        // A hidden one follows the selection through the relay. The last selection is sent again for one loaded
+        // before the main window's selection was made, which the relay sent while its page was still starting.
+        if (m_lastSelection.isObject())
+            m_bridge.emit ("dawg_selection", m_lastSelection);
+
+        m_pianoRollWindow->reveal();
     }
     else if (! show && m_pianoRollWindow != nullptr)
     {
-        m_pianoRollWindow.reset();
-        watchNodes ("roll", {}); // a closed window watches nothing
+        m_pianoRollWindow->hide();
     }
 
-    m_bridge.emit ("dawg_editor", makeObject ({ { "open", m_pianoRollWindow != nullptr } }));
+    updateWatchedNodes();
+    m_bridge.emit ("dawg_editor", makeObject ({ { "open", isShown (m_pianoRollWindow) } }));
+}
+
+void MainComponent::createPianoRoll (const juce::String& url, bool show)
+{
+    m_pianoRollWindow = std::make_unique<PianoRollWindow> (
+        m_bridge, browserOptions(), url, *m_properties.getUserSettings(),
+        [safe = juce::Component::SafePointer (this)]
+        {
+            if (safe != nullptr)
+                safe->showPianoRoll (false, 0, 0);
+        },
+        "MIDI Editor - DAWg", "pianoRollWindow", show);
+}
+
+// Opening the MIDI editor the first time took over half a second while a new web view loaded the UI (two on Linux),
+// so it is loaded hidden soon after the main window's page answers, and opening it only shows it.
+void MainComponent::preloadPianoRoll()
+{
+    if (m_pianoRollWindow == nullptr && m_missingUiMessage.isEmpty())
+        createPianoRoll (pageUrl ("roll"), false);
 }
 
 // The audio editor (docs/design/time-stretching.md, TS13): its own window on the same bridge, like the MIDI editor's.
@@ -791,15 +818,15 @@ void MainComponent::showAudioEditor (bool show, int clipId)
         if (clipId > 0)
             m_bridge.emit ("dawg_audioEditorClip", makeObject ({ { "clip", clipId } }));
 
-        m_audioEditorWindow->toFront (true);
+        m_audioEditorWindow->reveal();
     }
     else if (! show && m_audioEditorWindow != nullptr)
     {
-        m_audioEditorWindow.reset();
-        watchNodes ("audio", {}); // a closed window watches nothing
+        m_audioEditorWindow->hide();
     }
 
-    m_bridge.emit ("dawg_audioEditor", makeObject ({ { "open", m_audioEditorWindow != nullptr } }));
+    updateWatchedNodes();
+    m_bridge.emit ("dawg_audioEditor", makeObject ({ { "open", isShown (m_audioEditorWindow) } }));
 }
 
 // An instrument's editor (docs/design/macros-and-modulation-column.md, MC14): its own window on the same bridge, like the
@@ -821,13 +848,14 @@ void MainComponent::showInstrumentEditor (bool show, int trackId, int nodeId)
     else if (show && m_instrumentWindow != nullptr)
     {
         m_bridge.emit ("dawg_instrumentEditor", makeObject ({ { "trackId", trackId }, { "nodeId", nodeId } }));
-        m_instrumentWindow->toFront (true);
+        m_instrumentWindow->reveal();
     }
     else if (! show && m_instrumentWindow != nullptr)
     {
-        m_instrumentWindow.reset();
-        watchNodes ("instrument", {}); // a closed window watches nothing
+        m_instrumentWindow->hide();
     }
+
+    updateWatchedNodes();
 }
 
 void MainComponent::registerWindowHandlers()
@@ -850,7 +878,7 @@ void MainComponent::registerWindowHandlers()
 
     // The audio editor window (docs/design/time-stretching.md, TS13).
     m_bridge.on ("audioEditor.state",
-                 [this] (const juce::var&) { return makeObject ({ { "open", m_audioEditorWindow != nullptr } }); });
+                 [this] (const juce::var&) { return makeObject ({ { "open", isShown (m_audioEditorWindow) } }); });
     m_bridge.on ("audioEditor.show",
                  [this] (const juce::var& p)
                  {
@@ -866,7 +894,7 @@ void MainComponent::registerWindowHandlers()
 
     // The mixer window (docs/design/mixer.md, X1).
     m_bridge.on ("mixer.state",
-                 [this] (const juce::var&) { return makeObject ({ { "open", m_mixerWindow != nullptr } }); });
+                 [this] (const juce::var&) { return makeObject ({ { "open", isShown (m_mixerWindow) } }); });
     m_bridge.on ("mixer.show",
                  [this] (const juce::var& p)
                  {
@@ -882,7 +910,7 @@ void MainComponent::registerWindowHandlers()
 
     // The MIDI editor window.
     m_bridge.on ("editor.state",
-                 [this] (const juce::var&) { return makeObject ({ { "open", m_pianoRollWindow != nullptr } }); });
+                 [this] (const juce::var&) { return makeObject ({ { "open", isShown (m_pianoRollWindow) } }); });
     m_bridge.on ("editor.show",
                  [this] (const juce::var& p)
                  {
@@ -962,6 +990,7 @@ void MainComponent::registerWindowHandlers()
     m_bridge.on ("ui.select",
                  [this] (const juce::var& p)
                  {
+                     m_lastSelection = p;
                      m_bridge.emit ("dawg_selection", p);
                      return juce::var();
                  });
@@ -2787,7 +2816,7 @@ void MainComponent::timerCallback()
 
     // The instrument window stays above the main one while DAWg is in front, like plugin windows, so a sound dragged
     // from the main window's browser onto it doesn't hide it.
-    if (m_instrumentWindow != nullptr && m_instrumentWindow->isAlwaysOnTop() != appActive)
+    if (isShown (m_instrumentWindow) && m_instrumentWindow->isAlwaysOnTop() != appActive)
         m_instrumentWindow->setAlwaysOnTop (appActive);
 
     emitAnalysis();
@@ -2798,28 +2827,28 @@ void MainComponent::timerCallback()
     if (m_stretch != nullptr)
         m_stretch->setPlayhead (m_session.project()->tempoMap.secondsAt (t.positionBeats * ticksPerBeat));
     pollRealtimeExport (std::max (t.peakLeft, t.peakRight));
-    m_bridge.emit ("dawg_telemetry",
-                   makeObject ({ { "playing", t.playing },
-                                 { "positionBeats", t.positionBeats },
-                                 { "peakLeft", t.peakLeft },
-                                 { "peakRight", t.peakRight },
-                                 { "sampleRate", t.sampleRate },
-                                 { "latencySamples", t.latencySamples },
-                                 { "cpu", m_deviceManager.getCpuUsage() },
-                                 { "allocationViolations", static_cast<int> (allocationViolationCount()) },
-                                 { "recording", t.recording },
-                                 { "previewSeconds", t.previewSeconds },
-                                 { "recordStartBeats", m_engine.recordStartBeats() },
-                                 { "inputPeak", t.inputPeak },
-                                 { "midiActivity", m_midiActivity },
-                                 { "automation", automationValues() },
-                                 { "meters", trackMeters() },
-                                 { "faustMeters", faustMeters() },
-                                 { "loops", loopMeters() },
-                                 { "voices", voiceCounts() },
-                                 { "outputMute", outputMuteName (t.outputMute) },
-                                 { "invalidTracks", invalidTracks() },
-                                 { "pluginAllocations", static_cast<int> (exemptAllocationCount()) } }));
+    m_bridge.emitToShown ("dawg_telemetry",
+                          makeObject ({ { "playing", t.playing },
+                                        { "positionBeats", t.positionBeats },
+                                        { "peakLeft", t.peakLeft },
+                                        { "peakRight", t.peakRight },
+                                        { "sampleRate", t.sampleRate },
+                                        { "latencySamples", t.latencySamples },
+                                        { "cpu", m_deviceManager.getCpuUsage() },
+                                        { "allocationViolations", static_cast<int> (allocationViolationCount()) },
+                                        { "recording", t.recording },
+                                        { "previewSeconds", t.previewSeconds },
+                                        { "recordStartBeats", m_engine.recordStartBeats() },
+                                        { "inputPeak", t.inputPeak },
+                                        { "midiActivity", m_midiActivity },
+                                        { "automation", automationValues() },
+                                        { "meters", trackMeters() },
+                                        { "faustMeters", faustMeters() },
+                                        { "loops", loopMeters() },
+                                        { "voices", voiceCounts() },
+                                        { "outputMute", outputMuteName (t.outputMute) },
+                                        { "invalidTracks", invalidTracks() },
+                                        { "pluginAllocations", static_cast<int> (exemptAllocationCount()) } }));
 }
 
 juce::var MainComponent::loopMeters()

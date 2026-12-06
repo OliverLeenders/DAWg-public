@@ -137,6 +137,10 @@ private:
     void registerWindowHandlers();
     void showMixer (bool show);
     void showPianoRoll (bool show, int trackId, int clipId);
+    // Creates the MIDI editor's window on a page, shown or loading hidden.
+    void createPianoRoll (const juce::String& url, bool show);
+    // Loads the MIDI editor's window hidden, so opening it is instant.
+    void preloadPianoRoll();
     [[nodiscard]] juce::var explorerRoots() const;
     void addExplorerRoot (const juce::File& folder);
     [[nodiscard]] juce::var listFolder (const juce::File& folder);
@@ -160,6 +164,8 @@ private:
     using WatchedNode = std::pair<ObjectId, ObjectId>;
     // Sets the nodes a window watches (an empty list forgets the window) and runs the taps of every window's nodes.
     void watchNodes (const juce::String& window, std::vector<WatchedNode> nodes);
+    // Runs the taps of the nodes the shown windows watch, and stops the others: after a window was shown or hidden.
+    void updateWatchedNodes();
     void emitAnalysis();
     void emitAnalysis (const WatchedNode& watched);
     [[nodiscard]] const NodeDescriptor* descriptorOf (ObjectId trackId, const GraphNode& node) const;
@@ -341,6 +347,7 @@ private:
 
     std::unique_ptr<MixerWindow> m_mixerWindow;           // after the bridge: destroyed before it
     std::unique_ptr<PianoRollWindow> m_pianoRollWindow;   // after the bridge: destroyed before it
+    juce::var m_lastSelection;                            // the last selection relayed between windows (ui.select)
     std::unique_ptr<PianoRollWindow> m_audioEditorWindow; // the audio editor (time-stretching.md, TS13)
     std::unique_ptr<PianoRollWindow>
         m_instrumentWindow; // an instrument's editor (macros-and-modulation-column.md, MC14)

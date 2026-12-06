@@ -21,7 +21,7 @@ constexpr int maxSize = 10000;
 PianoRollWindow::PianoRollWindow (Bridge& bridge, const juce::WebBrowserComponent::Options& options,
                                   const juce::String& url, juce::PropertiesFile& settings,
                                   std::function<void()> onClose, const juce::String& title,
-                                  const juce::String& boundsKey)
+                                  const juce::String& boundsKey, bool show)
     : DocumentWindow (title, windowColour, allButtons),
       m_bridge (bridge),
       m_options (options),
@@ -44,7 +44,7 @@ PianoRollWindow::PianoRollWindow (Bridge& bridge, const juce::WebBrowserComponen
         centreWithSize (defaultWidth, defaultHeight);
 
     m_browser->goToURL (url);
-    setVisible (true);
+    setVisible (show);
     windowchrome::attachToPeer (*this, { [safe = juce::Component::SafePointer (this)]
                                          {
                                              if (safe != nullptr)
@@ -52,7 +52,11 @@ PianoRollWindow::PianoRollWindow (Bridge& bridge, const juce::WebBrowserComponen
                                          },
                                          [name = getName()] (const juce::String& what)
                                          { applog::write (name + ": " + what); } });
-    toFront (true);
+
+    if (show)
+        toFront (true);
+    else if (auto* peer = getPeer(); peer != nullptr)
+        peer->setVisible (false); // on Linux, setResizable() above put it on screen (JUCE's toFront maps the window)
 }
 
 void PianoRollWindow::reloadBrowser()
@@ -86,8 +90,24 @@ void PianoRollWindow::setContentMinWidth (int width)
 
 void PianoRollWindow::closeButtonPressed()
 {
-    // The callback destroys this window, so run it after this call has returned.
+    // The callback hides this window, so run it after this call has returned.
     juce::MessageManager::callAsync ([onClose = m_onClose] { onClose(); });
+}
+
+void PianoRollWindow::hide()
+{
+    m_settings.setValue (m_boundsKey, getWindowStateAsString());
+    setVisible (false);
+}
+
+void PianoRollWindow::reveal()
+{
+    setVisible (true);
+
+    if (isMinimised())
+        setMinimised (false);
+
+    toFront (true);
 }
 
 } // namespace dawg

@@ -6,7 +6,8 @@
 .text-button, .icon-button {
   height: var(--control); border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--bg-panel); color: var(--text); cursor: pointer;
-  transition: background-color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+  /* No fade between states: a click shows at once, which a fade made feel late (and costs frames on Linux, where
+     WebKitGTK paints in software). */
 }
 .text-button {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);

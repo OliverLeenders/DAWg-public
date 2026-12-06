@@ -27,7 +27,7 @@ public:
         @param options   The web view's options, with the bridge installed.
         @param url       The page to load.
         @param settings  Where the window's bounds are stored. Must outlive the window.
-        @param onClose   Called (asynchronously) after the user closed the window; it should destroy it.
+        @param onClose   Called (asynchronously) after the user closed the window; it should hide it.
     */
     MixerWindow (Bridge& bridge, const juce::WebBrowserComponent::Options& options, const juce::String& url,
                  juce::PropertiesFile& settings, std::function<void()> onClose);
@@ -46,6 +46,17 @@ public:
         Asks the owner to close the window.
     */
     void closeButtonPressed() override;
+
+    /**
+        Closes the window by hiding it, remembering its bounds. Its page stays loaded and attached to the bridge, so
+        showing it again with reveal() is instant rather than a new web view loading the UI.
+    */
+    void hide();
+
+    /**
+        Shows the window again (restoring it if minimised) and brings it to the front.
+    */
+    void reveal();
 
     /**
         Leaves the resize edges free of the web view (windowchrome::contentBorder).

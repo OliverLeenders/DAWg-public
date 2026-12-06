@@ -112,8 +112,16 @@ M and S mute and solo the selected strips.
   `DocumentWindow` holding the second web view, built from the same options (`MainComponent::browserOptions()`, one
   WebView2 user data folder, so one browser process) and loading `?window=mixer` (`pageUrl()`). Its bounds are
   stored as the window state under `mixerWindow` in the settings. `mixer.show` and `mixer.state` open, close and
-  report it; `dawg_mixer` tells both windows. Closing it from its own web view is deferred, so the web view isn't
-  destroyed inside the call.
+  report it; `dawg_mixer` tells both windows. Closing it from its own web view is deferred, so it doesn't happen
+  inside the call.
+* Closing a window only hides it (since 2026-12-06, the same for the MIDI editor, audio editor and instrument
+  windows): its page stays loaded and attached, so opening it again shows it at once instead of loading the UI into a
+  new web view (over half a second, a second on Linux). The MIDI editor's is also loaded hidden two seconds after the
+  main window's page first answers (`preloadPianoRoll()`), so even its first opening is instant. A hidden page still
+  gets every event, so it stays in step with the model and the selection; only the frequent ones, telemetry and
+  analysis, go to shown pages alone (`Bridge::emitToShown`), and a hidden window's panels watch no nodes
+  (`updateWatchedNodes()`). Its bounds are saved when it hides. On Linux JUCE's `ResizableWindow::setResizable()`
+  maps a window it was asked to keep hidden (its `toFront`), so a window loaded hidden unmaps its peer afterwards.
 * Selection: `ui.select` re-emits the payload as `dawg_selection`; each window relays its own selection changes
   (`startSelectionRelay()` in uiStore.ts) and applies the others', ignoring its own by `source`. The payload carries
   the dock tab, so clicking an insert in the mixer shows that device in the main window's dock, and the edited clip,

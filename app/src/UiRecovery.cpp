@@ -15,6 +15,7 @@ namespace
 constexpr int defaultDebugPort = 9222;
 constexpr juce::uint32 heartbeatTimeoutMs = 30000;
 constexpr int quitPromptWaitMs = 2000;
+constexpr int preloadDelayMs = 2000; // after the main window first answers, before the MIDI editor is loaded hidden
 constexpr const char* debugPortSetting = "ui.debugPort";
 constexpr const char* debugPortSwitch = "--ui-debug-port";
 
@@ -116,7 +117,17 @@ void MainComponent::registerRecoveryHandlers()
                  [this] (const juce::var&)
                  {
                      if (! m_heartbeatSeen)
+                     {
                          applog::write ("Interface answering");
+
+                         // Once the main window has settled, so loading it doesn't slow the start.
+                         juce::Timer::callAfterDelay (preloadDelayMs,
+                                                      [safe = juce::Component::SafePointer (this)]
+                                                      {
+                                                          if (safe != nullptr)
+                                                              safe->preloadPianoRoll();
+                                                      });
+                     }
 
                      m_heartbeatSeen = true;
                      m_lastHeartbeat = juce::Time::getMillisecondCounter();

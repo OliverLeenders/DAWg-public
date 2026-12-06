@@ -84,12 +84,24 @@ juce::var Bridge::dispatch (const juce::String& method, const juce::var& params)
 
 void Bridge::emit (const juce::Identifier& event, const juce::var& payload)
 {
+    // A hidden window's page still gets them, to stay in step for when it is shown again.
+    send (event, payload, [] (const juce::WebBrowserComponent& target) { return target.isVisible(); });
+}
+
+void Bridge::emitToShown (const juce::Identifier& event, const juce::var& payload)
+{
+    send (event, payload, [] (const juce::WebBrowserComponent& target) { return target.isShowing(); });
+}
+
+void Bridge::send (const juce::Identifier& event, const juce::var& payload,
+                   const std::function<bool (const juce::WebBrowserComponent&)>& to)
+{
     // As emitEventIfBrowserIsVisible does, but with the payload encoded in one pass (see jsonLiteral).
     juce::String script;
 
     for (auto* target : m_targets)
     {
-        if (! target->isVisible())
+        if (! to (*target))
             continue;
 
         if (script.isEmpty())

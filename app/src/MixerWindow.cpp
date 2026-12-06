@@ -73,8 +73,24 @@ MixerWindow::~MixerWindow()
 
 void MixerWindow::closeButtonPressed()
 {
-    // The callback destroys this window, so run it after this call has returned.
+    // The callback hides this window, so run it after this call has returned.
     juce::MessageManager::callAsync ([onClose = m_onClose] { onClose(); });
+}
+
+void MixerWindow::hide()
+{
+    m_settings.setValue (boundsKey, getWindowStateAsString());
+    setVisible (false);
+}
+
+void MixerWindow::reveal()
+{
+    setVisible (true);
+
+    if (isMinimised())
+        setMinimised (false);
+
+    toFront (true);
 }
 
 } // namespace dawg

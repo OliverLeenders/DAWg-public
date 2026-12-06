@@ -219,34 +219,39 @@ void MainComponent::watchNodes (const juce::String& window, std::vector<WatchedN
     else
         m_watchesByWindow[window] = std::move (nodes);
 
-    // The union, in the order the windows and their lists name the nodes.
+    updateWatchedNodes();
+}
+
+void MainComponent::updateWatchedNodes()
+{
+    // The union over the shown windows, in the order the windows and their lists name the nodes. A hidden window keeps
+    // its list for when it is shown again, but nobody sees its panels meanwhile.
     std::vector<WatchedNode> watched;
 
     for (const auto& [name, list] : m_watchesByWindow)
-        for (const auto& node : list)
-            if (std::ranges::find (watched, node) == watched.end())
-                watched.push_back (node);
+        if (const auto* window = windowNamed (name); window != nullptr && window->isVisible())
+            for (const auto& node : list)
+                if (std::ranges::find (watched, node) == watched.end())
+                    watched.push_back (node);
 
-    // A node's tap stops only when no window watches it any more.
+    // A node's tap stops only when no shown window watches it any more.
     for (const auto& previous : m_watchedNodes)
         if (std::ranges::find (watched, previous) == watched.end())
-            if (std::ranges::find (nodes, previous) == nodes.end())
+        {
+            if (auto* node = m_compiler.findInstance (previous.first, previous.second))
             {
-                if (auto* node = m_compiler.findInstance (previous.first, previous.second))
-                {
-                    node->setTapEnabled (false);
-                }
-                else if (const auto state = m_spectra.find (previous);
-                         state != m_spectra.end() && state->second.voice >= 0)
-                {
-                    // A node inside a Voice Instrument's voice graph: the tap is on the voice the panel showed.
-                    if (auto* voiceNode =
-                            m_compiler.findVoiceInstance (previous.first, previous.second, state->second.voice))
-                        voiceNode->setTapEnabled (false);
-                }
-
-                m_spectra.erase (previous);
+                node->setTapEnabled (false);
             }
+            else if (const auto state = m_spectra.find (previous); state != m_spectra.end() && state->second.voice >= 0)
+            {
+                // A node inside a Voice Instrument's voice graph: the tap is on the voice the panel showed.
+                if (auto* voiceNode =
+                        m_compiler.findVoiceInstance (previous.first, previous.second, state->second.voice))
+                    voiceNode->setTapEnabled (false);
+            }
+
+            m_spectra.erase (previous);
+        }
 
     m_watchedNodes = std::move (watched);
 }
@@ -360,15 +365,15 @@ void MainComponent::emitAnalysis (const WatchedNode& watched)
     averageBinPowers (*m_fft, m_fftData, m_analysisLeft, m_analysisRight, true, state.sidePowers, seconds);
 
     const auto [correlation, width] = correlationAndWidth (m_analysisLeft, m_analysisRight);
-    m_bridge.emit ("dawg_analysis",
-                   makeObject ({ { "key", juce::String (watched.first) + ":" + juce::String (watched.second) },
-                                 { "spectrum", spectrumBands (state.powers, currentSpec().sampleRate) },
-                                 { "sideSpectrum", spectrumBands (state.sidePowers, currentSpec().sampleRate) },
-                                 { "correlation", correlation },
-                                 { "width", width },
-                                 { "scope", scope (m_analysisLeft, m_analysisRight) },
-                                 { "level", level (m_analysisLeft, m_analysisRight, currentSpec().sampleRate) },
-                                 { "meters", node->panelMeters() } }));
+    m_bridge.emitToShown ("dawg_analysis",
+                          makeObject ({ { "key", juce::String (watched.first) + ":" + juce::String (watched.second) },
+                                        { "spectrum", spectrumBands (state.powers, currentSpec().sampleRate) },
+                                        { "sideSpectrum", spectrumBands (state.sidePowers, currentSpec().sampleRate) },
+                                        { "correlation", correlation },
+                                        { "width", width },
+                                        { "scope", scope (m_analysisLeft, m_analysisRight) },
+                                        { "level", level (m_analysisLeft, m_analysisRight, currentSpec().sampleRate) },
+                                        { "meters", node->panelMeters() } }));
 }
 
 } // namespace dawg
