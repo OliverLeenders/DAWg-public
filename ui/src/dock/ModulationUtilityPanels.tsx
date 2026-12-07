@@ -4,8 +4,8 @@ import { OutputChips } from './OutputChips';
 import type { PanelProps } from './panels';
 import { Section } from './Section';
 
-// The panels of the Random source, the modulation utilities and Voice Info (docs/design/voice-instrument-roadmap.md,
-// B1 to B3, B5).
+// The panels of the Random source, the modulation utilities, Voice Info and the Envelope Follower
+// (docs/design/voice-instrument-roadmap.md, B1 to B3, B5, B8).
 // What a mode doesn't use is dimmed in place (graph/lfo.ts), so nothing moves when the mode changes.
 
 const paramOf = ({ info }: PanelProps) => (id: string) => info.params.find((p) => p.id === id)!;
@@ -135,6 +135,25 @@ export function VoiceInfoPanel(props: PanelProps) {
           <div className="osc-fields">
             <ParamField track={track} node={node} param={param('cycle')} />
           </div>
+        </Section>
+      </div>
+    </div>
+  );
+}
+
+/** Envelope Follower: how fast it follows its input's level up and down, and the gain on that level. Its In is wired
+    in the graph; the header's Sidechain picks a track whose key send it follows as well, the louder of the two. */
+export function FollowerPanel(props: PanelProps) {
+  const { track, node } = props;
+  const param = paramOf(props);
+
+  return (
+    <div className="device-panel follower-panel">
+      <div className="panel-sections">
+        <Section label="Follow">
+          <Knob track={track} node={node} param={param('attackMs')} />
+          <Knob track={track} node={node} param={param('releaseMs')} />
+          <Knob track={track} node={node} param={param('gainDb')} />
         </Section>
       </div>
     </div>

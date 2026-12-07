@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <span>
 #include <vector>
@@ -36,8 +37,9 @@ constexpr std::array<const char*, 2> lfoModeChoices { "Loop", "Envelope" };
 
 // Envelope mode (docs/design/voice-instrument-roadmap.md, B6) plays the shape once from each trigger, taking the rate or
 // synced cycle as its length, and holds at Sustain (a position in the shape) while the gate is held; let go, it plays
-// on to the end and holds there. At 100 % it plays through and holds the end.
-constexpr std::array<ParamInfo, 8> lfoParams { {
+// on to the end and holds there. At 100 % it plays through and holds the end. Delay and Fade (B7) bring the output in
+// after each note-on or trigger: silent (at its zero position) for the delay, then rising to full depth over the fade.
+constexpr std::array<ParamInfo, 10> lfoParams { {
     { "sync", "Tempo sync", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
     { "rateMs", "Rate", minRateMs, 10000.0f, 500.0f, ParamKind::continuous, "ms", 500.0f },
     { "cycle", "Cycle", 0.0f, static_cast<float> (lfoCycleChoices.size() - 1), quarterNoteCycle, ParamKind::choice, "",
@@ -47,6 +49,8 @@ constexpr std::array<ParamInfo, 8> lfoParams { {
     { "zero", "Zero", 0.0f, 2.0f, 1.0f, ParamKind::choice, "", 0.0f, lfoZeroChoices },
     { "mode", "Mode", 0.0f, 1.0f, 0.0f, ParamKind::choice, "", 0.0f, lfoModeChoices },
     { "sustain", "Sustain", 0.0f, 100.0f, 100.0f, ParamKind::continuous, "%" },
+    { "delayMs", "Delay", 0.0f, 10000.0f, 0.0f, ParamKind::continuous, "ms", 500.0f },
+    { "fadeMs", "Fade", 0.0f, 10000.0f, 0.0f, ParamKind::continuous, "ms", 500.0f },
 } };
 
 enum LfoParam : size_t
@@ -59,6 +63,8 @@ enum LfoParam : size_t
     zeroParam,
     lfoModeParam,
     lfoSustainParam,
+    lfoDelayParam,
+    lfoFadeParam,
 };
 
 const NodeDescriptor lfoDescriptor { nodetype::lfo, "LFO", modulationSourceInputs, modulationOutput,
@@ -263,6 +269,7 @@ public:
         m_triggered = false;
         m_envelopePhase = 0.0;
         m_envelopeStarted = false;
+        m_sinceTrigger = fadedIn;
         m_gate.reset();
     }
 
@@ -306,6 +313,13 @@ public:
             context.numSamples > 0 ? (transport.endTick - transport.startTick) / context.numSamples : 0.0;
         const auto freeIncrement = m_sampleRate > 0.0 ? 1.0 / (m_sampleRate * rateMs / msPerSecond) : 0.0;
         const auto syncIncrement = ticksPerSample / static_cast<double> (ticksPerBeat) / syncBeats;
+        const auto samplesOf = [this] (size_t param)
+        {
+            return static_cast<juce::int64> (
+                std::llround (std::max (0.0f, params().get (param)) * m_sampleRate / msPerSecond));
+        };
+        m_delaySamples = samplesOf (lfoDelayParam);
+        m_fadeSamples = samplesOf (lfoFadeParam);
 
         if (params().get (lfoModeParam) >= toggleThreshold)
         {
@@ -331,7 +345,10 @@ public:
             const auto audioTrigger = trigger > triggerThreshold;
 
             if (audioTrigger && ! m_triggered)
+            {
                 phase = phaseOffset;
+                m_sinceTrigger = 0;
+            }
 
             m_triggered = audioTrigger;
 
@@ -340,7 +357,7 @@ public:
             const auto timeline = sync && ! retrigger && ! audioTrigger;
             const auto beats = (transport.startTick + ticksPerSample * s) / static_cast<double> (ticksPerBeat);
             const auto cycle = std::fmod (timeline ? phaseOffset + beats / syncBeats : phase, 1.0);
-            const auto value = lfoValue (shape, cycle, zero);
+            const auto value = lfoValue (shape, cycle, zero) * fadeGain();
 
             out[0][s] = value;
             out[1][s] = value;
@@ -374,11 +391,12 @@ private:
             {
                 phase = 0.0;
                 m_envelopeStarted = true;
+                m_sinceTrigger = 0;
             }
 
             m_triggered = audioTrigger;
 
-            const auto value = lfoValue (shape, phase, zero);
+            const auto value = lfoValue (shape, phase, zero) * fadeGain();
             out[0][s] = value;
             out[1][s] = value;
 
@@ -393,6 +411,21 @@ private:
         m_envelopePhase = phase;
     }
 
+    // Delay and Fade (B7): the share of the output that plays at this sample, counting on to the next.
+    [[nodiscard]] float fadeGain() noexcept
+    {
+        const auto since = m_sinceTrigger;
+        m_sinceTrigger = std::min (m_sinceTrigger + 1, fadedIn);
+
+        if (since < m_delaySamples)
+            return 0.0f;
+
+        if (since - m_delaySamples >= m_fadeSamples)
+            return 1.0f;
+
+        return static_cast<float> (since - m_delaySamples) / static_cast<float> (m_fadeSamples);
+    }
+
     // Hands the events at sample `s` to the gate. A note-on moves the phase to `onNote` (the start phase when
     // retriggering, else the phase as it is).
     [[nodiscard]] double takeEvents (std::span<const NoteEvent> events, size_t& next, int s, double onNote,
@@ -402,7 +435,10 @@ private:
         {
             // A tied note (Legato, docs/design/voice-instrument-roadmap.md, A6) goes on with the phase as it is.
             if (events[next].type == NoteEventType::noteOn && events[next].onset != NoteOnset::tied)
+            {
                 phase = onNote;
+                m_sinceTrigger = 0;
+            }
 
             m_gate.handle (events[next]);
         }
@@ -415,6 +451,11 @@ private:
     double m_envelopePhase = 0.0;   // Envelope mode's place in the shape, 0..1
     bool m_envelopeStarted = false; // whether it has been triggered since reset()
     bool m_started = false;         // whether m_phase has been set from the phase parameter
+    // Samples since the last note-on or trigger; until the first, as if long faded in.
+    static constexpr juce::int64 fadedIn = std::numeric_limits<juce::int64>::max() / 2;
+    juce::int64 m_sinceTrigger = fadedIn;
+    juce::int64 m_delaySamples = 0;
+    juce::int64 m_fadeSamples = 0;
     bool m_triggered = false;
     NoteGate m_gate;
     std::atomic<bool> m_bypassed { false };

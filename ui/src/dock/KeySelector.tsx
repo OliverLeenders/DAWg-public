@@ -11,14 +11,16 @@ export function hasKeyDetector(type: string) {
   return type === NODE_TYPES.compressor || type === NODE_TYPES.gate || type === NODE_TYPES.expander;
 }
 
-/** Whether a node can be keyed: a dynamics processor, an effect plugin with a sidechain bus, or a modulation source's
-    audio trigger (K1, K7; docs/design/modulation.md, M3-M4). */
+/** Whether a node can be keyed: a dynamics processor, an effect plugin with a sidechain bus, a modulation source's
+    audio trigger (K1, K7; docs/design/modulation.md, M3-M4) or the Envelope Follower's key
+    (voice-instrument-roadmap.md, B8). */
 export function isKeyable(node: GraphNode, status?: PluginNodeStatus) {
   return (
     hasKeyDetector(node.type) ||
     node.type === NODE_TYPES.lfo ||
     node.type === NODE_TYPES.adsr ||
     node.type === NODE_TYPES.random ||
+    node.type === NODE_TYPES.envelopeFollower ||
     (node.type === NODE_TYPES.pluginEffect && !!status?.hasSidechain)
   );
 }

@@ -34,6 +34,7 @@ const ADDABLE = [
   { type: NODE_TYPES.quantise, label: 'Quantise' },
   { type: NODE_TYPES.slew, label: 'Slew' },
   { type: NODE_TYPES.voiceInfo, label: 'Voice Info' },
+  { type: NODE_TYPES.envelopeFollower, label: 'Envelope Follower' },
 ];
 
 /** Chip labels by type; anything else is the Macros device. */
@@ -48,6 +49,7 @@ const CHIP_NAMES: Record<string, string> = {
   [NODE_TYPES.quantise]: 'Quant',
   [NODE_TYPES.slew]: 'Slew',
   [NODE_TYPES.voiceInfo]: 'Voice',
+  [NODE_TYPES.envelopeFollower]: 'Follow',
 };
 
 /** A source's chip label: "LFO 2", "ADSR", "Expr", "Macros". */
@@ -280,7 +282,7 @@ function SourceEditor({ track, node }: { track: Track; node: GraphNode }) {
     <>
       <div className="mod-editor-header">
         <span>{nodeName(node, types)}</span>
-        <KeySelector track={track} node={node} label="Trigger" />
+        <KeySelector track={track} node={node} label={node.type === NODE_TYPES.envelopeFollower ? 'Sidechain' : 'Trigger'} />
       </div>
       <Panel track={track} node={node} info={info} />
     </>

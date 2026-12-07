@@ -118,7 +118,7 @@ export function signalRange(source: GraphNode | undefined, port: number): [numbe
     const zero = Math.round(source.params.zero ?? 1);
     return zero === 0 ? [-1, 0] : zero === 2 ? [0, 1] : [-1, 1];
   }
-  if (source.type === NODE_TYPES.adsr) return [0, 1];
+  if (source.type === NODE_TYPES.adsr || source.type === NODE_TYPES.envelopeFollower) return [0, 1];
   // Note Expression: Pitch is bipolar; pressure, timbre, velocity, gate and release velocity run 0..1.
   if (source.type === NODE_TYPES.noteExpression) return port === 0 ? [-1, 1] : [0, 1];
   // Voice Info by its range (voice-instrument-roadmap.md, B5).

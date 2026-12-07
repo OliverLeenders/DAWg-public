@@ -248,6 +248,7 @@ export const NODE_TYPES = {
   quantise: 'dawg.quantise',
   slew: 'dawg.slew',
   voiceInfo: 'dawg.voiceInfo',
+  envelopeFollower: 'dawg.envelopeFollower',
   macros: 'dawg.macros',
   oscillator: 'dawg.oscillator',
   sampler: 'dawg.sampler',

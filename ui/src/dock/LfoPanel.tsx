@@ -7,7 +7,7 @@ import { Section } from './Section';
 // The LFO's panel (docs/design/modulation.md, M4): its one-cycle shape with the presets and the zero position,
 // then its timing. A tempo-synced LFO picks its cycle as a note length; a free one has a rate in ms. In Envelope mode
 // (docs/design/voice-instrument-roadmap.md, B6) it plays the shape once from each note, holding at Sustain, which the
-// editor marks.
+// editor marks. Delay and Fade (B7) bring it in after each note.
 
 export function LfoPanel({ track, node, info }: PanelProps) {
   const param = (id: string) => info.params.find((p) => p.id === id)!;
@@ -35,6 +35,10 @@ export function LfoPanel({ track, node, info }: PanelProps) {
         <Section label="Start">
           <SlotToggle track={track} node={node} param={param('retrigger')} />
           <Knob track={track} node={node} param={param('phase')} />
+        </Section>
+        <Section label="Fade in">
+          <Knob track={track} node={node} param={param('delayMs')} />
+          <Knob track={track} node={node} param={param('fadeMs')} />
         </Section>
       </div>
     </div>

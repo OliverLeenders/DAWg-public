@@ -618,6 +618,7 @@ function DeviceCard({
         {(node.type === NODE_TYPES.lfo || node.type === NODE_TYPES.adsr || node.type === NODE_TYPES.random) && (
           <KeySelector track={track} node={node} label="Trigger" />
         )}
+        {node.type === NODE_TYPES.envelopeFollower && <KeySelector track={track} node={node} label="Sidechain" />}
         {isFaust && (
           // The code editor opens only from a Faust node (docs/design/phase11-faust-panels.md, section 5).
           <IconButton

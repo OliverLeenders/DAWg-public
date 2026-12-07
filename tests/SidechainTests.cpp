@@ -293,3 +293,38 @@ TEST_CASE ("an effect plugin's sidechain bus gets the key input", "[sidechain][p
     CHECK_THAT (left[n - 1], WithinAbs (0.6, 1e-6));
     CHECK_THAT (right[n - 1], WithinAbs (0.6, 1e-6));
 }
+
+TEST_CASE ("an Envelope Follower keyed from another track drives a gain", "[sidechain][engine][follower]")
+{
+    // The bass's compressor off; a follower of the kick's level opens the bass's gain from 0 %.
+    KeyRig rig;
+    const auto bass = idOf (rig.project, "Bass");
+    rig.edit ("setNodeBypass",
+              { { "trackId", bass }, { "nodeId", compressorOf (rig.project, "Bass") }, { "bypassed", true } });
+    rig.edit ("addNode", { { "trackId", bass }, { "type", nodetype::envelopeFollower } });
+    const auto follower = trackNamed (rig.project, "Bass").graph.nodes.back().id;
+    const auto gain = [&rig]
+    {
+        for (const auto& node : trackNamed (rig.project, "Bass").graph.nodes)
+            if (node.type == nodetype::gain)
+                return node.id;
+        return ObjectId { 0 };
+    }();
+    REQUIRE (gain != 0);
+    rig.edit ("setNodeParam",
+              { { "trackId", bass }, { "nodeId", follower }, { "param", "attackMs" }, { "value", 0.0 } });
+    rig.edit ("setNodeParam", { { "trackId", bass }, { "nodeId", gain }, { "param", "amplitude" }, { "value", 0.0 } });
+    rig.edit (
+        "connect",
+        { { "trackId", bass }, { "fromNode", follower }, { "fromPort", 0 }, { "toNode", gain }, { "toPort", 1 } });
+    rig.edit ("setModulation",
+              { { "trackId", bass }, { "nodeId", gain }, { "port", 1 }, { "param", "amplitude" }, { "depth", 0.5 } });
+
+    // No key: the gain stays shut.
+    CHECK_THAT (rig.render(), WithinAbs (0.0, 1e-6));
+
+    // Keyed by the kick at 0.25: the gain opens to 25 %.
+    rig.project = key (rig.project, "Kick", "Bass", follower);
+    rig.engine.setEngine (rig.compiler.compile (rig.project, spec));
+    CHECK_THAT (rig.render(), WithinAbs (level * level, 1e-4));
+}

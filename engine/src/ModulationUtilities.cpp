@@ -15,7 +15,7 @@
 // The Random source, the modulation utilities and Voice Info (docs/design/voice-instrument-roadmap.md, B1 to B3, B5).
 // Random is a source like the LFO, with a note input and an audio trigger; Math, Curve, Quantise and Slew read
 // modulation signals on their signal inputs (A1) and give one out; Voice Info tells a voice where it is among the
-// others. In a voice graph each voice runs its own.
+// others; the Envelope Follower (B8) turns audio into modulation. In a voice graph each voice runs its own.
 
 namespace dawg
 {
@@ -633,6 +633,86 @@ private:
     int m_unison = 0;
     int m_unisons = 1;
 };
+
+// ---------------------------------------------------------------------------------------------------------
+// Envelope Follower (B8)
+
+// In is wired inside the graph; Key is the key input that another track's key send feeds (docs/design/sidechain.md,
+// K4). The follower follows the louder of the two.
+constexpr std::array<PortInfo, 2> followerInputs { {
+    { PortType::audio, "In" },
+    { PortType::audio, "Key" },
+} };
+
+constexpr std::array<ParamInfo, 3> followerParams { {
+    { "attackMs", "Attack", 0.0f, 1000.0f, 10.0f, ParamKind::continuous, "ms", 100.0f },
+    { "releaseMs", "Release", 0.0f, 5000.0f, 150.0f, ParamKind::continuous, "ms", 500.0f },
+    { "gainDb", "Gain", -24.0f, 24.0f, 0.0f, ParamKind::continuous, "dB" },
+} };
+
+enum FollowerParam : size_t
+{
+    followerAttackParam,
+    followerReleaseParam,
+    followerGainParam,
+};
+
+const NodeDescriptor followerDescriptor { nodetype::envelopeFollower, "Envelope Follower", followerInputs,
+                                          modulationOutput,           followerParams,      true,
+                                          NodeCategory::utility };
+
+class EnvelopeFollowerNode final : public Node
+{
+public:
+    EnvelopeFollowerNode()
+        : Node (followerDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& spec) override
+    {
+        m_sampleRate = spec.sampleRate;
+        reset();
+    }
+
+    void reset() noexcept override { m_level = 0.0f; }
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        // A one-pole step per sample that covers about 63 % of the way in the given time; all of it for none.
+        const auto coefficient = [this] (float ms)
+        {
+            return ms > 0.0f
+                       ? static_cast<float> (1.0 - std::exp (-msPerSecond / (static_cast<double> (ms) * m_sampleRate)))
+                       : 1.0f;
+        };
+        const auto attack = coefficient (params().get (followerAttackParam));
+        const auto release = coefficient (params().get (followerReleaseParam));
+        const auto gain = std::pow (10.0f, params().get (followerGainParam) / 20.0f);
+
+        const auto levelOf = [&context] (size_t port, int s)
+        {
+            if (port >= context.audioInputs.size())
+                return 0.0f;
+
+            const auto& input = context.audioInputs[port];
+            const auto left = input[0] != nullptr ? std::abs (input[0][s]) : 0.0f;
+            const auto right = input[1] != nullptr ? std::abs (input[1][s]) : 0.0f;
+            return std::max (left, right);
+        };
+
+        for (int s = 0; s < context.numSamples; ++s)
+        {
+            const auto in = std::max (levelOf (0, s), levelOf (1, s));
+            m_level += (in - m_level) * (in > m_level ? attack : release);
+            write (context.audioOutputs[0], s, std::clamp (m_level * gain, 0.0f, 1.0f));
+        }
+    }
+
+private:
+    double m_sampleRate = 48000.0;
+    float m_level = 0.0f;
+};
 } // namespace
 
 void registerModulationUtilities (NodeRegistry& registry)
@@ -643,6 +723,7 @@ void registerModulationUtilities (NodeRegistry& registry)
     registry.add (quantiseDescriptor, [] { return std::make_unique<QuantiseNode>(); });
     registry.add (slewDescriptor, [] { return std::make_unique<SlewNode>(); });
     registry.add (voiceInfoDescriptor, [] { return std::make_unique<VoiceInfoNode>(); });
+    registry.add (followerDescriptor, [] { return std::make_unique<EnvelopeFollowerNode>(); });
 }
 
 } // namespace dawg

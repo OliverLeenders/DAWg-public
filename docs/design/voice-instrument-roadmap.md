@@ -1,6 +1,6 @@
 # Plan: what the Voice Instrument is missing
 
-Status: **in progress** (2026-12-07). A1–A8 and B1–B6 are built; the rest is a proposal. The architecture items, A1–A8,
+Status: **in progress** (2026-12-07). A1–A8 and phase B are built; the rest is a proposal. The architecture items, A1–A8,
 come first; the features in phases B–E are built on them. Each item is sized S (a day or less), M (two to four days)
 or L (a week or more).
 
@@ -215,8 +215,13 @@ and a port, which need no migration: a missing parameter takes its default.
    level. The LFO's **Mode** (Loop, Envelope) and **Sustain** (0–100 % across the shape, 100 % plays through) are
    new parameters; a drawn shape may end at another level than it starts, as an envelope does.
 7. **(B7) LFO fade-in:** **Delay** and **Fade** times after each retrigger, so vibrato comes in late. **S.**
+   *Built:* every note-on that isn't tied, and each rising edge of the trigger, start them again, whether or not
+   Retrigger resets the phase, in both modes. The output scales from its zero position to full depth; before the first
+   note it plays at full depth, so a free LFO on a track isn't silent.
 8. **(B8) Envelope follower:** audio in, modulation out, with attack and release in ms and a gain in dB. In a track
-   graph it also works as a sidechain source. **S.**
+   graph it also works as a sidechain source. **S.** *Built* (`dawg.envelopeFollower`): an **In** wired in the graph
+   and a **Key** that other tracks' key sends feed (its Sidechain picker), following the louder of the two by a
+   one-pole attack and release (0–1000 and 0–5000 ms); the level times the gain (±24 dB) is clamped to 0..1.
 
 ### Phase C: the oscillator (on A2, A7, A8)
 

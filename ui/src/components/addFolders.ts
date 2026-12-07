@@ -135,6 +135,7 @@ const BUILTIN_FOLDERS: Record<string, FolderKey[]> = {
   [NODE_TYPES.quantise]: ['modulators'],
   [NODE_TYPES.slew]: ['modulators'],
   [NODE_TYPES.voiceInfo]: ['modulators'],
+  [NODE_TYPES.envelopeFollower]: ['modulators'],
   [NODE_TYPES.macros]: ['modulators'],
   [NODE_TYPES.faust]: ['faust'],
 };

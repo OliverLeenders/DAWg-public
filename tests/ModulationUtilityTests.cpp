@@ -366,3 +366,45 @@ TEST_CASE ("the LFO's Envelope mode plays its shape once and holds at the sustai
     const auto again = envelope.play (10, { noteEvent (NoteEventType::noteOn, 0, 2) })[0];
     CHECK_THAT (again[0], WithinAbs (-1.0, 1.0e-3));
 }
+
+TEST_CASE ("the LFO's Delay and Fade bring it in after each note", "[modulation][lfo]")
+{
+    // A square at full level, delayed 10 ms and faded in over 20 ms after the note.
+    const Curve square { { 0, 1.0, CurveShape::hold }, { modulationShapeTicks, 1.0 } };
+    Rig lfo (nodetype::lfo, { { "delayMs", 10.0f }, { "fadeMs", 20.0f } }, square);
+
+    // Before any note it plays at full depth.
+    CHECK_THAT (lfo.play (10, {})[0][5], WithinAbs (1.0, 1.0e-6));
+
+    const auto out = lfo.play (2400, { noteEvent (NoteEventType::noteOn, 0) })[0];
+    CHECK (juce::exactlyEqual (out[400], 0.0f));
+    CHECK_THAT (out[480 + 480], WithinAbs (0.5, 0.01));
+    CHECK_THAT (out[2000], WithinAbs (1.0, 1.0e-6));
+
+    // The next note starts the delay again; a tied one doesn't.
+    auto tied = noteEvent (NoteEventType::noteOn, 0, 2);
+    tied.onset = NoteOnset::tied;
+    CHECK_THAT (lfo.play (10, { tied })[0][5], WithinAbs (1.0, 1.0e-6));
+    CHECK (juce::exactlyEqual (lfo.play (10, { noteEvent (NoteEventType::noteOn, 0, 3) })[0][5], 0.0f));
+}
+
+TEST_CASE ("the Envelope Follower follows its input's level, or its key's", "[modulation][follower]")
+{
+    // A steady 0.5: attack 10 ms gets most of the way in 30 ms; +6 dB of gain makes it about 1.
+    Rig follower (nodetype::envelopeFollower, { { "attackMs", 10.0f }, { "releaseMs", 100.0f } });
+    const auto rising = follower.run (4800, { std::vector<float> (4800, 0.5f) });
+    CHECK (rising[100] < 0.25f);
+    CHECK_THAT (rising[4799], WithinAbs (0.5, 0.01));
+
+    // Silence: it falls by its release, a third of the way in about 100 ms.
+    const auto falling = follower.run (4800, { std::vector<float> (4800, 0.0f) });
+    CHECK_THAT (falling[4799], WithinAbs (0.5 * std::exp (-1.0), 0.01));
+
+    Rig gained (nodetype::envelopeFollower, { { "attackMs", 0.0f }, { "gainDb", 6.0f } });
+    CHECK_THAT (gained.run (4, { { -0.5f } })[3], WithinAbs (0.5 * std::pow (10.0, 6.0 / 20.0), 1.0e-4));
+    CHECK_THAT (gained.run (4, { { 0.9f } })[3], WithinAbs (1.0, 1.0e-6)); // clamped
+
+    // A key send's signal on the second input is followed too.
+    Rig keyed (nodetype::envelopeFollower, { { "attackMs", 0.0f } });
+    CHECK_THAT (keyed.run (4, { {}, { 0.3f } })[3], WithinAbs (0.3, 1.0e-6));
+}

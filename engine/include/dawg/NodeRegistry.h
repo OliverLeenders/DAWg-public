@@ -227,6 +227,12 @@ inline constexpr const char* slew = "dawg.slew";
 inline constexpr const char* voiceInfo = "dawg.voiceInfo";
 
 /**
+    A modulation source that follows the level of its audio input, or of a key send from another track
+    (docs/design/voice-instrument-roadmap.md, B8).
+*/
+inline constexpr const char* envelopeFollower = "dawg.envelopeFollower";
+
+/**
     A track's eight macro knobs, a modulation source whose knobs feed macro slots anywhere on the track
     (docs/design/macros-and-modulation-column.md, MC5). One per track, in the track's own graph.
 */
@@ -370,7 +376,7 @@ inline constexpr const char* pluginEffect = "dawg.pluginEffect";
 {
     return type == lfo || type == adsr || type == noteExpression || type == controller || type == macros
            || type == random || type == math || type == modCurve || type == quantise || type == slew
-           || type == voiceInfo;
+           || type == voiceInfo || type == envelopeFollower;
 }
 
 /**

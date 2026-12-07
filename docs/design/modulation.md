@@ -72,6 +72,8 @@ format version 8 (`migrate7To8`) turns it into the nearest note length. Its **En
 once from each note-on or trigger, over the rate or synced cycle, and stops at **Sustain** (a position across the shape,
 marked in the editor) while the gate is held; let go, it plays on to the end and holds there, and before its first
 trigger it rests at the start. At 100 % it plays through. Retrigger and Phase are the looping mode's and are dimmed.
+**Delay** and **Fade** (B7) bring the output in after each note-on that isn't tied and each trigger: at its zero
+position for the delay, then rising linearly to full depth over the fade.
 
 The **Controller** (`dawg.controller`; voice-instrument-roadmap.md, A4) follows one controller from the controller
 events on its note input: a CC (0..1), pitch bend (-1..1) or channel pressure (0..1), smoothed by a one-pole filter
@@ -100,6 +102,10 @@ one voice of Mono and Legato counts), and **Unison** is the slot's place among t
 steps at the note-on and is scaled to 0..1 or -1..1 (**Range**); a lone index is 0 either way. Outside a Voice
 Instrument it counts the notes it sees itself and the other two read 0. Its three outputs are chips in its panel, each
 dragged onto a knob, as Note Expression's are.
+
+The **Envelope Follower** (`dawg.envelopeFollower`; B8) turns audio into modulation: it follows the louder of its
+**In** (wired in the graph, a voice's own sound in a voice graph) and its **Key**, the key input other tracks' key
+sends feed (sidechain.md, K4), with a one-pole **Attack** and **Release** and a **Gain** in dB; the output is 0..1.
 
 **(M5) Applying modulation.** Once per block, just before the target node runs, the engine samples each slot's
 source at the middle of the block, applies the target's polarity, multiplies by the depth and adds the result,
