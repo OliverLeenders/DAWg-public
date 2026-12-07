@@ -252,6 +252,8 @@ export const NODE_TYPES = {
   macros: 'dawg.macros',
   oscillator: 'dawg.oscillator',
   ringMod: 'dawg.ringMod',
+  comb: 'dawg.comb',
+  formant: 'dawg.formant',
   sampler: 'dawg.sampler',
   drumSynth: 'dawg.drumSynth',
   sampleVoice: 'dawg.sampleVoice',

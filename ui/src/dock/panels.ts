@@ -3,6 +3,7 @@ import { NODE_TYPES, type GraphNode, type NodeTypeInfo, type Track } from '../br
 import { AdsrPanel } from './AdsrPanel';
 import { BitCrusherPanel } from './BitCrusherPanel';
 import { ClipperPanel } from './ClipperPanel';
+import { CombPanel, FormantPanel } from './VoiceFilterPanels';
 import { ComponentPanel } from './ComponentPanel';
 import { ControllerPanel } from './ControllerPanel';
 import { CurvePanel, MathPanel, QuantisePanel, RandomPanel, FollowerPanel, SlewPanel, VoiceInfoPanel } from './ModulationUtilityPanels';
@@ -68,6 +69,8 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.stepSequencer]: StepSequencerPanel,
   [NODE_TYPES.oscillator]: OscillatorPanel,
   [NODE_TYPES.ringMod]: RingModPanel,
+  [NODE_TYPES.comb]: CombPanel,
+  [NODE_TYPES.formant]: FormantPanel,
   [NODE_TYPES.voiceInstrument]: VoiceInstrumentPanel,
   [NODE_TYPES.controller]: ControllerPanel,
   [NODE_TYPES.random]: RandomPanel,

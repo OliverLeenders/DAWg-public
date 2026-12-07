@@ -801,8 +801,14 @@ private:
 // k put the SVF's poles on the matched poles, and the output is a fixed mix of its high-, band- and low-pass outputs that
 // makes the matched numerator (the three span every second-order numerator). That keeps the filter free of latency, for
 // loops, at the cost of accuracy near Nyquist. The structure, and its behaviour under modulation, stay the same.
+//
+// The Ladder mode (docs/design/voice-instrument-roadmap.md, E1) is a four-pole low-pass modelled on the transistor
+// ladder instead: four zero-delay one-poles with the resonance fed back around them through a tanh, so driving it
+// harder squashes the resonance as the circuit does. It ignores Slope (it is always 24 dB/oct) and uses the plain
+// bilinear one-poles at whatever rate it runs; oversampled, the squeeze towards Nyquist lies above 20 kHz.
 
-constexpr std::array<const char*, 4> filterModes { "Low-pass", "High-pass", "Band-pass", "Notch" };
+constexpr std::array<const char*, 5> filterModes { "Low-pass", "High-pass", "Band-pass", "Notch", "Ladder" };
+constexpr int ladderMode = 4;
 
 constexpr std::array<const char*, 4> filterSlopes { "12 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct" };
 
@@ -810,7 +816,7 @@ constexpr std::array<const char*, 4> filterSlopes { "12 dB/oct", "24 dB/oct", "3
 constexpr std::array<const char*, 3> oversamplingChoices { "Off", "2x", "4x" };
 
 constexpr std::array<ParamInfo, 6> filterParams { {
-    { "mode", "Mode", 0.0f, 3.0f, 0.0f, ParamKind::choice, "", 0.0f, filterModes },
+    { "mode", "Mode", 0.0f, 4.0f, 0.0f, ParamKind::choice, "", 0.0f, filterModes },
     { "cutoff", "Cutoff", 20.0f, 20000.0f, 1000.0f, ParamKind::continuous, "Hz", 1000.0f },
     { "resonance", "Resonance", 0.0f, 100.0f, 20.0f, ParamKind::continuous, "%" },
     { "drive", "Drive", 0.0f, 24.0f, 0.0f, ParamKind::continuous, "dB" },
@@ -892,7 +898,45 @@ public:
         m_hasModulationInput.store (false, std::memory_order_relaxed);
         for (auto& stage : m_states)
             stage = {};
+        m_ladders = {};
     }
+
+    /**
+        The Ladder mode's feedback k for a resonance: 0 to 4, where the ladder starts to self-oscillate.
+    */
+    [[nodiscard]] static double ladderFeedback (double resonance) noexcept
+    {
+        return 4.0 * std::clamp (resonance, 0.0, 100.0) / 100.0;
+    }
+
+    /**
+        One channel of the Ladder mode (E1): four zero-delay-feedback one-poles (Zavalishin, "The Art of VA Filter
+        Design", chapter 5), the feedback solved linearly and then sent through a tanh with the driven input. The output
+        is scaled by 1 + k, so the passband stays at the level of the other modes while the resonance rises.
+    */
+    struct LadderState
+    {
+        std::array<double, 4> s {};
+
+        [[nodiscard]] float process (double x, double g, double k, double drive) noexcept
+        {
+            const auto big = g / (1.0 + g);
+            const auto big2 = big * big;
+            const auto sum = (1.0 - big) * (big2 * big * s[0] + big2 * s[1] + big * s[2] + s[3]);
+            const auto estimate = (big2 * big2 * drive * x + sum) / (1.0 + k * big2 * big2);
+            auto u = std::tanh (drive * x - k * estimate);
+
+            for (auto& state : s)
+            {
+                const auto v = (u - state) * big;
+                const auto y = v + state;
+                state = y + v;
+                u = y;
+            }
+
+            return static_cast<float> (u * (1.0 + k));
+        }
+    };
 
     /**
         One stage's damping k. The stages' k multiply to the single stage's, so every slope has the same gain at the cutoff: -6 dB at
@@ -960,6 +1004,8 @@ private:
         const auto saturate = driveDb > 0.01f;
         const auto slope = std::clamp (static_cast<int> (std::lround (param (4))), 0, static_cast<int> (maxStages - 1));
         const auto numStages = slope + 1;
+        const auto ladder = mode == ladderMode;
+        const auto ladderK = ladderFeedback (resonance);
 
         // A new oversampling starts from silence, as a new slope does.
         if (const auto chosen = m_choice.load(); chosen != m_active)
@@ -1028,7 +1074,12 @@ private:
                 const SvfKey key { std::bit_cast<std::uint32_t> (cutoff), std::bit_cast<std::uint64_t> (resonance),
                                    mode, numStages, shift };
 
-                if (key != m_svfKey)
+                if (key != m_svfKey && ladder)
+                {
+                    m_ladderG = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
+                    m_svfKey = key;
+                }
+                else if (key != m_svfKey)
                 {
                     for (int st = 0; st < numStages; ++st)
                     {
@@ -1054,6 +1105,13 @@ private:
                 for (int i = s << shift; i < (s + 1) << shift; ++i)
                 {
                     auto x = source[ch][i];
+
+                    if (ladder)
+                    {
+                        destination[ch][i] = m_ladders[ch].process (static_cast<double> (x), m_ladderG, ladderK,
+                                                                    static_cast<double> (drive));
+                        continue;
+                    }
 
                     if (saturate)
                         x = std::tanh (x * drive);
@@ -1093,6 +1151,16 @@ public:
         const auto rate = sampleRate * factor;
         const auto z1 = std::polar (1.0, -2.0 * pi * std::min (frequency, 0.4999 * sampleRate) / rate);
         double db = 0.0;
+
+        // The Ladder at low level, where the tanh is linear: (1 + k) G^4 / (1 + k G^4), G the bilinear one-pole.
+        if (mode == ladderMode)
+        {
+            const auto g = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
+            const auto one = g * (1.0 + z1) / ((1.0 + g) - (1.0 - g) * z1);
+            const auto four = one * one * one * one;
+            const auto k = ladderFeedback (static_cast<double> (resonance));
+            return 20.0 * std::log10 (std::max (std::abs ((1.0 + k) * four / (1.0 + k * four)), 1.0e-9));
+        }
 
         for (int stage = 0; stage < count; ++stage)
         {
@@ -1176,6 +1244,8 @@ private:
     std::array<SvfCoefficients, maxStages> m_svfs {};
     SvfKey m_svfKey;
     std::array<std::array<SvfState, 2>, maxStages> m_states {}; // per stage, then channel
+    std::array<LadderState, 2> m_ladders {};                    // the Ladder mode's, per channel
+    double m_ladderG = 0.0;                                     // its one-poles' g, with the coefficients
     std::atomic<float> m_activeCutoff { 1000.0f };
     std::atomic<float> m_activeResonance { 20.0f };
     std::atomic<float> m_activeDrive { 0.0f };

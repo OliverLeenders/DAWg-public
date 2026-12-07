@@ -16,6 +16,7 @@ import { laneFor, playedPosition } from '../automation/automation';
 import { nodeTarget } from '../automation/touch';
 import type { ResponseCurve } from '../bridge/protocol';
 import { Segmented } from '../ui/controls';
+import { paramActive } from '../graph/lfo';
 
 // The filter's panel (docs/design/phase11-faust-panels.md, P4): the response curve with one handle (cutoff on x,
 // resonance on y), the mode and slope as dropdowns, and drive as a knob. When modulated (automation, LFO, or ADSR),
@@ -230,7 +231,8 @@ export function FilterPanel({ track, node, info }: PanelProps) {
             ))}
           </div>
           {slope && (
-            <label className="field">
+            // The Ladder mode is always 24 dB/oct, so its slope is dimmed (voice-instrument-roadmap.md, E1).
+            <label className={`field ${paramActive({ ...node, params: { ...node.params, mode: value('mode') } }, 'slope') ? '' : 'inactive'}`}>
               <span>Slope</span>
               <select
                 value={Math.round(value('slope'))}

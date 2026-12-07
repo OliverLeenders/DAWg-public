@@ -271,11 +271,21 @@ and a port, which need no migration: a missing parameter takes its default.
 ### Phase E: filters (independent)
 
 1. **(E1) Ladder:** a four-pole mode modelled on the transistor ladder, with its drive and resonance loss at high
-   drive, oversampled like the Filter is already. **M.**
+   drive, oversampled like the Filter is already. **M.** *Built* as the Filter's fifth mode, **Ladder**: four
+   zero-delay one-poles with the feedback solved linearly and then sent through a tanh with the driven input, so Drive
+   squashes the resonance (at +24 dB a peak of 17 dB above the passband falls below it). Resonance 0–100 % is feedback
+   0 to 4, the edge of self-oscillation; the output is scaled by 1 + k so the passband holds its level. Slope is dimmed
+   (always 24 dB/oct), and the panel's curve is the ladder's linear response.
 2. **(E2) Comb:** feed-forward and feedback modes, its delay set as a pitch so Note Expression's pitch can tune it.
-   **S.**
+   **S.** *Built* (`dawg.comb`): **Pitch** in semitones from C4 as the oscillator's, **Fine**, **Amount** (−100 to
+   100 %; up to ±99 % fed back), **Damping** (a one-pole low-pass in the loop, so high harmonics die first), **Mix**.
+   The line is read with 4-point Hermite interpolation, down to 20 Hz; peaks (feedback) or the sum (feed-forward) are
+   normalised to the input's level.
 3. **(E3) Formant:** a vowel morph (A, E, I, O, U) through parallel band-passes, with **Vowel** and **Shift**, both
-   modulatable. **M.**
+   modulatable. **M.** *Built* (`dawg.formant`): five band-passes at the bass voice's formants from the Csound
+   manual's table, **Vowel** 0–100 % across A, E, I, O and U (frequencies interpolated on a log scale, levels in dB),
+   **Shift** ±12 semitones, **Mix**. 18 dB of make-up brings a saw through A back to about its own level. The panel
+   names the nearest vowel.
 
 ## 4. Why this order
 

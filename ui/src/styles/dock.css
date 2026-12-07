@@ -346,6 +346,7 @@
 input.stepper-value { width: 34px; }
 /* A control that does nothing in the current mode (1.8). */
 .knob.inactive { opacity: 0.4; }
+.field.inactive { opacity: 0.4; }
 /* Dimmed, still draggable: a value can be set before switching the mode that uses it (design-system.md, 6.1, 6). */
 
 /* MIDI effect panels (docs/design/midi-effects.md, section 7): a keyboard or the arpeggio's keys beside sections in a

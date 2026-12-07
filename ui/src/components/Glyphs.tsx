@@ -30,6 +30,8 @@ const LOW_PASS = 'M 1 3 L 9 3 C 11 3, 12 6, 14 11';
 const HIGH_PASS = 'M 2 11 C 4 6, 5 3, 7 3 L 15 3';
 const BAND_PASS = 'M 1 11 C 4 11, 6 2, 8 2 S 12 11, 15 11';
 const NOTCH = 'M 1 3 L 5 3 C 7 3, 7 11, 8 11 S 9 3, 11 3 L 15 3';
+// The ladder: a low-pass with its resonant bump and a steeper fall.
+const LADDER = 'M 1 4 L 8 4 C 9.5 4, 10 1.5, 11 1.5 S 12 6, 13.5 11';
 // Quantiser staircases, output over input: a tread through the middle, or a riser.
 const MID_TREAD = 'M 1 10.5 H 3.5 V 8.25 H 6.5 V 6 H 9.5 V 3.75 H 12.5 V 1.5 H 15';
 const MID_RISE = 'M 1 10.5 H 4.5 V 7.5 H 8 V 4.5 H 11.5 V 1.5 H 15';
@@ -66,6 +68,8 @@ export function glyphFor(name: string): ReactNode {
       return <Glyph d={BAND_PASS} />;
     case 'Notch':
       return <Glyph d={NOTCH} />;
+    case 'Ladder':
+      return <Glyph d={LADDER} />;
     case 'Mid-tread':
       return <Glyph d={MID_TREAD} />;
     case 'Mid-rise':

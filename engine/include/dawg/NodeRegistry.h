@@ -250,6 +250,16 @@ inline constexpr const char* oscillator = "dawg.oscillator";
 inline constexpr const char* ringMod = "dawg.ringMod";
 
 /**
+    A comb filter tuned as a pitch, feed-forward or feedback (docs/design/voice-instrument-roadmap.md, E2).
+*/
+inline constexpr const char* comb = "dawg.comb";
+
+/**
+    Five band-passes at a voice's formants, morphing across the vowels (docs/design/voice-instrument-roadmap.md, E3).
+*/
+inline constexpr const char* formant = "dawg.formant";
+
+/**
     An instrument that plays a sample per note from key zones (docs/design/sampler-midi-delay-limiter.md, section 4).
 */
 inline constexpr const char* sampler = "dawg.sampler";

@@ -68,8 +68,15 @@ export function paramActive(node: GraphNode, paramId: string) {
     if (paramId === 'steps') return !scale;
     if (paramId === 'scale' || paramId === 'root') return scale;
   }
+  // The Filter's Ladder mode is always 24 dB/oct; Comb's Damping is in its feedback loop (voice-instrument-roadmap.md,
+  // E1, E2).
+  if (node.type === NODE_TYPES.filter && paramId === 'slope') return Math.round(node.params.mode ?? 0) !== LADDER_MODE;
+  if (node.type === NODE_TYPES.comb && paramId === 'damping') return Math.round(node.params.mode ?? 1) === COMB_FEEDBACK;
   return paramApplies(node, paramId);
 }
+
+const LADDER_MODE = 4;
+const COMB_FEEDBACK = 1;
 
 // The oscillator's pulse width applies to the pulse wave, detune and spread to unison, the phase and random phase
 // unless it runs free (docs/design/phase12-voice-scope.md, V14). The wavetable's Position applies to it, its built-in

@@ -1,0 +1,161 @@
+#include "TestUtils.h"
+#include "dawg/NodeRegistry.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <cmath>
+#include <vector>
+
+// The voice instrument's filters (docs/design/voice-instrument-roadmap.md, phase E): the Filter's Ladder mode, Comb and
+// Formant.
+
+using namespace dawg;
+using namespace dawg::test;
+using Catch::Matchers::WithinAbs;
+
+namespace
+{
+constexpr double rate = 48000.0;
+
+// An effect node with some parameters set.
+struct Effect
+{
+    Effect (const char* type, std::initializer_list<std::pair<const char*, float>> settings)
+        : node (NodeRegistry::builtin().create (type))
+    {
+        REQUIRE (node != nullptr);
+        node->prepare ({ rate, 48000 });
+
+        for (const auto& [id, value] : settings)
+        {
+            const auto index = node->descriptor().indexOfParam (id);
+            REQUIRE (index >= 0);
+            node->params().set (static_cast<size_t> (index), value);
+        }
+
+        node->reset();
+    }
+
+    // Runs a mono signal through both channels in one block and returns the left output.
+    [[nodiscard]] std::vector<float> run (std::vector<float> input) const
+    {
+        const auto count = static_cast<int> (input.size());
+        StereoBuffer out (count);
+        const std::array<AudioInput, 1> inputs { AudioInput { input.data(), input.data() } };
+        std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0], out.channels()[1] } };
+        ProcessContext context;
+        context.numSamples = count;
+        context.audioInputs = inputs;
+        context.audioOutputs = outputs;
+        node->process (context);
+        return out.left();
+    }
+
+    std::unique_ptr<Node> node;
+};
+
+[[nodiscard]] std::vector<float> sine (double frequency, double amplitude, int count = 24000)
+{
+    std::vector<float> values (static_cast<size_t> (count));
+
+    for (size_t n = 0; n < values.size(); ++n)
+        values[n] = static_cast<float> (
+            amplitude * std::sin (juce::MathConstants<double>::twoPi * frequency * static_cast<double> (n) / rate));
+
+    return values;
+}
+
+[[nodiscard]] double rmsAfter (const std::vector<float>& samples, size_t from)
+{
+    double sum = 0.0;
+
+    for (auto n = from; n < samples.size(); ++n)
+        sum += static_cast<double> (samples[n]) * static_cast<double> (samples[n]);
+
+    return std::sqrt (sum / static_cast<double> (samples.size() - from));
+}
+
+// A node's gain in dB for a sine, past the first quarter second.
+[[nodiscard]] double gainDb (const Effect& effect, double frequency, double amplitude = 0.01)
+{
+    const auto out = effect.run (sine (frequency, amplitude));
+    return 20.0 * std::log10 (std::max (rmsAfter (out, 12000) / (amplitude / std::sqrt (2.0)), 1.0e-9));
+}
+} // namespace
+
+TEST_CASE ("the Filter's Ladder mode is a four-pole low-pass whose resonance drive squashes", "[filter][ladder]")
+{
+    constexpr float ladder = 4.0f;
+    const Effect plain (nodetype::filter, { { "mode", ladder }, { "cutoff", 1000.0f }, { "resonance", 0.0f } });
+    CHECK_THAT (gainDb (plain, 100.0), WithinAbs (0.0, 0.5));
+    CHECK_THAT (gainDb (plain, 1000.0), WithinAbs (-12.0, 1.5)); // four one-poles, each 3 dB down at the cutoff
+    CHECK (gainDb (plain, 4000.0) < -40.0);                      // 24 dB an octave, two octaves up
+
+    // Resonance raises a peak at the cutoff; driven hard, the tanh in the loop squashes it.
+    const Effect resonant (nodetype::filter, { { "mode", ladder }, { "cutoff", 1000.0f }, { "resonance", 85.0f } });
+    const auto peak = gainDb (resonant, 1000.0) - gainDb (resonant, 100.0);
+    CHECK (peak > 10.0);
+
+    const Effect driven (nodetype::filter,
+                         { { "mode", ladder }, { "cutoff", 1000.0f }, { "resonance", 85.0f }, { "drive", 24.0f } });
+    const auto drivenPeak = gainDb (driven, 1000.0, 0.5) - gainDb (driven, 100.0, 0.5);
+    INFO ("peak " << peak << " dB, driven " << drivenPeak << " dB");
+    CHECK (drivenPeak < peak - 6.0);
+}
+
+TEST_CASE ("Comb's feedback peaks at its pitch's harmonics, and its feed-forward notches between", "[comb]")
+{
+    // 480 Hz: a period of exactly 100 samples. C4 is pitch 0.
+    const auto pitch = static_cast<float> (12.0 * std::log2 (480.0 / 440.0) + 69.0 - 60.0);
+
+    const Effect feedback (nodetype::comb,
+                           { { "mode", 1.0f }, { "pitch", pitch }, { "amount", 90.0f }, { "damping", 0.0f } });
+    CHECK_THAT (gainDb (feedback, 480.0), WithinAbs (0.0, 1.0));
+    CHECK_THAT (gainDb (feedback, 960.0), WithinAbs (0.0, 1.0));
+    CHECK (gainDb (feedback, 720.0) < -20.0);
+
+    // Damping takes the high harmonics down more than the low ones.
+    const Effect damped (nodetype::comb,
+                         { { "mode", 1.0f }, { "pitch", pitch }, { "amount", 90.0f }, { "damping", 50.0f } });
+    CHECK (gainDb (damped, 4800.0) < gainDb (damped, 480.0) - 6.0);
+
+    const Effect forward (nodetype::comb, { { "mode", 0.0f }, { "pitch", pitch }, { "amount", 100.0f } });
+    CHECK_THAT (gainDb (forward, 480.0), WithinAbs (0.0, 0.5));
+    CHECK (gainDb (forward, 240.0) < -30.0);
+
+    // A pitch between samples (440 Hz, 109.09 samples) still peaks on its harmonics.
+    const Effect tuned (nodetype::comb,
+                        { { "mode", 1.0f }, { "pitch", 9.0f }, { "amount", 90.0f }, { "damping", 0.0f } });
+    CHECK_THAT (gainDb (tuned, 440.0), WithinAbs (0.0, 1.5));
+    CHECK (gainDb (tuned, 660.0) < -20.0);
+
+    // No mix: the input passes.
+    const Effect dry (nodetype::comb, { { "mix", 0.0f } });
+    CHECK_THAT (gainDb (dry, 720.0), WithinAbs (0.0, 0.01));
+}
+
+TEST_CASE ("Formant passes a vowel's formants and moves them with Shift", "[formant]")
+{
+    // A (0 %): the first formant at 600 Hz; I (50 %): at 250 Hz, with its second far up at 1750 Hz.
+    const Effect a (nodetype::formant, { { "vowel", 0.0f } });
+    CHECK (gainDb (a, 600.0) > gainDb (a, 1400.0) + 15.0);
+    CHECK (gainDb (a, 600.0) > gainDb (a, 250.0) + 10.0);
+
+    const Effect i (nodetype::formant, { { "vowel", 50.0f } });
+    CHECK (gainDb (i, 250.0) > gainDb (i, 600.0) + 10.0);
+
+    // An octave up, the first formant moves to 1200 Hz.
+    const Effect shifted (nodetype::formant, { { "vowel", 0.0f }, { "shift", 12.0f } });
+    CHECK_THAT (gainDb (shifted, 1200.0), WithinAbs (gainDb (a, 600.0), 1.0));
+
+    // A saw comes through the vowel A at about its own level.
+    std::vector<float> saw (24000);
+
+    for (size_t n = 0; n < saw.size(); ++n)
+        saw[n] = static_cast<float> (0.5 * (2.0 * std::fmod (110.0 * static_cast<double> (n) / rate, 1.0) - 1.0));
+
+    const auto level = 20.0 * std::log10 (rmsAfter (a.run (saw), 12000) / rmsAfter (saw, 12000));
+    INFO ("saw through A: " << level << " dB");
+    CHECK_THAT (level, WithinAbs (0.0, 3.0));
+}

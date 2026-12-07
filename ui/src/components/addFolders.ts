@@ -101,6 +101,8 @@ const BUILTIN_FOLDERS: Record<string, FolderKey[]> = {
   [NODE_TYPES.drumSynth]: ['drums', 'synth'],
   [NODE_TYPES.eq]: ['eq'],
   [NODE_TYPES.filter]: ['filter'],
+  [NODE_TYPES.comb]: ['filter'],
+  [NODE_TYPES.formant]: ['filter'],
   [NODE_TYPES.compressor]: ['dynamics'],
   [NODE_TYPES.limiter]: ['dynamics'],
   [NODE_TYPES.gate]: ['dynamics'],

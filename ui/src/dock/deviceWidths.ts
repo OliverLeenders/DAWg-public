@@ -34,6 +34,8 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.arpeggiator]: { initial: 940, min: 900 },
   [NODE_TYPES.oscillator]: { initial: 560, min: 420 },
   [NODE_TYPES.ringMod]: { initial: 160, min: 140 },
+  [NODE_TYPES.comb]: { initial: 420, min: 360 },
+  [NODE_TYPES.formant]: { initial: 280, min: 240 },
   [NODE_TYPES.sampler]: { initial: 880, min: 784 },
   [NODE_TYPES.sampleVoice]: { initial: 880, min: 824 },
   [NODE_TYPES.drumSynth]: { initial: 860, min: 700 },

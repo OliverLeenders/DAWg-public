@@ -86,6 +86,13 @@ void registerOscillator (NodeRegistry& registry);
 void registerRingMod (NodeRegistry& registry);
 
 /**
+    Registers Comb and Formant (docs/design/voice-instrument-roadmap.md, E2, E3). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add them to.
+*/
+void registerCombAndFormant (NodeRegistry& registry);
+
+/**
     Registers the voice scope's nodes: the Voice Instrument, Voice Input and Voice Output
     (docs/design/phase12-voice-scope.md, V1). Called by registerBuiltinNodes().
 
