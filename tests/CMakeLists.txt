@@ -67,6 +67,7 @@ target_sources(dawg_tests PRIVATE
     TestMain.cpp
     OscillatorTests.cpp
     VoiceFilterTests.cpp
+    VoiceBenchTests.cpp
     WavetableTests.cpp
     ModulationUtilityTests.cpp
     DrumDspTests.cpp

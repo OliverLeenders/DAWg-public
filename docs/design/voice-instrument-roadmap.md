@@ -301,11 +301,13 @@ and a port, which need no migration: a missing parameter takes its default.
 
 1. ~~**Repeatable randomness (A3):** should a note get the same random values every play and export by default, with
    "new per play" as the option? Or the reverse?~~ Built repeatable by default, as recommended.
-2. **Voice count:** is 32 enough as the maximum? CPU per voice decides whether more is useful. (Built at 32.)
+2. ~~**Voice count:** is 32 enough as the maximum? CPU per voice decides whether more is useful.~~ 32 accepted
+   (2026-12-07), to be revisited only if measurements show a voice is cheap enough for many more.
 3. ~~**FM flavour (C2):** linear through-zero FM only, or exponential FM as a second mode for analogue-style
    sounds?~~ Linear only (2026-12-07).
-4. **Generic audio-rate modulation:** this plan keeps it out (A2) and uses dedicated inputs. Is that acceptable for
-   the foreseeable future?
+4. ~~**Generic audio-rate modulation:** this plan keeps it out (A2) and uses dedicated inputs. Is that acceptable for
+   the foreseeable future?~~ Accepted (2026-12-07): a node that needs audio-rate input gets a dedicated one, as FM,
+   Sync and Ring did.
 5. **Wavetable files (C6):** besides plain audio files, should Serum-style wavetable WAVs (frame size in a `clm`
    chunk) be read? *Yes, as built in A7.*
 
@@ -321,3 +323,44 @@ and a port, which need no migration: a missing parameter takes its default.
 | A6 | Voice count, modes, stealing, glide and unison in the Voice Instrument; allocator capacity 32 | Built |
 | A7 | Curve and wavetable waveforms as band-limited mipmaps built off the audio thread | Built |
 | A8 | Oversampled oscillator rendering for FM, sync and folding; plain waveforms stay at 1× | Built |
+
+## 7. What it costs (measured 2026-12-07)
+
+`dawg_tests "[.voice-bench]"` (tests/VoiceBenchTests.cpp), Release, on an i7-10875H at 48 kHz in 512-sample blocks.
+A share of one core; runs vary by about 10–20 %.
+
+**One Oscillator, one voice:**
+
+| Setting | ns/sample | Share of a core |
+|---|---|---|
+| Sine, Triangle, Saw, Pulse, Noise | 40–60 | 0.2–0.3 % |
+| Wavetable | 50–65 | 0.25–0.3 % |
+| Saw, Unison 4 / 8 | 75 / 130 | 0.36 / 0.63 % |
+| Saw at 2× / 4× | 115 / 195 | 0.55 / 0.94 % |
+| FM, Feedback, Sync, Fold or Phase distortion (2×) | 115–150 | 0.55–0.73 % |
+| Sine, FM at 4× | 230–255 | 1.1–1.2 % |
+| Saw, Unison 8, Fold, 4× | 940–960 | 4.5–4.6 % |
+
+**Effects, one voice:** Filter Low-pass 12 at 77 ns/sample (100 swept), Ladder at 170 (swept or not), Comb at 32 (47
+swept), Formant at 39 (52 swept).
+
+**Patches, held notes:**
+
+| Patch | 16 voices | 32 voices |
+|---|---|---|
+| Default voice graph (sine, ADSR, gain) | 10 % | 19–23 % |
+| Saw, Unison 8, Ladder with the ADSR on its cutoff | 33–35 % | 69–76 % |
+| FM pair (a sine modulator, 2×) | 22–24 % | 46–49 % |
+| Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 84–85 % | 170–173 % |
+
+What follows:
+
+* **32 voices is the right maximum** (open question 2). Cost grows in step with the voice count, and a rich patch
+  already takes most of a core at 16 voices; only a plain patch could afford more.
+* **Unison and oversampling multiply:** every copy is rendered at the oversampled rate, so Unison 8 at 4× costs about
+  32 plain copies. A heavy patch's voice count is mostly set by these two.
+* **A plain oscillator is slow for what it does:** 40–60 ns a sample for one sine. It reads every parameter it could be
+  modulated by on every sample; reading the unmodulated ones once a block would cut this. The voice graph around it
+  (Note Expression, the Drift source, ADSR, Gain) adds about 70 ns a voice.
+* **The Ladder costs about twice the Low-pass,** with a tanh and four stages a sample; sweeping its cutoff adds
+  nothing measurable.
