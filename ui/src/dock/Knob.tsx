@@ -121,7 +121,7 @@ export const steppable = (param: ParamDescriptor) => param.kind === 'integer' &&
 
 /** Choices with a picture for every value (waveforms, filter types, directions) are pictures side by side, up to this
     many (2.1, 2.2). */
-const MAX_GLYPH_SEGMENTS = 7;
+const MAX_GLYPH_SEGMENTS = 9;
 
 /** Whether a choice parameter's values fit as buttons side by side: a few short words, or pictures. */
 export const segmentable = (param: ParamDescriptor) =>

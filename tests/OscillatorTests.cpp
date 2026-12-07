@@ -74,8 +74,83 @@ struct Oscillator
         return out;
     }
 
+    // Renders one block with signals on the FM and Sync inputs (C2, C3); an empty one is silence.
+    [[nodiscard]] StereoBuffer renderWith (int numSamples, std::vector<float> fm, std::vector<float> sync) const
+    {
+        StereoBuffer out (numSamples);
+        fm.resize (static_cast<size_t> (numSamples), 0.0f);
+        sync.resize (static_cast<size_t> (numSamples), 0.0f);
+        std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0], out.channels()[1] } };
+        const std::array inputs { AudioInput { fm.data(), fm.data() }, AudioInput { sync.data(), sync.data() } };
+        ProcessContext context;
+        context.numSamples = numSamples;
+        context.audioOutputs = outputs;
+        context.audioInputs = inputs;
+        node->process (context);
+        return out;
+    }
+
     std::unique_ptr<Node> node;
 };
+
+// A sine of a frequency, `count` samples long.
+[[nodiscard]] std::vector<float> sine (double frequency, int count)
+{
+    std::vector<float> values (static_cast<size_t> (count));
+
+    for (size_t n = 0; n < values.size(); ++n)
+        values[n] = static_cast<float> (
+            std::sin (juce::MathConstants<double>::twoPi * frequency * static_cast<double> (n) / sampleRate));
+
+    return values;
+}
+
+// The power of one frequency in a signal, from a Hann-windowed DFT of the whole signal at that frequency.
+[[nodiscard]] double powerAt (const std::vector<float>& samples, double frequency)
+{
+    constexpr double pi = juce::MathConstants<double>::pi;
+    std::complex<double> sum;
+    const auto length = static_cast<double> (samples.size());
+
+    for (size_t n = 0; n < samples.size(); ++n)
+    {
+        const auto window = 0.5 - 0.5 * std::cos (2.0 * pi * static_cast<double> (n) / length);
+        sum += static_cast<double> (samples[n]) * window
+               * std::polar (1.0, -2.0 * pi * frequency * static_cast<double> (n) / sampleRate);
+    }
+
+    return std::norm (sum);
+}
+
+// A noise's average power per frequency over an octave from `low`, in dB, from Hann-windowed 2048-sample segments.
+[[nodiscard]] double octavePowerDb (const std::vector<float>& samples, double low)
+{
+    constexpr size_t length = 2048;
+    constexpr double pi = juce::MathConstants<double>::pi;
+    const auto binWidth = sampleRate / static_cast<double> (length);
+    const auto first = static_cast<size_t> (std::ceil (low / binWidth));
+    const auto last = static_cast<size_t> (std::floor (2.0 * low / binWidth));
+    double total = 0.0;
+    size_t count = 0;
+
+    for (size_t start = 0; start + length <= samples.size(); start += length)
+        for (auto k = first; k <= last; ++k, ++count)
+        {
+            std::complex<double> sum;
+
+            for (size_t n = 0; n < length; ++n)
+            {
+                const auto window =
+                    0.5 - 0.5 * std::cos (2.0 * pi * static_cast<double> (n) / static_cast<double> (length));
+                sum += static_cast<double> (samples[start + n]) * window
+                       * std::polar (1.0, -2.0 * pi * static_cast<double> (k * n) / static_cast<double> (length));
+            }
+
+            total += std::norm (sum);
+        }
+
+    return 10.0 * std::log10 (total / static_cast<double> (count));
+}
 
 // The frequency from the zero crossings of one second.
 [[nodiscard]] double frequencyOf (const std::vector<float>& samples)
@@ -355,4 +430,102 @@ TEST_CASE ("Quality oversamples the oscillator, cutting what aliasing polyBLEP l
     INFO ("1x " << measured[0] << " dB, 2x " << measured[1] << " dB, 4x " << measured[2] << " dB");
     CHECK (measured[1] < measured[0] - 15.0);
     CHECK (measured[2] < measured[1] - 12.0);
+}
+
+TEST_CASE ("pink and brown noise fall 3 and 6 dB an octave", "[oscillator][dsp]")
+{
+    // From the octave above 300 Hz to the one above 4800 Hz, four octaves up.
+    const auto fall = [] (float waveform)
+    {
+        Oscillator noise ({ { "waveform", waveform }, { "level", 0.0f } });
+        const auto out = noise.render (48000).left();
+        CHECK (std::ranges::all_of (out, [] (float x) { return std::abs (x) <= 1.5f; }));
+        CHECK (rms (out) > 0.1);
+        return octavePowerDb (out, 300.0) - octavePowerDb (out, 4800.0);
+    };
+
+    CHECK_THAT (fall (4.0f), WithinAbs (0.0, 1.5));  // white
+    CHECK_THAT (fall (7.0f), WithinAbs (12.0, 2.0)); // pink
+    CHECK_THAT (fall (8.0f), WithinAbs (24.0, 3.0)); // brown
+}
+
+TEST_CASE ("FM moves the phase linearly, so the pitch holds and sidebands appear", "[oscillator][dsp][fm]")
+{
+    constexpr int count = 24000;
+    const auto carrier = [] (float amount, std::vector<float> fm)
+    {
+        Oscillator osc (
+            { { "waveform", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (440.0) }, { "fmAmount", amount } });
+        return osc.renderWith (count, std::move (fm), {}).left();
+    };
+
+    // No amount: the input does nothing.
+    const auto plain = carrier (0.0f, {});
+    CHECK (carrier (0.0f, sine (440.0, count)) == plain);
+
+    // A modulator at the carrier's frequency: the second harmonic appears, at an index of pi (25 %).
+    const auto modulated = carrier (25.0f, sine (440.0, count));
+    CHECK (powerAt (modulated, 880.0) > 0.1 * powerAt (modulated, 440.0));
+    CHECK (powerAt (plain, 880.0) < 1.0e-4 * powerAt (plain, 440.0));
+
+    // Through-zero linear FM: a constant input only shifts the phase, so the pitch stays.
+    const auto shifted = carrier (100.0f, std::vector<float> (count, 0.3f));
+    CHECK_THAT (frequencyOf (std::vector (shifted.begin() + 4800, shifted.end())), WithinAbs (440.0, 2.0));
+}
+
+TEST_CASE ("Feedback adds harmonics to a sine without moving its pitch", "[oscillator][dsp][fm]")
+{
+    constexpr int count = 24000;
+    Oscillator plain ({ { "waveform", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (440.0) } });
+    Oscillator fed ({ { "waveform", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (440.0) }, { "feedback", 50.0f } });
+    const auto clean = plain.render (count).left();
+    const auto rich = fed.render (count).left();
+    CHECK (powerAt (rich, 880.0) > 100.0 * powerAt (clean, 880.0));
+    CHECK_THAT (frequencyOf (std::vector (rich.begin() + 4800, rich.end())), WithinAbs (440.0, 2.0));
+}
+
+TEST_CASE ("Sync restarts the oscillator at each rising zero crossing", "[oscillator][dsp][sync]")
+{
+    // A 700 Hz saw synced to 480 Hz (a period of exactly 100 samples) repeats every 100 samples.
+    constexpr int count = 9600;
+    Oscillator slave ({ { "waveform", 2.0f }, { "level", 0.0f }, { "pitch", pitchOf (700.0) } });
+    const auto synced = slave.renderWith (count, {}, sine (480.0, count)).left();
+    float largest = 0.0f;
+
+    for (size_t n = 4800; n + 100 < synced.size(); ++n)
+        largest = std::max (largest, std::abs (synced[n] - synced[n + 100]));
+
+    // The crossings land on samples, found as the end of one interval or the start of the next, which round apart.
+    CHECK (largest < 1.0e-2f);
+
+    // Not synced, it doesn't.
+    Oscillator free ({ { "waveform", 2.0f }, { "level", 0.0f }, { "pitch", pitchOf (700.0) } });
+    const auto unsynced = free.render (count).left();
+    CHECK (std::abs (unsynced[5000] - unsynced[5100]) > 0.05f);
+}
+
+TEST_CASE ("Ring Mod multiplies its inputs and mixes the product with A", "[oscillator][ringmod]")
+{
+    const auto ring = [] (float mix)
+    {
+        auto node = NodeRegistry::builtin().create (nodetype::ringMod);
+        REQUIRE (node != nullptr);
+        node->prepare ({ sampleRate, 48000 });
+        node->params().set (0, mix);
+        std::vector<float> a (4, 0.5f);
+        std::vector<float> b (4, -0.4f);
+        StereoBuffer out (4);
+        std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0], out.channels()[1] } };
+        const std::array inputs { AudioInput { a.data(), a.data() }, AudioInput { b.data(), b.data() } };
+        ProcessContext context;
+        context.numSamples = 4;
+        context.audioOutputs = outputs;
+        context.audioInputs = inputs;
+        node->process (context);
+        return out.right()[3];
+    };
+
+    CHECK_THAT (ring (100.0f), WithinAbs (-0.2, 1.0e-6));
+    CHECK_THAT (ring (0.0f), WithinAbs (0.5, 1.0e-6));
+    CHECK_THAT (ring (50.0f), WithinAbs (0.15, 1.0e-6));
 }

@@ -19,6 +19,9 @@ const TRIANGLE = 'M 1 6 L 4.5 1.5 L 11.5 10.5 L 15 6';
 const SAW = 'M 2 10.5 L 2 1.5 L 14 10.5 L 14 1.5';
 const PULSE = 'M 1 10.5 L 1 1.5 L 8 1.5 L 8 10.5 L 15 10.5 L 15 1.5';
 const NOISE = 'M 1 6 L 2.5 2 L 4 9 L 5.5 4 L 7 10.5 L 8.5 1.5 L 10 8 L 11.5 3 L 13 9.5 L 15 5';
+// Coloured noise: pink jitters less, brown wanders.
+const PINK = 'M 1 6 L 3 3.5 L 5 8 L 7 4.5 L 9 8.5 L 11 3.5 L 13 7 L 15 5';
+const BROWN = 'M 1 8 C 3 8, 4 3, 6 4 S 9 10, 11 8 S 14 3, 15 4';
 // A drawn cycle: a freehand line with its points; a wavetable: two cycles, one behind the other.
 const CUSTOM = 'M 1 7 L 4 2 L 7 8 L 10 4.5 L 15 10.5 M 4 2 h 0.01 M 7 8 h 0.01 M 10 4.5 h 0.01';
 const WAVETABLE = 'M 1 9 C 3 4, 5 4, 7 9 S 11 14, 13 9 M 4 6 C 6 1, 8 1, 10 6 S 14 11, 15 7';
@@ -47,6 +50,10 @@ export function glyphFor(name: string): ReactNode {
       return <Glyph d={PULSE} />;
     case 'Noise':
       return <Glyph d={NOISE} />;
+    case 'Pink':
+      return <Glyph d={PINK} />;
+    case 'Brown':
+      return <Glyph d={BROWN} />;
     case 'Custom':
       return <Glyph d={CUSTOM} />;
     case 'Wavetable':

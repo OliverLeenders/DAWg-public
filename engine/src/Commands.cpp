@@ -688,8 +688,9 @@ void checkModulationTarget (const GraphNode& node, int port, const juce::String&
     const auto input = add (nodetype::voiceInput, 0.0f, 0.0f).id;
     const auto expression = add (nodetype::noteExpression, column, -row).id;
     auto& oscillator = add (nodetype::oscillator, 2.0f * column, -row);
-    oscillator.modulations[0] = { "pitch", 1.0, true };
-    oscillator.modulations[1] = { "fine", 0.0, true };
+    // Its first two inputs are FM and Sync (docs/design/voice-instrument-roadmap.md, C2, C3); the pool follows.
+    oscillator.modulations[2] = { "pitch", 1.0, true };
+    oscillator.modulations[3] = { "fine", 0.0, true };
     const auto oscillatorId = oscillator.id;
     auto& drift = add (nodetype::random, column, -2.0f * row);
     drift.params["mode"] = 2.0;      // Smooth
@@ -703,9 +704,9 @@ void checkModulationTarget (const GraphNode& node, int port, const juce::String&
     const auto output = add (nodetype::voiceOutput, 4.0f * column, 0.0f).id;
 
     graph.connections = {
-        { input, 0, expression, 0 },    { input, 0, adsr, 0 },          { expression, 0, oscillatorId, 0 },
+        { input, 0, expression, 0 },    { input, 0, adsr, 0 },          { expression, 0, oscillatorId, 2 },
         { oscillatorId, 0, gainId, 0 }, { adsr, 0, gainId, 1 },         { gainId, 0, output, 0 },
-        { input, 0, driftId, 0 },       { driftId, 0, oscillatorId, 1 }
+        { input, 0, driftId, 0 },       { driftId, 0, oscillatorId, 3 }
     };
     return std::make_shared<const TrackGraph> (std::move (graph));
 }

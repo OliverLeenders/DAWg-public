@@ -245,6 +245,11 @@ inline constexpr const char* macros = "dawg.macros";
 inline constexpr const char* oscillator = "dawg.oscillator";
 
 /**
+    Multiplies two audio inputs and mixes the product with the first (docs/design/voice-instrument-roadmap.md, C4).
+*/
+inline constexpr const char* ringMod = "dawg.ringMod";
+
+/**
     An instrument that plays a sample per note from key zones (docs/design/sampler-midi-delay-limiter.md, section 4).
 */
 inline constexpr const char* sampler = "dawg.sampler";

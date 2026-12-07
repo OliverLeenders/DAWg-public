@@ -720,9 +720,9 @@ TEST_CASE ("a Controller source follows a controller in each voice, from its val
     rig.edit ("setNodeParam", { { "nodeId", controller }, { "param", "smoothMs" }, { "value", 0.0 } });
     rig.edit ("connect", { { "fromNode", input }, { "fromPort", 0 }, { "toNode", controller }, { "toPort", 0 } });
     rig.edit ("connect",
-              { { "fromNode", controller }, { "fromPort", 0 }, { "toNode", rig.oscillatorId }, { "toPort", 2 } });
+              { { "fromNode", controller }, { "fromPort", 0 }, { "toNode", rig.oscillatorId }, { "toPort", 4 } });
     rig.edit ("setModulation",
-              { { "nodeId", rig.oscillatorId }, { "port", 2 }, { "param", "pitch" }, { "depth", 1.0 } });
+              { { "nodeId", rig.oscillatorId }, { "port", 4 }, { "param", "pitch" }, { "depth", 1.0 } });
     rig.start();
 
     // Bent before the note starts: no voice hears the event, but the note starts from it.
@@ -750,9 +750,9 @@ TEST_CASE ("Note Expression's Release velocity is the released note's", "[voice]
     VoiceRig rig ({ note });
     const auto expression = nodeOfType (rig.voice(), nodetype::noteExpression).id;
     rig.edit ("connect",
-              { { "fromNode", expression }, { "fromPort", 5 }, { "toNode", rig.oscillatorId }, { "toPort", 2 } });
+              { { "fromNode", expression }, { "fromPort", 5 }, { "toNode", rig.oscillatorId }, { "toPort", 4 } });
     rig.edit ("setModulation",
-              { { "nodeId", rig.oscillatorId }, { "port", 2 }, { "param", "pitch" }, { "depth", 0.1 } });
+              { { "nodeId", rig.oscillatorId }, { "port", 4 }, { "param", "pitch" }, { "depth", 0.1 } });
     rig.start();
     const auto output = render (rig.engine, 30000).left();
 
@@ -815,11 +815,44 @@ TEST_CASE ("Voice Info's round robin alternates from one note to the next", "[vo
     const auto info = rig.voice().nodes.back().id;
     const auto input = nodeOfType (rig.voice(), nodetype::voiceInput).id;
     rig.edit ("connect", { { "fromNode", input }, { "fromPort", 0 }, { "toNode", info }, { "toPort", 0 } });
-    rig.edit ("connect", { { "fromNode", info }, { "fromPort", 1 }, { "toNode", rig.oscillatorId }, { "toPort", 2 } });
+    rig.edit ("connect", { { "fromNode", info }, { "fromPort", 1 }, { "toNode", rig.oscillatorId }, { "toPort", 4 } });
     rig.edit ("setModulation",
-              { { "nodeId", rig.oscillatorId }, { "port", 2 }, { "param", "pitch" }, { "depth", 0.05 } });
+              { { "nodeId", rig.oscillatorId }, { "port", 4 }, { "param", "pitch" }, { "depth", 0.05 } });
     rig.start();
     const auto output = render (rig.engine, 2 * samplesPerBeat).left();
     CHECK_THAT (frequencyIn (output, 2048, samplesPerBeat / 2 - 1000), WithinAbs (440.0, 5.0));
     CHECK_THAT (frequencyIn (output, samplesPerBeat + 2048, samplesPerBeat * 3 / 2 - 1000), WithinAbs (880.0, 10.0));
+}
+
+TEST_CASE ("one oscillator frequency-modulates another in a voice", "[voice][engine][fm]")
+{
+    // A second oscillator, a sine at the note's pitch, into the template's saw's FM input: the compiler runs it first,
+    // and the voice's sound changes while its pitch holds.
+    const auto renderWith = [] (double amount)
+    {
+        VoiceRig rig ({ noteArgs (0, 4 * ticksPerBeat, 69) });
+        rig.edit ("addNode", { { "type", nodetype::oscillator } });
+        const auto modulator = rig.voice().nodes.back().id;
+        const auto expression = nodeOfType (rig.voice(), nodetype::noteExpression).id;
+        rig.edit ("setNodeParam", { { "nodeId", modulator }, { "param", "waveform" }, { "value", 0.0 } });
+        rig.edit ("setNodeParam", { { "nodeId", modulator }, { "param", "level" }, { "value", 0.0 } });
+        rig.edit ("connect",
+                  { { "fromNode", expression }, { "fromPort", 0 }, { "toNode", modulator }, { "toPort", 2 } });
+        rig.edit ("setModulation", { { "nodeId", modulator }, { "port", 2 }, { "param", "pitch" }, { "depth", 1.0 } });
+        rig.edit ("connect",
+                  { { "fromNode", modulator }, { "fromPort", 0 }, { "toNode", rig.oscillatorId }, { "toPort", 0 } });
+        rig.edit ("setNodeParam", { { "nodeId", rig.oscillatorId }, { "param", "fmAmount" }, { "value", amount } });
+        rig.start();
+        return render (rig.engine, 24000).left();
+    };
+
+    const auto plain = renderWith (0.0);
+    const auto modulated = renderWith (5.0); // a small index, which adds no zero crossings
+    float difference = 0.0f;
+
+    for (size_t i = 4800; i < plain.size(); ++i)
+        difference = std::max (difference, std::abs (plain[i] - modulated[i]));
+
+    CHECK (difference > 0.05f);
+    CHECK_THAT (frequencyIn (modulated, 4800, 23800), WithinAbs (440.0, 5.0));
 }

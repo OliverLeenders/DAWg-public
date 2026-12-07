@@ -1,6 +1,6 @@
 # Plan: what the Voice Instrument is missing
 
-Status: **in progress** (2026-12-07). A1–A8 and phase B are built; the rest is a proposal. The architecture items, A1–A8,
+Status: **in progress** (2026-12-07). A1–A8, phase B and C1–C4 are built; the rest is a proposal. The architecture items, A1–A8,
 come first; the features in phases B–E are built on them. Each item is sized S (a day or less), M (two to four days)
 or L (a week or more).
 
@@ -163,7 +163,7 @@ so the cost doesn't change for existing patches. **M.**
 *Built:* the Oscillator's **Quality** (1×, 2× or 4×; default 1×) renders every copy at that rate into a
 `juce::dsp::Oversampling` buffer (the Filter's polyphase IIR half-bands) and filters it back down; Level is applied
 after, at the base rate. Measured on a 1730 Hz saw, what folds back below 18 kHz falls from −38 dB (polyBLEP at 1×) to
-−59 dB at 2× and −78 dB at 4×. FM, sync and fold, when they come (C2, C3, C7), raise the rate to at least 2× whatever
+−59 dB at 2× and −78 dB at 4×. FM, sync and fold (C2, C3, C7) raise the rate to at least 2× whatever
 Quality says.
 
 **Project format.** A1, A4, A6 and A7 add fields; they share one format version bump, in the first of them to land.
@@ -226,14 +226,28 @@ and a port, which need no migration: a missing parameter takes its default.
 ### Phase C: the oscillator (on A2, A7, A8)
 
 1. **(C1) Oversampling and new sources:** the A8 core with its **Quality** parameter. Also **pink** and **brown**
-   noise. **S.** *Quality came with A8; the noises remain.* A built-in sub-oscillator was dropped (2026-12-07): a
-   second oscillator 12 or 24 semitones down does the same, and a preset or template can set that up.
+   noise. **S.** *Quality came with A8.* A built-in sub-oscillator was dropped (2026-12-07): a second oscillator 12 or
+   24 semitones down does the same, and a preset or template can set that up. *Built:* Waveform gains **Pink** (Paul
+   Kellet's filter bank, −3 dB an octave) and **Brown** (a leaky integrator, −6 dB an octave), filtered per unison
+   copy from the node's seeded white noise; appended after Wavetable, so the earlier indexes stay.
 2. **(C2) FM:** the **FM** input as linear through-zero frequency modulation (phase modulation in effect, the way FM
    synths do it), with an **FM amount** that can be modulated, and the oscillator's own **Feedback**. A two-operator
-   voice graph template shows the setup. **M.**
+   voice graph template shows the setup. **M.** *Built,* linear only (the owner's choice, 2026-12-07): the
+   oscillator's inputs are now **FM** (port 0) and **Sync** (port 1), and its modulation slots start at port 2. Each
+   copy is read at its phase plus FM amount × the input × 2 cycles (an index of 4π for a full-scale input at 100 %);
+   **Feedback** adds up to half a cycle times the average of the copy's last two outputs, which keeps it from ringing.
+   The polyBLEP corrections follow how far the read point moved, backwards included. A constant input only shifts the
+   phase, so the pitch holds. The FM input is interpolated to the oversampled rate. The **Two-operator FM** patch has
+   a sine modulator into a sine carrier, an envelope on the carrier's FM amount.
 3. **(C3) Hard sync:** a rising zero crossing on the **Sync** input restarts the phase, with the polyBLEP correction at
-   the reset. The usual sweep is the synced oscillator's pitch under an envelope. **S.**
+   the reset. The usual sweep is the synced oscillator's pitch under an envelope. **S.** *Built:* the crossing is
+   found between samples and placed on the oversampled grid; every copy restarts at its start phase (Phase, the
+   unison offsets and random phase as the note began), and the step it makes is measured on the naive waveforms and
+   rounded off by polyBLEP in the subsample before and after. Once FM, Feedback or Sync is in use the oscillator
+   renders at least at 2×, from then until the voice resets, so the rate doesn't switch while a note plays.
 4. **(C4) Ring Mod:** a node multiplying two audio inputs, with a **Mix**. It also works in track graphs. **S.**
+   *Built* (`dawg.ringMod`): A × B per channel, mixed with A (100 % by default; bypassed, A passes). In a track's
+   chain A is the chain's audio and B, its second input, can take another track's key send.
 5. **(C5) Drawn waveform:** a **Custom** waveform from a curve (A7), edited in the oscillator's dock panel. **M.**
    *Built with A7:* the panel shows the LFO's curve editor, without its zero position, under the sections.
 6. **(C6) Wavetable:** a **Wavetable** waveform with a **Position** that can be modulated, morphing between frames.
@@ -274,7 +288,8 @@ and a port, which need no migration: a missing parameter takes its default.
 1. ~~**Repeatable randomness (A3):** should a note get the same random values every play and export by default, with
    "new per play" as the option? Or the reverse?~~ Built repeatable by default, as recommended.
 2. **Voice count:** is 32 enough as the maximum? CPU per voice decides whether more is useful. (Built at 32.)
-3. **FM flavour (C2):** linear through-zero FM only, or exponential FM as a second mode for analogue-style sounds?
+3. ~~**FM flavour (C2):** linear through-zero FM only, or exponential FM as a second mode for analogue-style
+   sounds?~~ Linear only (2026-12-07).
 4. **Generic audio-rate modulation:** this plan keeps it out (A2) and uses dedicated inputs. Is that acceptable for
    the foreseeable future?
 5. **Wavetable files (C6):** besides plain audio files, should Serum-style wavetable WAVs (frame size in a `clm`

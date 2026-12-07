@@ -79,6 +79,13 @@ void followMacros (Node& follower, std::shared_ptr<Node> leader);
 void registerOscillator (NodeRegistry& registry);
 
 /**
+    Registers Ring Mod (docs/design/voice-instrument-roadmap.md, C4). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerRingMod (NodeRegistry& registry);
+
+/**
     Registers the voice scope's nodes: the Voice Instrument, Voice Input and Voice Output
     (docs/design/phase12-voice-scope.md, V1). Called by registerBuiltinNodes().
 

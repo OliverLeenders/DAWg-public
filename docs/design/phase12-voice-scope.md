@@ -109,7 +109,8 @@ struct VoiceGraph
 
 **(V3) The oscillator gets its pitch only through its pitch parameter.**
 
-* `dawg.oscillator` has no events input. Its `pitch` parameter is in semitones relative to C4 (MIDI 60), range
+* `dawg.oscillator` has no events input. Its audio inputs are FM and Sync (voice-instrument-roadmap.md, C2, C3),
+  so its modulation slots start at port 2. Its `pitch` parameter is in semitones relative to C4 (MIDI 60), range
   −120..120, default 0. Unpatched, it plays C4 plus its coarse and fine tuning: a fixed-frequency source.
 * Pitch tracking is a patch: Note Expression's Pitch output into a modulation slot on `pitch` at 100 % depth. The
   Pitch output is scaled for exactly that (modulation adds depth × signal × the parameter's 240-semitone range),
@@ -207,11 +208,12 @@ base detection (M5) works per voice: no voice reads another's writes as an edit.
 
 ## 5. Nodes
 
-**(V14) The oscillator.** Sine; saw and pulse band-limited with polyBLEP, triangle with polyBLAMP; white noise.
+**(V14) The oscillator.** Sine; saw and pulse band-limited with polyBLEP, triangle with polyBLAMP; white noise. Pink
+and brown noise, FM and Sync inputs, FM amount and Feedback came later (voice-instrument-roadmap.md, C1–C3).
 
 | Parameter | Range | Notes |
 |---|---|---|
-| Waveform | sine, triangle, saw, pulse, noise, custom, wavetable | choice; custom and wavetable from voice-instrument-roadmap.md, A7 |
+| Waveform | sine, triangle, saw, pulse, noise, custom, wavetable, pink, brown | choice; custom and wavetable from voice-instrument-roadmap.md, A7, pink and brown from C1 |
 | Pitch | −120..120 st, 0 = C4 | modulation target for pitch tracking (V3) |
 | Coarse | −48..48 st | |
 | Fine | −100..100 cents | |

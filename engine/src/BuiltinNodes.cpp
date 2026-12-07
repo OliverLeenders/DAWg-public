@@ -759,6 +759,7 @@ void registerBuiltinNodes (NodeRegistry& registry)
     registerModulationNodes (registry);
     registerModulationUtilities (registry);
     registerOscillator (registry);
+    registerRingMod (registry);
     registerVoiceNodes (registry);
     registerSampler (registry);
     registerDrumSynth (registry);

@@ -44,6 +44,7 @@ set(DAWG_ENGINE_SOURCES
     "${DAWG_ENGINE_DIR}/src/ClipOps.cpp"
     "${DAWG_ENGINE_DIR}/src/ClapPlugin.cpp"
     "${DAWG_ENGINE_DIR}/src/Oscillator.cpp"
+    "${DAWG_ENGINE_DIR}/src/RingMod.cpp"
     "${DAWG_ENGINE_DIR}/src/ParamLinks.cpp"
     "${DAWG_ENGINE_DIR}/src/Recording.cpp"
     "${DAWG_ENGINE_DIR}/src/RemotePlugin.cpp"

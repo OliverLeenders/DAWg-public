@@ -274,10 +274,10 @@ TEST_CASE ("a new voice graph has analog drift on the oscillator's fine tuning, 
     REQUIRE (random != voice.nodes.end());
     REQUIRE (oscillator != voice.nodes.end());
     CHECK (juce::exactlyEqual (random->params.at ("mode"), 2.0));
-    CHECK (oscillator->modulations.at (1).param == "fine");
-    CHECK (juce::exactlyEqual (oscillator->modulations.at (1).depth, 0.0));
+    CHECK (oscillator->modulations.at (3).param == "fine");
+    CHECK (juce::exactlyEqual (oscillator->modulations.at (3).depth, 0.0));
     CHECK (std::ranges::any_of (voice.connections, [&] (const Connection& c)
-                                { return c.fromNode == random->id && c.toNode == oscillator->id && c.toPort == 1; }));
+                                { return c.fromNode == random->id && c.toNode == oscillator->id && c.toPort == 3; }));
 }
 
 TEST_CASE ("Voice Info gives a voice's slot, a round robin and its unison place", "[modulation][voiceinfo]")

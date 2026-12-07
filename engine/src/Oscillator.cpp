@@ -17,14 +17,20 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 
-// The oscillator (docs/design/phase12-voice-scope.md, V3, V14): band-limited sine, triangle, saw and pulse, white
-// noise, a drawn cycle and a wavetable, with up to eight detuned unison copies spread across the stereo field. It has
-// no note input: its pitch is a parameter, which Note Expression's pitch signal drives at 100 % depth.
+// The oscillator (docs/design/phase12-voice-scope.md, V3, V14): band-limited sine, triangle, saw and pulse, white,
+// pink and brown noise, a drawn cycle and a wavetable, with up to eight detuned unison copies spread across the stereo
+// field. It has no note input: its pitch is a parameter, which Note Expression's pitch signal drives at 100 % depth.
 //
 // The drawn cycle and the wavetable play from band-limited copies per octave that a worker thread builds
 // (dawg/Wavetable.h; docs/design/voice-instrument-roadmap.md, A7). Quality renders at 2x or 4x and decimates with
 // half-band filters, as the Filter does (A8); at 1x the classic waveforms stay on polyBLEP.
+//
+// Two audio inputs (C2, C3): FM moves the phase each copy is read at by the input times FM amount, which is linear
+// through-zero FM as FM synths do it (phase modulation), and Feedback does the same with the copy's own last output.
+// A rising zero crossing on Sync restarts every copy at its start phase, with a polyBLEP correction for the step it
+// makes. Once either input carries a signal, or Feedback is up, the copies render at least at 2x until the next reset.
 
 namespace dawg
 {
@@ -35,8 +41,8 @@ constexpr double twoPi = juce::MathConstants<double>::twoPi;
 constexpr size_t maxUnison = 8;
 constexpr float toggleThreshold = 0.5f;
 
-constexpr std::array<const char*, 7> waveformChoices { "Sine",  "Triangle", "Saw",      "Pulse",
-                                                       "Noise", "Custom",   "Wavetable" };
+constexpr std::array<const char*, 9> waveformChoices { "Sine",   "Triangle",  "Saw",  "Pulse", "Noise",
+                                                       "Custom", "Wavetable", "Pink", "Brown" };
 constexpr std::array<const char*, 5> frameSizeChoices { "256", "512", "1024", "2048", "4096" };
 constexpr std::array<const char*, 3> qualityChoices { "1x", "2x", "4x" };
 
@@ -49,10 +55,13 @@ enum class Waveform
     noise,
     custom,
     wavetable,
+    pink,
+    brown,
 };
 
-constexpr std::array<ParamInfo, 18> oscillatorParams { {
-    { "waveform", "Waveform", 0.0f, 6.0f, 2.0f, ParamKind::choice, "", 0.0f, waveformChoices },
+constexpr std::array<ParamInfo, 20> oscillatorParams { {
+    { "waveform", "Waveform", 0.0f, static_cast<float> (waveformChoices.size() - 1), 2.0f, ParamKind::choice, "", 0.0f,
+      waveformChoices },
     { "pitch", "Pitch", -120.0f, 120.0f, 0.0f, ParamKind::continuous, "st" },
     { "coarse", "Coarse", -48.0f, 48.0f, 0.0f, ParamKind::integer, "st" },
     { "fine", "Fine", -100.0f, 100.0f, 0.0f, ParamKind::continuous, "ct" },
@@ -71,6 +80,8 @@ constexpr std::array<ParamInfo, 18> oscillatorParams { {
       0.0f, wavetable::builtinNames },
     { "frameSize", "Frame size", 0.0f, 4.0f, 3.0f, ParamKind::choice, "", 0.0f, frameSizeChoices },
     { "quality", "Quality", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, qualityChoices },
+    { "fmAmount", "FM amount", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
+    { "feedback", "Feedback", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
 } };
 
 enum OscillatorParam : size_t
@@ -93,10 +104,27 @@ enum OscillatorParam : size_t
     tableParam,
     frameSizeParam,
     qualityParam,
+    fmAmountParam,
+    feedbackParam,
 };
 
-constexpr std::array<PortInfo, 0> noInputs {};
-constexpr auto oscillatorInputs = withModulationInputs (noInputs);
+// The phase offset, in cycles, that an FM input of 1 at 100 % moves a copy by (a modulation index of 4 pi), and that
+// Feedback at 100 % moves it by at its own full level (pi, beyond which a sine turns to noise).
+constexpr double fmCycles = 2.0;
+constexpr double feedbackCycles = 0.5;
+
+constexpr std::array<PortInfo, 2> fmAndSyncInputs { {
+    { PortType::audio, "FM" },
+    { PortType::audio, "Sync" },
+} };
+
+enum OscillatorInput : size_t
+{
+    fmInput,
+    syncInput,
+};
+
+constexpr auto oscillatorInputs = withModulationInputs (fmAndSyncInputs);
 constexpr std::array<PortInfo, 1> stereoOutput { { { PortType::audio, "Audio" } } };
 
 const NodeDescriptor oscillatorDescriptor { nodetype::oscillator, "Oscillator", oscillatorInputs,     stereoOutput,
@@ -144,6 +172,12 @@ public:
             m_started = false;
 
         m_snapLevel = true;
+        m_modulated = false;
+        m_lastFm = 0.0f;
+        m_lastSync = 0.0f;
+        m_feedback = {};
+        m_lastValues = {};
+        m_noises = {};
 
         for (auto& oversampler : m_oversamplers)
             (*oversampler).reset(); // the oversampler's state, not the pointer
@@ -182,9 +216,13 @@ public:
         }
 
         const auto unison = layout();
-        const Signals signals { context.modulatedValues (pitchParam), context.modulatedValues (fineParam),
+        const Signals signals { context.modulatedValues (pitchParam),      context.modulatedValues (fineParam),
                                 context.modulatedValues (pulseWidthParam), context.modulatedValues (levelParam),
-                                context.modulatedValues (positionParam) };
+                                context.modulatedValues (positionParam),   context.modulatedValues (fmAmountParam),
+                                context.modulatedValues (feedbackParam) };
+        const auto* fm = inputOf (context, fmInput);
+        const auto* sync = inputOf (context, syncInput);
+        noteModulation (context.numSamples, signals, fm, sync);
 
         if (m_snapLevel)
         {
@@ -194,7 +232,7 @@ public:
 
         Shape shape;
         shape.waveform = static_cast<Waveform> (std::clamp (
-            static_cast<int> (std::lround (params().get (waveformParam))), 0, static_cast<int> (Waveform::wavetable)));
+            static_cast<int> (std::lround (params().get (waveformParam))), 0, static_cast<int> (Waveform::brown)));
 
         // The newest table, even while a plain waveform plays, so the one a switch back finds is current.
         const auto* table = m_tables->exchange.acquire();
@@ -260,19 +298,91 @@ public:
                     / 100.0,
                 0.0, 1.0);
 
+            const auto fmDepth =
+                fmCycles
+                * static_cast<double> (signals.fmAmount != nullptr ? signals.fmAmount[s] : params().get (fmAmountParam))
+                / 100.0;
+            const auto feedbackDepth =
+                feedbackCycles
+                * static_cast<double> (signals.feedback != nullptr ? signals.feedback[s] : params().get (feedbackParam))
+                / 100.0;
+
+            // The FM input, at this rate: a straight line from the last base-rate sample to this one.
+            const auto fmFrom = m_lastFm;
+            const auto fmTo = fm != nullptr ? fm[s] : 0.0f;
+            m_lastFm = fmTo;
+
+            // A rising zero crossing on Sync: the subsample after it, and how far into the interval before that it lies.
+            const auto reset = syncReset (sync != nullptr ? sync[s] : 0.0f, factor);
+
             for (int j = 0; j < factor; ++j)
             {
+                const auto fmValue = static_cast<double> (
+                    fmFrom + (fmTo - fmFrom) * static_cast<float> (j + 1) / static_cast<float> (factor));
+                const auto index = static_cast<size_t> (s * factor + j);
+                const auto resetHere = reset.has_value() && reset->first == j;
                 float left = 0.0f;
                 float right = 0.0f;
 
                 for (size_t i = 0; i < unison.count; ++i)
                 {
-                    const auto value = static_cast<float> (next (shape, m_phases[i], steps[i], levels[i]));
-                    left += value * unison.gains[i][0];
-                    right += value * unison.gains[i][1];
+                    const auto offset = fmDepth * fmValue + feedbackDepth * m_feedback[i];
+                    double value = 0.0;
+
+                    if (resetHere)
+                    {
+                        // The copy restarts within the interval: it would have read `before` at that instant and
+                        // reads `after` there now. Its naive value carries on from the start, and polyBLEP rounds
+                        // the step off here and in the subsample before.
+                        const auto fraction = reset->second;
+                        const auto before = naive (shape, wrap (m_phases[i] + fraction * steps[i] + offset), levels[i]);
+                        const auto after = naive (shape, wrap (m_starts[i] + offset), levels[i]);
+                        const auto jump = isNoise (shape.waveform) ? 0.0 : after - before;
+                        m_phases[i] = wrap (m_starts[i] + (1.0 - fraction) * steps[i]);
+                        const auto t = wrap (m_phases[i] + offset);
+                        const auto x = 1.0 - fraction; // samples since the step
+                        value = (isNoise (shape.waveform) ? sample (shape, t, steps[i], levels[i], i)
+                                                          : naive (shape, t, levels[i]))
+                                + jump / 2.0 * (x + x - x * x - 1.0);
+
+                        if (index > 0)
+                        {
+                            const auto y = -fraction; // the step, seen from the subsample before
+                            const auto earlier = static_cast<float> (jump / 2.0 * (y * y + y + y + 1.0));
+                            render[0][index - 1] += earlier * unison.gains[i][0];
+                            render[1][index - 1] += earlier * unison.gains[i][1];
+                        }
+
+                        m_reads[i] = t;
+                        m_phases[i] = wrap (m_phases[i] + steps[i]);
+                    }
+                    else
+                    {
+                        // Phase modulation: the copy is read away from its phase. The polyBLEP corrections then
+                        // need how far the read point moved, which may be backwards (through zero).
+                        const auto t = wrap (m_phases[i] + offset);
+                        auto dt = steps[i];
+
+                        if (offset != 0.0 || m_reads[i] != m_phases[i])
+                        {
+                            auto moved = t - m_reads[i];
+                            moved -= std::round (moved);
+                            dt = std::clamp (std::abs (moved), 1.0e-9, 0.49);
+                        }
+
+                        value = sample (shape, t, dt, levels[i], i);
+                        m_reads[i] = t;
+                        m_phases[i] = wrap (m_phases[i] + steps[i]);
+                    }
+
+                    // Feedback reads the average of the last two outputs, which keeps it from ringing at Nyquist.
+                    m_feedback[i] = 0.5 * (value + m_lastValues[i]);
+                    m_lastValues[i] = value;
+
+                    left += static_cast<float> (value) * unison.gains[i][0];
+                    right += static_cast<float> (value) * unison.gains[i][1];
                 }
 
-                const auto index = static_cast<size_t> (s * factor + j);
                 render[0][index] = left;
                 render[1][index] = right;
             }
@@ -310,6 +420,8 @@ private:
         const float* width = nullptr;
         const float* level = nullptr;
         const float* position = nullptr;
+        const float* fmAmount = nullptr;
+        const float* feedback = nullptr;
     };
 
     // What every copy plays at a sample.
@@ -329,11 +441,58 @@ private:
         std::array<std::array<float, 2>, maxUnison> gains {};
     };
 
-    // The oversampling Quality asks for, as a power of two. FM, sync and fold, when they come (phase C), raise it to
-    // at least 2x whatever Quality says.
+    // The oversampling Quality asks for, as a power of two: at least 2x once FM, Feedback or Sync is in use (C2, C3).
     [[nodiscard]] int oversamplingShift() const noexcept
     {
-        return std::clamp (static_cast<int> (std::lround (params().get (qualityParam))), 0, 2);
+        const auto quality = std::clamp (static_cast<int> (std::lround (params().get (qualityParam))), 0, 2);
+        return m_modulated ? std::max (quality, 1) : quality;
+    }
+
+    // An audio input's left channel, or nullptr when the node has no such input.
+    [[nodiscard]] static const float* inputOf (const ProcessContext& context, size_t port) noexcept
+    {
+        return port < context.audioInputs.size() ? context.audioInputs[port][0] : nullptr;
+    }
+
+    // Notes whether FM, Feedback or Sync is in use this block. Once they are, they stay so until the next reset, so the
+    // oversampling doesn't switch in and out while a note plays.
+    void noteModulation (int numSamples, const Signals& signals, const float* fm, const float* sync) noexcept
+    {
+        if (m_modulated)
+            return;
+
+        const auto any = [numSamples] (const float* values)
+        { return values != nullptr && std::any_of (values, values + numSamples, [] (float x) { return x != 0.0f; }); };
+        const auto fmOn = any (signals.fmAmount) || params().get (fmAmountParam) > 0.0f;
+        const auto feedbackOn = any (signals.feedback) || params().get (feedbackParam) > 0.0f;
+        m_modulated = (fmOn && any (fm)) || feedbackOn || any (sync);
+    }
+
+    // A rising zero crossing on Sync between the last base-rate sample and this one: the subsample (0..factor - 1)
+    // that follows it, and how far into the interval before that subsample it lies (0..1). Each base-rate sample
+    // stands for the last of its subsamples, and the input is taken as a straight line between them.
+    [[nodiscard]] std::optional<std::pair<int, double>> syncReset (float value, int factor) noexcept
+    {
+        const auto from = m_lastSync;
+        m_lastSync = value;
+
+        if (! (from <= 0.0f && value > 0.0f))
+            return std::nullopt;
+
+        const auto crossing = static_cast<double> (from / (from - value)); // 0..1 across the base-rate interval
+        const auto at = -1.0 + crossing * static_cast<double> (factor);    // in subsamples, from the first
+        const auto before = std::floor (at);
+
+        // Exactly on this sample: the step lies at the end of the last subsample's interval.
+        if (static_cast<int> (before) + 1 >= factor)
+            return std::pair { factor - 1, 1.0 };
+
+        return std::pair { static_cast<int> (before) + 1, at - before };
+    }
+
+    [[nodiscard]] static bool isNoise (Waveform waveform) noexcept
+    {
+        return waveform == Waveform::noise || waveform == Waveform::pink || waveform == Waveform::brown;
     }
 
     // Asks the builder for the table the waveform plays: the drawn cycle for Custom, the file or the built-in for
@@ -448,16 +607,48 @@ private:
         {
             const auto value = static_cast<double> (phases.unit());
             m_phases[i] = free ? value : wrap (start + golden * static_cast<double> (i) + randomness * value);
+            m_starts[i] = m_phases[i];
+            m_reads[i] = m_phases[i];
         }
     }
 
-    // One sample of a waveform at a phase, advancing the phase by dt; the drawn cycle and the wavetable play at a
-    // table level.
-    [[nodiscard]] double next (const Shape& shape, double& phase, double dt, int level) noexcept
+    // A waveform's value at a phase, without band-limiting: what a sync step is measured on.
+    [[nodiscard]] static double naive (const Shape& shape, double t, int level) noexcept
     {
-        const auto t = phase;
+        switch (shape.waveform)
+        {
+            case Waveform::sine:
+                return std::sin (twoPi * t);
+
+            case Waveform::triangle:
+                return 1.0 - 4.0 * std::abs (t - 0.5);
+
+            case Waveform::saw:
+                return 2.0 * t - 1.0;
+
+            case Waveform::pulse:
+                return t < shape.width ? 1.0 : -1.0;
+
+            case Waveform::custom:
+            case Waveform::wavetable:
+                return shape.table != nullptr
+                           ? static_cast<double> (wavetable::read (*shape.table, level, shape.position, t))
+                           : 0.0;
+
+            case Waveform::noise:
+            case Waveform::pink:
+            case Waveform::brown:
+                return 0.0;
+        }
+
+        return 0.0;
+    }
+
+    // One sample of copy `copy`'s waveform at a phase whose read point moves by dt a sample; the drawn cycle and the
+    // wavetable play at a table level.
+    [[nodiscard]] double sample (const Shape& shape, double t, double dt, int level, size_t copy) noexcept
+    {
         const auto width = shape.width;
-        phase = wrap (phase + dt);
 
         switch (shape.waveform)
         {
@@ -477,21 +668,61 @@ private:
             case Waveform::noise:
                 return static_cast<double> (m_noise.bipolar());
 
+            case Waveform::pink:
+                return m_noises[copy].pink (static_cast<double> (m_noise.bipolar()));
+
+            case Waveform::brown:
+                return m_noises[copy].brown (static_cast<double> (m_noise.bipolar()));
+
             case Waveform::custom:
             case Waveform::wavetable:
-                return shape.table != nullptr
-                           ? static_cast<double> (wavetable::read (*shape.table, level, shape.position, t))
-                           : 0.0;
+                return naive (shape, t, level);
         }
 
         return 0.0;
     }
+
+    // A copy's coloured noise (C1), filtered from white: pink by Paul Kellet's filter bank, falling 3 dB an octave,
+    // and brown by a leaky integrator, 6 dB an octave. Both are scaled to about the white noise's level.
+    struct NoiseFilters
+    {
+        std::array<double, 7> pinkState {};
+        double brownState = 0.0;
+
+        [[nodiscard]] double pink (double white) noexcept
+        {
+            auto& b = pinkState;
+            b[0] = 0.99886 * b[0] + white * 0.0555179;
+            b[1] = 0.99332 * b[1] + white * 0.0750759;
+            b[2] = 0.96900 * b[2] + white * 0.1538520;
+            b[3] = 0.86650 * b[3] + white * 0.3104856;
+            b[4] = 0.55000 * b[4] + white * 0.5329522;
+            b[5] = -0.7616 * b[5] - white * 0.0168980;
+            const auto out = b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + white * 0.5362;
+            b[6] = white * 0.115926;
+            return out * 0.2;
+        }
+
+        [[nodiscard]] double brown (double white) noexcept
+        {
+            brownState = (brownState + 0.02 * white) / 1.02;
+            return brownState * 3.5;
+        }
+    };
 
     // Separates the noise's sequence from the phases'.
     static constexpr juce::uint64 noiseStream = 1;
 
     double m_sampleRate = 48000.0;
     std::array<double, maxUnison> m_phases {};
+    std::array<double, maxUnison> m_starts {};     // where each copy started, which Sync restarts it at (C3)
+    std::array<double, maxUnison> m_reads {};      // where each copy was last read, phase modulation included (C2)
+    std::array<double, maxUnison> m_feedback {};   // each copy's feedback signal: its last two outputs' average
+    std::array<double, maxUnison> m_lastValues {}; // and its last output
+    std::array<NoiseFilters, maxUnison> m_noises {};
+    float m_lastFm = 0.0f;    // the FM input's last base-rate sample
+    float m_lastSync = 0.0f;  // and the Sync input's
+    bool m_modulated = false; // FM, Feedback or Sync has been in use since the last reset
     Random m_noise;
     float m_level = 0.0f;
     float m_levelGain = 0.0f; // the level's gain, worked out in process()

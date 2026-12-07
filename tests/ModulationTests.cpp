@@ -1177,13 +1177,13 @@ TEST_CASE ("Note Expression drives an oscillator's pitch at 100 % depth", "[modu
 
     connect ("disconnect", synth, 0, eq, 0);
     connect ("connect", sequencer, 0, expression, 0);
-    connect ("connect", expression, 0, oscillator, 0);
+    connect ("connect", expression, 0, oscillator, 2); // after FM and Sync
     connect ("connect", oscillator, 0, eq, 0);
     project = apply (project, "setNodeParam",
                      { { "trackId", trackId }, { "nodeId", oscillator }, { "param", "waveform" }, { "value", 0.0 } });
     project = apply (
         project, "setModulation",
-        { { "trackId", trackId }, { "nodeId", oscillator }, { "port", 0 }, { "param", "pitch" }, { "depth", 1.0 } });
+        { { "trackId", trackId }, { "nodeId", oscillator }, { "port", 2 }, { "param", "pitch" }, { "depth", 1.0 } });
 
     GraphCompiler compiler;
     AudioEngine engine;

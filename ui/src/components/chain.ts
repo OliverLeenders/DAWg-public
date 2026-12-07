@@ -136,7 +136,14 @@ export function isModulationSourceType(type: string) {
     that decides it, for the add menus and for dragging from the browser alike. */
 export function builtinChainRole(info: NodeTypeInfo | undefined): 'instrument' | 'midiEffect' | 'effect' | null {
   if (!info || !info.userEditable || isModulationSourceType(info.type) || isSplit(info.type)) return null;
-  if (info.type === NODE_TYPES.pluginInstrument || info.type === NODE_TYPES.pluginEffect || info.type === NODE_TYPES.sampleVoice) return null;
+  // An oscillator's audio inputs are FM and Sync (voice-instrument-roadmap.md, C2, C3), not a chain's audio.
+  if (
+    info.type === NODE_TYPES.pluginInstrument ||
+    info.type === NODE_TYPES.pluginEffect ||
+    info.type === NODE_TYPES.sampleVoice ||
+    info.type === NODE_TYPES.oscillator
+  )
+    return null;
   if (info.category === 'instrument') return 'instrument';
   if (info.category === 'midiEffect') return 'midiEffect';
   const audioInputs = info.inputs.filter((port) => port.type === 'audio').length;

@@ -119,9 +119,9 @@ TEST_CASE ("a new Voice Instrument has a playable default voice graph", "[voice]
 
     // Note Expression's pitch drives the oscillator at 100 %; the ADSR opens the gain from 0 % by +100 %.
     const auto& oscillator = nodeOfType (voice, nodetype::oscillator);
-    REQUIRE (oscillator.modulations.contains (0));
-    CHECK (oscillator.modulations.at (0).param == "pitch");
-    CHECK_THAT (oscillator.modulations.at (0).depth, WithinAbs (1.0, 1e-9));
+    REQUIRE (oscillator.modulations.contains (2)); // after FM and Sync
+    CHECK (oscillator.modulations.at (2).param == "pitch");
+    CHECK_THAT (oscillator.modulations.at (2).depth, WithinAbs (1.0, 1e-9));
     const auto& gain = nodeOfType (voice, nodetype::gain);
     CHECK_THAT (gain.params.at ("amplitude"), WithinAbs (0.0, 1e-9));
     CHECK_THAT (gain.modulations.at (1).depth, WithinAbs (0.5, 1e-9));

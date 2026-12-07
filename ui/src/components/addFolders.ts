@@ -108,6 +108,7 @@ const BUILTIN_FOLDERS: Record<string, FolderKey[]> = {
   [NODE_TYPES.clipper]: ['dynamics', 'distortion', 'saturation'],
   [NODE_TYPES.saturator]: ['distortion', 'saturation'],
   [NODE_TYPES.waveshaper]: ['distortion', 'saturation'],
+  [NODE_TYPES.ringMod]: ['distortion', 'modulation'],
   [NODE_TYPES.bitcrusher]: ['distortion'],
   [NODE_TYPES.chorus]: ['modulation'],
   [NODE_TYPES.flanger]: ['modulation'],
@@ -152,6 +153,7 @@ export const PATCH_FOLDERS: Record<string, FolderKey[]> = {
   resonator: ['builtin', 'filter'],
   flanger: ['builtin', 'modulation'],
   'plucked-string': ['builtin', 'synth'],
+  'two-operator-fm': ['builtin', 'synth'],
   'multiband-compressor': ['builtin', 'dynamics'],
   'mid-side': ['builtin', 'utility', 'spatial'],
 };

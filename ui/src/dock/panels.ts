@@ -19,6 +19,7 @@ import { LimiterPanel } from './LimiterPanel';
 import { LoopReverbPanel } from './LoopReverbPanel';
 import { ArpeggiatorPanel, ChordPanel, NoteRepeatPanel, ScaleLockPanel } from './MidiEffectPanels';
 import { OscillatorPanel } from './OscillatorPanel';
+import { RingModPanel } from './RingModPanel';
 import { StepSequencerPanel } from './StepSequencerPanel';
 import { ChorusPanel, FlangerPanel, PhaserPanel } from './ModulationEffectPanels';
 import { SamplerPanel } from './SamplerPanel';
@@ -66,6 +67,7 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.noteRepeat]: NoteRepeatPanel,
   [NODE_TYPES.stepSequencer]: StepSequencerPanel,
   [NODE_TYPES.oscillator]: OscillatorPanel,
+  [NODE_TYPES.ringMod]: RingModPanel,
   [NODE_TYPES.voiceInstrument]: VoiceInstrumentPanel,
   [NODE_TYPES.controller]: ControllerPanel,
   [NODE_TYPES.random]: RandomPanel,

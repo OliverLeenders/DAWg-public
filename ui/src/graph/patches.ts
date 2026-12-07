@@ -246,7 +246,63 @@ const midSide: Patch = {
   },
 };
 
-export const PATCHES: Patch[] = [dubDelay, resonator, flanger, multibandCompressor, midSide, pluckedString];
+// Two operators (docs/design/voice-instrument-roadmap.md, C2): a sine modulator into a sine carrier's FM input, both at
+// the note's pitch, with an envelope on the FM amount so the tone brightens at the attack and mellows as it decays. The
+// oscillator's first two inputs are FM and Sync, so its modulation slots start at port 2.
+const FM_INPUT = 1;
+const FM_EXPRESSION = 2;
+const MODULATOR = 3;
+const CARRIER = 4;
+const INDEX_ENVELOPE = 5;
+const AMP_ENVELOPE = 6;
+const AMP = 7;
+const FM_OUTPUT = 8;
+const PITCH_SLOT = 2;
+const AMOUNT_SLOT = 3;
+
+const twoOperatorFm: Patch = {
+  key: 'two-operator-fm',
+  name: 'Two-operator FM',
+  hint: 'An instrument. Cable the Sequencer into it, and it into the chain',
+  nodes: row([
+    {
+      type: NODE_TYPES.voiceInstrument,
+      at: [0, 0],
+      voice: {
+        nodes: Object.fromEntries(
+          [
+            voiceNode(FM_INPUT, NODE_TYPES.voiceInput, 0, 0),
+            voiceNode(FM_EXPRESSION, NODE_TYPES.noteExpression, 1, -1),
+            voiceNode(MODULATOR, NODE_TYPES.oscillator, 2, -1, { waveform: 0, level: 0 }, { [PITCH_SLOT]: { param: 'pitch', depth: 1, active: true } }),
+            voiceNode(INDEX_ENVELOPE, NODE_TYPES.adsr, 2, 1, { attackMs: 2, decayMs: 600, sustain: 20, releaseMs: 300 }),
+            voiceNode(AMP_ENVELOPE, NODE_TYPES.adsr, 3, 1, { attackMs: 2, decayMs: 1200, sustain: 40, releaseMs: 400 }),
+            voiceNode(CARRIER, NODE_TYPES.oscillator, 3, 0, { waveform: 0, level: 0, fmAmount: 0 }, {
+              [PITCH_SLOT]: { param: 'pitch', depth: 1, active: true },
+              [AMOUNT_SLOT]: { param: 'fmAmount', depth: 0.3, active: true },
+            }),
+            voiceNode(AMP, NODE_TYPES.gain, 4, 0, { amplitude: 0 }, { 1: { param: 'amplitude', depth: 0.5, active: true } }),
+            voiceNode(FM_OUTPUT, NODE_TYPES.voiceOutput, 5, 0),
+          ].map((n) => [String(n.id), n]),
+        ),
+        connections: Object.fromEntries([
+          voiceCable(FM_INPUT, FM_EXPRESSION),
+          voiceCable(FM_INPUT, INDEX_ENVELOPE),
+          voiceCable(FM_INPUT, AMP_ENVELOPE),
+          voiceCable(FM_EXPRESSION, MODULATOR, PITCH_SLOT),
+          voiceCable(FM_EXPRESSION, CARRIER, PITCH_SLOT),
+          voiceCable(MODULATOR, CARRIER, 0),
+          voiceCable(INDEX_ENVELOPE, CARRIER, AMOUNT_SLOT),
+          voiceCable(CARRIER, AMP),
+          voiceCable(AMP_ENVELOPE, AMP, 1),
+          voiceCable(AMP, FM_OUTPUT),
+        ]),
+      },
+    },
+  ] as never),
+  connections: [],
+};
+
+export const PATCHES: Patch[] = [dubDelay, resonator, flanger, multibandCompressor, midSide, pluckedString, twoOperatorFm];
 
 /** What's in a patch that's a component, in the form the engine reads. Its ids are only its own: the engine gives it new ones. */
 export function patchComponent(patch: Patch): ComponentGraph | undefined {
