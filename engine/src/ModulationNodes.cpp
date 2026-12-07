@@ -32,7 +32,12 @@ constexpr std::array<const char*, 3> lfoZeroChoices { "0%", "50%", "100%" };
 
 constexpr float quarterNoteCycle = 13.0f; // "1/4", the default
 
-constexpr std::array<ParamInfo, 6> lfoParams { {
+constexpr std::array<const char*, 2> lfoModeChoices { "Loop", "Envelope" };
+
+// Envelope mode (docs/design/voice-instrument-roadmap.md, B6) plays the shape once from each trigger, taking the rate or
+// synced cycle as its length, and holds at Sustain (a position in the shape) while the gate is held; let go, it plays
+// on to the end and holds there. At 100 % it plays through and holds the end.
+constexpr std::array<ParamInfo, 8> lfoParams { {
     { "sync", "Tempo sync", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
     { "rateMs", "Rate", minRateMs, 10000.0f, 500.0f, ParamKind::continuous, "ms", 500.0f },
     { "cycle", "Cycle", 0.0f, static_cast<float> (lfoCycleChoices.size() - 1), quarterNoteCycle, ParamKind::choice, "",
@@ -40,6 +45,8 @@ constexpr std::array<ParamInfo, 6> lfoParams { {
     { "retrigger", "Retrigger", 0.0f, 1.0f, 1.0f, ParamKind::toggle },
     { "phase", "Phase", 0.0f, 1.0f, 0.0f, ParamKind::continuous, "cycles" },
     { "zero", "Zero", 0.0f, 2.0f, 1.0f, ParamKind::choice, "", 0.0f, lfoZeroChoices },
+    { "mode", "Mode", 0.0f, 1.0f, 0.0f, ParamKind::choice, "", 0.0f, lfoModeChoices },
+    { "sustain", "Sustain", 0.0f, 100.0f, 100.0f, ParamKind::continuous, "%" },
 } };
 
 enum LfoParam : size_t
@@ -50,6 +57,8 @@ enum LfoParam : size_t
     retriggerParam,
     phaseParam,
     zeroParam,
+    lfoModeParam,
+    lfoSustainParam,
 };
 
 const NodeDescriptor lfoDescriptor { nodetype::lfo, "LFO", modulationSourceInputs, modulationOutput,
@@ -57,8 +66,10 @@ const NodeDescriptor lfoDescriptor { nodetype::lfo, "LFO", modulationSourceInput
 
 // Attack, decay and release are each a free curve segment (CurveShape::free): a cubic Bezier whose handles point at
 // its tension point, which sits anywhere in the rectangle between the segment's ends. The handle's time and level are
-// percentages across that rectangle; 50 % and 50 % is a straight line.
-constexpr std::array<ParamInfo, 10> adsrParams { {
+// percentages across that rectangle; 50 % and 50 % is a straight line. Delay waits before the attack, Hold stays at the
+// top before the decay, and Loop goes back from the end of the decay to the attack while the gate is held
+// (docs/design/voice-instrument-roadmap.md, B6).
+constexpr std::array<ParamInfo, 13> adsrParams { {
     { "attackMs", "Attack", 0.0f, 10000.0f, 5.0f, ParamKind::continuous, "ms", 100.0f },
     { "decayMs", "Decay", 0.0f, 10000.0f, 100.0f, ParamKind::continuous, "ms", 500.0f },
     { "sustain", "Sustain", 0.0f, 100.0f, 70.0f, ParamKind::continuous, "%" },
@@ -69,6 +80,9 @@ constexpr std::array<ParamInfo, 10> adsrParams { {
     { "decayHandleLevel", "Decay handle level", 0.0f, 100.0f, 50.0f, ParamKind::continuous, "%" },
     { "releaseHandleTime", "Release handle time", 0.0f, 100.0f, 50.0f, ParamKind::continuous, "%" },
     { "releaseHandleLevel", "Release handle level", 0.0f, 100.0f, 50.0f, ParamKind::continuous, "%" },
+    { "delayMs", "Delay", 0.0f, 10000.0f, 0.0f, ParamKind::continuous, "ms", 500.0f },
+    { "holdMs", "Hold", 0.0f, 10000.0f, 0.0f, ParamKind::continuous, "ms", 500.0f },
+    { "loop", "Loop", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
 } };
 
 enum AdsrParam : size_t
@@ -83,6 +97,9 @@ enum AdsrParam : size_t
     decayHandleLevelParam,
     releaseHandleTimeParam,
     releaseHandleLevelParam,
+    delayParam,
+    holdParam,
+    loopParam,
 };
 
 // An ADSR segment's handle (dawg/EnvelopeHandle.h).
@@ -244,6 +261,8 @@ public:
     {
         m_started = false;
         m_triggered = false;
+        m_envelopePhase = 0.0;
+        m_envelopeStarted = false;
         m_gate.reset();
     }
 
@@ -288,6 +307,13 @@ public:
         const auto freeIncrement = m_sampleRate > 0.0 ? 1.0 / (m_sampleRate * rateMs / msPerSecond) : 0.0;
         const auto syncIncrement = ticksPerSample / static_cast<double> (ticksPerBeat) / syncBeats;
 
+        if (params().get (lfoModeParam) >= toggleThreshold)
+        {
+            const auto sustain = std::clamp (static_cast<double> (params().get (lfoSustainParam)) / 100.0, 0.0, 1.0);
+            playEnvelope (context, shape, events, sync ? syncIncrement : freeIncrement, sustain, zero);
+            return;
+        }
+
         // The compiler applies the parameters after prepare(), so the start phase is read on the first block.
         if (! m_started)
         {
@@ -327,6 +353,46 @@ public:
     }
 
 private:
+    // Envelope mode (B6): the shape once from each note-on or audio trigger, holding at the sustain point while the
+    // gate is held. Before the first trigger it rests at the start.
+    void playEnvelope (const ProcessContext& context, const Curve* shape, std::span<const NoteEvent> events,
+                       double increment, double sustain, int zero) noexcept
+    {
+        const auto& out = context.audioOutputs[0];
+        const auto* triggerInput = context.audioInputs.size() > 1 ? &context.audioInputs[1] : nullptr;
+        size_t nextEvent = 0;
+        auto phase = m_envelopePhase;
+
+        for (int s = 0; s < context.numSamples; ++s)
+        {
+            phase = takeEvents (events, nextEvent, s, 0.0, phase);
+            m_envelopeStarted = m_envelopeStarted || m_gate.held();
+
+            const auto audioTrigger = triggerInput != nullptr && triggerLevel (*triggerInput, s) > triggerThreshold;
+
+            if (audioTrigger && ! m_triggered)
+            {
+                phase = 0.0;
+                m_envelopeStarted = true;
+            }
+
+            m_triggered = audioTrigger;
+
+            const auto value = lfoValue (shape, phase, zero);
+            out[0][s] = value;
+            out[1][s] = value;
+
+            // Held, it stops at the sustain point; let go, it plays on to the end.
+            const auto held = m_gate.held() || audioTrigger;
+            const auto stop = held && phase <= sustain ? sustain : 1.0;
+
+            if (m_envelopeStarted)
+                phase = std::min (phase + increment, std::max (stop, phase));
+        }
+
+        m_envelopePhase = phase;
+    }
+
     // Hands the events at sample `s` to the gate. A note-on moves the phase to `onNote` (the start phase when
     // retriggering, else the phase as it is).
     [[nodiscard]] double takeEvents (std::span<const NoteEvent> events, size_t& next, int s, double onNote,
@@ -346,7 +412,9 @@ private:
 
     double m_sampleRate = 48000.0;
     double m_phase = 0.0;
-    bool m_started = false; // whether m_phase has been set from the phase parameter
+    double m_envelopePhase = 0.0;   // Envelope mode's place in the shape, 0..1
+    bool m_envelopeStarted = false; // whether it has been triggered since reset()
+    bool m_started = false;         // whether m_phase has been set from the phase parameter
     bool m_triggered = false;
     NoteGate m_gate;
     std::atomic<bool> m_bypassed { false };
@@ -397,10 +465,13 @@ public:
         const auto decayMs = std::max (0.0f, params().get (decayParam));
         const auto sustain = std::clamp (params().get (sustainParam) / 100.0f, 0.0f, 1.0f); // a percentage
         const auto releaseMs = std::max (0.0f, params().get (releaseParam));
-        const Steps steps { stepPerSample (1.0f, attackMs, m_sampleRate),
+        const Steps steps { stepPerSample (1.0f, std::max (0.0f, params().get (delayParam)), m_sampleRate),
+                            stepPerSample (1.0f, attackMs, m_sampleRate),
+                            stepPerSample (1.0f, std::max (0.0f, params().get (holdParam)), m_sampleRate),
                             stepPerSample (1.0f, decayMs, m_sampleRate),
                             stepPerSample (1.0f, releaseMs, m_sampleRate),
                             sustain,
+                            params().get (loopParam) >= toggleThreshold,
                             adsrHandle (params(), attackHandleTimeParam, attackHandleLevelParam),
                             adsrHandle (params(), decayHandleTimeParam, decayHandleLevelParam),
                             adsrHandle (params(), releaseHandleTimeParam, releaseHandleLevelParam) };
@@ -418,7 +489,7 @@ public:
 
                 // Mono (A6): a note played while one is held starts the attack again, from where the level is.
                 if (event.type == NoteEventType::noteOn && event.onset == NoteOnset::retrigger && m_gateOn)
-                    startAttack (steps);
+                    start (steps);
             }
 
             const auto trigger = triggerInput != nullptr ? triggerLevel (*triggerInput, s) : 0.0f;
@@ -426,7 +497,7 @@ public:
 
             // An audio trigger starts the envelope, and holds it while the trigger stays above the threshold.
             if (audioGate && ! m_triggered && m_stage == Stage::idle)
-                startAttack (steps);
+                start (steps);
 
             m_triggered = audioGate;
             setGate (m_gate.held() || audioGate, steps);
@@ -442,14 +513,31 @@ private:
     // handle.
     struct Steps
     {
+        float delay = 1.0f;
         float attack = 1.0f;
+        float hold = 1.0f;
         float decay = 1.0f;
         float release = 1.0f;
         float sustain = 1.0f;
+        bool loop = false;
         AdsrHandle attackHandle;
         AdsrHandle decayHandle;
         AdsrHandle releaseHandle;
     };
+
+    // The envelope starts with its delay, if it has one, holding the level where it is.
+    void start (const Steps& steps) noexcept
+    {
+        if (steps.delay < 1.0f)
+        {
+            m_stage = Stage::delay;
+            m_progress = 0.0f;
+        }
+        else
+        {
+            startAttack (steps);
+        }
+    }
 
     // The attack starts where its curve passes the current level, so a retrigger rises from there without a jump.
     void startAttack (const Steps& steps) noexcept
@@ -458,11 +546,19 @@ private:
         m_progress = steps.attackHandle.progressFor (std::clamp (m_level, 0.0f, 1.0f));
     }
 
+    // After the attack: the hold, if there is one, then the decay.
+    void reachTop (const Steps& steps) noexcept
+    {
+        m_level = 1.0f;
+        m_progress = 0.0f;
+        m_stage = steps.hold < 1.0f ? Stage::hold : Stage::decay;
+    }
+
     void setGate (bool gate, const Steps& steps) noexcept
     {
         if (gate && ! m_gateOn)
         {
-            startAttack (steps);
+            start (steps);
         }
         else if (! gate && m_gateOn)
         {
@@ -482,18 +578,29 @@ private:
                 m_level = 0.0f;
                 break;
 
+            case Stage::delay:
+                m_progress += steps.delay;
+
+                if (m_progress >= 1.0f)
+                    startAttack (steps);
+                break;
+
             case Stage::attack:
                 m_progress += steps.attack;
 
                 if (m_progress >= 1.0f)
+                    reachTop (steps);
+                else
+                    m_level = steps.attackHandle.shape (m_progress, m_shapeHint);
+                break;
+
+            case Stage::hold:
+                m_progress += steps.hold;
+
+                if (m_progress >= 1.0f)
                 {
-                    m_level = 1.0f;
                     m_progress = 0.0f;
                     m_stage = Stage::decay;
-                }
-                else
-                {
-                    m_level = steps.attackHandle.shape (m_progress, m_shapeHint);
                 }
                 break;
 
@@ -503,7 +610,12 @@ private:
                 if (m_progress >= 1.0f)
                 {
                     m_level = steps.sustain;
-                    m_stage = Stage::sustain;
+
+                    // Looping, the attack starts again from the sustain level, as a retrigger would.
+                    if (steps.loop)
+                        startAttack (steps);
+                    else
+                        m_stage = Stage::sustain;
                 }
                 else
                 {
@@ -534,7 +646,9 @@ private:
     enum class Stage
     {
         idle,
+        delay,
         attack,
+        hold,
         decay,
         sustain,
         release,

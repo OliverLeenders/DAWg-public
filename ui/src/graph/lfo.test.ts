@@ -28,6 +28,15 @@ describe('parameters that apply', () => {
     expect(paramActive(quantise({ mode: 1 }), 'root')).toBe(true);
   });
 
+  it("dims an LFO's sustain point outside Envelope mode, and its retrigger and phase in it", () => {
+    const lfo = (params: Record<string, number>): GraphNode => ({ ...oscillator(params), type: NODE_TYPES.lfo });
+    expect(paramActive(lfo({}), 'sustain')).toBe(false);
+    expect(paramActive(lfo({}), 'phase')).toBe(true);
+    expect(paramActive(lfo({ mode: 1 }), 'sustain')).toBe(true);
+    expect(paramActive(lfo({ mode: 1 }), 'retrigger')).toBe(false);
+    expect(paramActive(lfo({ mode: 1 }), 'phase')).toBe(false);
+  });
+
   it("shows the oscillator's pulse width, unison spread and phase only when they do something", () => {
     expect(paramApplies(oscillator({}), 'pulseWidth')).toBe(false);
     expect(paramApplies(oscillator({ waveform: 3 }), 'pulseWidth')).toBe(true);

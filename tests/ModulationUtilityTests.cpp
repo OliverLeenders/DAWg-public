@@ -76,8 +76,55 @@ struct Rig
         return out.left();
     }
 
+    // Runs one block with the given events, inside a voice slot when `info` is given; returns every output's left
+    // channel.
+    [[nodiscard]] std::vector<std::vector<float>> play (int numSamples, const std::vector<NoteEvent>& noteEvents,
+                                                        const VoiceSlotInfo* info = nullptr) const
+    {
+        const auto count = node->descriptor().outputs.size();
+        std::vector<StereoBuffer> buffers;
+        std::vector<AudioOutput> outputs;
+        buffers.reserve (count);
+
+        for (size_t i = 0; i < count; ++i)
+        {
+            buffers.emplace_back (numSamples);
+            outputs.push_back ({ buffers.back().channels()[0], buffers.back().channels()[1] });
+        }
+
+        EventBuffer events;
+
+        for (const auto& event : noteEvents)
+            std::ignore = events.add (event);
+
+        Transport transport;
+        ProcessContext context;
+        context.numSamples = numSamples;
+        context.audioOutputs = outputs;
+        context.eventsIn = &events;
+        context.transport = &transport;
+        context.voiceInfo = info;
+        node->process (context);
+
+        std::vector<std::vector<float>> result;
+
+        for (auto& buffer : buffers)
+            result.push_back (buffer.left());
+
+        return result;
+    }
+
     std::unique_ptr<Node> node;
 };
+
+[[nodiscard]] NoteEvent noteEvent (NoteEventType type, int at, ObjectId noteId = 1)
+{
+    NoteEvent event;
+    event.type = type;
+    event.sampleOffset = at;
+    event.noteId = noteId;
+    return event;
+}
 
 [[nodiscard]] std::set<float> distinct (const std::vector<float>& values)
 {
@@ -231,4 +278,91 @@ TEST_CASE ("a new voice graph has analog drift on the oscillator's fine tuning, 
     CHECK (juce::exactlyEqual (oscillator->modulations.at (1).depth, 0.0));
     CHECK (std::ranges::any_of (voice.connections, [&] (const Connection& c)
                                 { return c.fromNode == random->id && c.toNode == oscillator->id && c.toPort == 1; }));
+}
+
+TEST_CASE ("Voice Info gives a voice's slot, a round robin and its unison place", "[modulation][voiceinfo]")
+{
+    // In a voice slot: the third of five voices, the second of three unison copies, the seventh note played.
+    VoiceSlotInfo info;
+    info.slotIndex = 2;
+    info.slotCount = 5;
+    info.unisonIndex = 1;
+    info.unisonCount = 3;
+    info.noteNumber = 6;
+
+    Rig unipolar (nodetype::voiceInfo, { { "cycle", 4.0f } });
+    const auto out = unipolar.play (8, { noteEvent (NoteEventType::noteOn, 4) }, &info);
+    REQUIRE (out.size() == 3);
+    CHECK (juce::exactlyEqual (out[0][3], 0.0f)); // nothing before the note
+    CHECK_THAT (out[0][4], WithinAbs (0.5, 1.0e-6));
+    CHECK_THAT (out[1][4], WithinAbs (2.0 / 3.0, 1.0e-6)); // 6 % 4 = 2 of 0..3
+    CHECK_THAT (out[2][4], WithinAbs (0.5, 1.0e-6));
+
+    Rig bipolar (nodetype::voiceInfo, { { "range", 1.0f }, { "cycle", 4.0f } });
+    const auto centred = bipolar.play (8, { noteEvent (NoteEventType::noteOn, 0) }, &info);
+    CHECK_THAT (centred[0][0], WithinAbs (0.0, 1.0e-6));
+    CHECK_THAT (centred[1][0], WithinAbs (1.0 / 3.0, 1.0e-6));
+    CHECK_THAT (centred[2][0], WithinAbs (0.0, 1.0e-6));
+
+    // Outside a Voice Instrument it counts its own notes: a round robin of 2 alternates 0 and 1.
+    Rig track (nodetype::voiceInfo, {});
+    const auto alternating =
+        track.play (30, { noteEvent (NoteEventType::noteOn, 0, 1), noteEvent (NoteEventType::noteOn, 10, 2),
+                          noteEvent (NoteEventType::noteOn, 20, 3) });
+    CHECK (juce::exactlyEqual (alternating[1][5], 0.0f));
+    CHECK (juce::exactlyEqual (alternating[1][15], 1.0f));
+    CHECK (juce::exactlyEqual (alternating[1][25], 0.0f));
+    CHECK (juce::exactlyEqual (alternating[0][25], 0.0f));
+}
+
+TEST_CASE ("the ADSR's delay, hold and loop", "[modulation][adsr]")
+{
+    // Delay 10 ms, attack 10 ms, hold 10 ms, decay 10 ms to 50 %: still 0 at 9 ms, at the top from 20 to 30 ms.
+    Rig adsr (nodetype::adsr, { { "delayMs", 10.0f },
+                                { "attackMs", 10.0f },
+                                { "holdMs", 10.0f },
+                                { "decayMs", 10.0f },
+                                { "sustain", 50.0f } });
+    const auto env = adsr.play (4800, { noteEvent (NoteEventType::noteOn, 0) })[0];
+    CHECK (juce::exactlyEqual (env[430], 0.0f));
+    CHECK (env[700] > 0.0f);
+    CHECK_THAT (env[1000], WithinAbs (1.0, 1.0e-6));
+    CHECK_THAT (env[1400], WithinAbs (1.0, 1.0e-6));
+    CHECK (env[1700] < 1.0f);
+    CHECK_THAT (env[2500], WithinAbs (0.5, 1.0e-6));
+
+    // Looping: the attack starts again after each decay, so the level keeps moving between the sustain and the top.
+    Rig looping (
+        nodetype::adsr,
+        { { "attackMs", 10.0f }, { "decayMs", 10.0f }, { "sustain", 0.0f }, { "loop", 1.0f }, { "releaseMs", 10.0f } });
+    const auto loop = looping.play (4800, { noteEvent (NoteEventType::noteOn, 0) })[0];
+    CHECK (std::ranges::max (std::vector (loop.begin() + 2400, loop.end())) > 0.99f);
+    CHECK (std::ranges::min (std::vector (loop.begin() + 2400, loop.end())) < 0.01f);
+
+    // Released, it leaves the loop.
+    const auto released = looping.play (4800, { noteEvent (NoteEventType::noteOff, 0) })[0];
+    CHECK (juce::exactlyEqual (released.back(), 0.0f));
+}
+
+TEST_CASE ("the LFO's Envelope mode plays its shape once and holds at the sustain point", "[modulation][lfo]")
+{
+    // A ramp from -1 to 1 over 100 ms, held at 50 % (the middle, 0) until the note ends.
+    const Curve ramp { { 0, -1.0 }, { modulationShapeTicks, 1.0 } };
+    Rig envelope (nodetype::lfo, { { "mode", 1.0f }, { "rateMs", 100.0f }, { "sustain", 50.0f } }, ramp);
+
+    const auto before = envelope.play (100, {})[0];
+    CHECK_THAT (before.back(), WithinAbs (-1.0, 1.0e-6)); // at rest at the start
+
+    const auto held = envelope.play (9600, { noteEvent (NoteEventType::noteOn, 0) })[0];
+    CHECK_THAT (held[1200], WithinAbs (-0.5, 0.01));
+    CHECK_THAT (held[9599], WithinAbs (0.0, 1.0e-6));
+
+    // Let go: it plays the second half, then holds the end.
+    const auto released = envelope.play (4800, { noteEvent (NoteEventType::noteOff, 0) })[0];
+    CHECK_THAT (released[1200], WithinAbs (0.5, 0.01));
+    CHECK_THAT (released[4799], WithinAbs (1.0, 1.0e-6));
+
+    // A new note starts it again from the beginning.
+    const auto again = envelope.play (10, { noteEvent (NoteEventType::noteOn, 0, 2) })[0];
+    CHECK_THAT (again[0], WithinAbs (-1.0, 1.0e-3));
 }

@@ -107,6 +107,8 @@ describe('sources', () => {
     expect(signalRange(node(1, NODE_TYPES.lfo), 0)).toEqual([-1, 1]);
     expect(signalRange(node(1, NODE_TYPES.random, { params: { zero: 0 } }), 0)).toEqual([-1, 0]);
     expect(signalRange(node(1, NODE_TYPES.math), 0)).toEqual([-1, 1]);
+    expect(signalRange(node(1, NODE_TYPES.voiceInfo), 2)).toEqual([0, 1]);
+    expect(signalRange(node(1, NODE_TYPES.voiceInfo, { params: { range: 1 } }), 0)).toEqual([-1, 1]);
     expect(signalRange(node(1, NODE_TYPES.adsr), 0)).toEqual([0, 1]);
     expect(signalRange(node(1, NODE_TYPES.macros, { params: { neutral3: 2 } }), 2)).toEqual([-1, 0]);
   });

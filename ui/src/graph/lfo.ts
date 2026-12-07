@@ -8,6 +8,9 @@ import { drumParamApplies } from '../dock/drumSynth';
 /** Whether an LFO is tempo-synced. */
 export const lfoSynced = (node: GraphNode) => (node.params.sync ?? 0) >= 0.5;
 
+/** Whether an LFO plays its shape once from each note (voice-instrument-roadmap.md, B6). */
+export const lfoEnvelope = (node: GraphNode) => node.type === NODE_TYPES.lfo && Math.round(node.params.mode ?? 0) === 1;
+
 /** Whether a node's parameter applies in its current mode (always, for anything but an LFO or a Random, whose rate
     or synced cycle shows, an oscillator or a Drum Synth, whose pads show their own model's). */
 export function paramApplies(node: GraphNode, paramId: string) {
@@ -48,6 +51,11 @@ export function paramActive(node: GraphNode, paramId: string) {
     return Math.round(node.params.velocity ?? 0) === 1;
   }
   if (node.type === NODE_TYPES.chord && paramId === 'strumOrder') return (node.params.strum ?? 0) > 0;
+  // An LFO's sustain point is its Envelope mode's; retriggering and the start phase are the looping mode's (B6).
+  if (node.type === NODE_TYPES.lfo) {
+    if (paramId === 'sustain') return lfoEnvelope(node);
+    if (paramId === 'retrigger' || paramId === 'phase') return !lfoEnvelope(node);
+  }
   // Random's timing is the stepped modes', its smoothing the stepped ones' (On trigger and Stepped); Quantise's steps
   // apply to Steps, its scale and root to Scale (voice-instrument-roadmap.md, B1, B3).
   if (node.type === NODE_TYPES.random) {

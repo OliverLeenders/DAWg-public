@@ -54,7 +54,10 @@ it (50 % and 50 % is straight); a retriggered attack rises from the current leve
 draws the envelope with draggable corners and handles, over its knobs; the inspector leaves the handles to the dock,
 as it leaves the LFO's shape and zero position. It is
 gated while any note is held (or the sustain pedal is down) or while the trigger is above -40 dB; overlapping notes
-release only when the last one ends. One envelope per track (see the non-goals).
+release only when the last one ends. One envelope per track (see the non-goals). Since B6
+(voice-instrument-roadmap.md) a **Delay** holds the level before the attack, a **Hold** stays at the top before the
+decay, and **Loop** starts the attack again from the sustain level each time the decay ends, while the gate is held;
+the dock's graph draws the delay and hold flat, in narrower slots.
 
 **(M4) The LFO.** A modulation source with the same two inputs. It runs free at a rate in ms, or tempo-synced with a
 cycle picked as a note length: straight, dotted and triplet values from a 64th note to four whole notes. With sync on
@@ -65,7 +68,10 @@ curve: the Sine preset is four free segments each bent as close to a quarter sin
 (`lfoSineShape`, within 0.4 %), and an LFO with no shape plays that same curve rather than a true sine. A zero
 position maps the shape onto -1..0, -1..1 or 0..1. The inspector shows the plain parameters; both show only the
 rate or the cycle, whichever the sync mode uses. Early builds stored the cycle as `syncBeats`, a number of beats;
-format version 8 (`migrate7To8`) turns it into the nearest note length.
+format version 8 (`migrate7To8`) turns it into the nearest note length. Its **Envelope** mode (B6) plays the shape
+once from each note-on or trigger, over the rate or synced cycle, and stops at **Sustain** (a position across the shape,
+marked in the editor) while the gate is held; let go, it plays on to the end and holds there, and before its first
+trigger it rests at the start. At 100 % it plays through. Retrigger and Phase are the looping mode's and are dimmed.
 
 The **Controller** (`dawg.controller`; voice-instrument-roadmap.md, A4) follows one controller from the controller
 events on its note input: a CC (0..1), pitch bend (-1..1) or channel pressure (0..1), smoothed by a one-pole filter
@@ -87,6 +93,13 @@ minimum or maximum with B (Off by default, since an unconnected B reads 0); **Cu
 to the nearest key of a scale and root; **Slew** (`dawg.slew`) limits how fast its output follows, a whole swing from
 -1 to 1 taking the rise or fall time. All are modulation sources to the chain: they sit outside it, and the modulation
 column adds them.
+
+**Voice Info** (`dawg.voiceInfo`; B5) tells a voice where it is: **Voice** is the slot's index among the Voice
+Instrument's voices, **Round robin** counts the notes the instrument started modulo a cycle of 2–16 (each note into the
+one voice of Mono and Legato counts), and **Unison** is the slot's place among the copies one note starts. Each output
+steps at the note-on and is scaled to 0..1 or -1..1 (**Range**); a lone index is 0 either way. Outside a Voice
+Instrument it counts the notes it sees itself and the other two read 0. Its three outputs are chips in its panel, each
+dragged onto a knob, as Note Expression's are.
 
 **(M5) Applying modulation.** Once per block, just before the target node runs, the engine samples each slot's
 source at the middle of the block, applies the target's polarity, multiplies by the depth and adds the result,

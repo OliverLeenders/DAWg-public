@@ -1,9 +1,11 @@
 import { IDENTITY, LfoShapeEditor } from '../graph/LfoShapeEditor';
 import { ChoiceSlot, Knob, ParamField, SlotToggle } from './Knob';
+import { OutputChips } from './OutputChips';
 import type { PanelProps } from './panels';
 import { Section } from './Section';
 
-// The panels of the Random source and the modulation utilities (docs/design/voice-instrument-roadmap.md, B1 to B3).
+// The panels of the Random source, the modulation utilities and Voice Info (docs/design/voice-instrument-roadmap.md,
+// B1 to B3, B5).
 // What a mode doesn't use is dimmed in place (graph/lfo.ts), so nothing moves when the mode changes.
 
 const paramOf = ({ info }: PanelProps) => (id: string) => info.params.find((p) => p.id === id)!;
@@ -111,6 +113,28 @@ export function SlewPanel(props: PanelProps) {
         <Section label="Times">
           <Knob track={track} node={node} param={param('riseMs')} />
           <Knob track={track} node={node} param={param('fallMs')} />
+        </Section>
+      </div>
+    </div>
+  );
+}
+
+/** Voice Info: its three outputs to drag onto knobs, their range, and how many notes the round robin counts. */
+export function VoiceInfoPanel(props: PanelProps) {
+  const { track, node } = props;
+  const param = paramOf(props);
+
+  return (
+    <div className="device-panel voice-info-panel">
+      <div className="panel-sections">
+        <Section label="Outputs">
+          <OutputChips track={track} node={node} />
+        </Section>
+        <Section label="Range">
+          <ChoiceSlot track={track} node={node} param={param('range')} />
+          <div className="osc-fields">
+            <ParamField track={track} node={node} param={param('cycle')} />
+          </div>
         </Section>
       </div>
     </div>

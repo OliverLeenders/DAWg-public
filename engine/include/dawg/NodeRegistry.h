@@ -221,6 +221,12 @@ inline constexpr const char* quantise = "dawg.quantise";
 inline constexpr const char* slew = "dawg.slew";
 
 /**
+    A modulation source with a voice's place: its slot among the voices, a round robin over the notes played and its
+    place in the unison (docs/design/voice-instrument-roadmap.md, B5).
+*/
+inline constexpr const char* voiceInfo = "dawg.voiceInfo";
+
+/**
     A track's eight macro knobs, a modulation source whose knobs feed macro slots anywhere on the track
     (docs/design/macros-and-modulation-column.md, MC5). One per track, in the track's own graph.
 */
@@ -363,7 +369,8 @@ inline constexpr const char* pluginEffect = "dawg.pluginEffect";
 [[nodiscard]] inline bool isModulationSource (const juce::String& type)
 {
     return type == lfo || type == adsr || type == noteExpression || type == controller || type == macros
-           || type == random || type == math || type == modCurve || type == quantise || type == slew;
+           || type == random || type == math || type == modCurve || type == quantise || type == slew
+           || type == voiceInfo;
 }
 
 /**

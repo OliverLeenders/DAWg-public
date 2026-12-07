@@ -5,7 +5,7 @@ import { BitCrusherPanel } from './BitCrusherPanel';
 import { ClipperPanel } from './ClipperPanel';
 import { ComponentPanel } from './ComponentPanel';
 import { ControllerPanel } from './ControllerPanel';
-import { CurvePanel, MathPanel, QuantisePanel, RandomPanel, SlewPanel } from './ModulationUtilityPanels';
+import { CurvePanel, MathPanel, QuantisePanel, RandomPanel, SlewPanel, VoiceInfoPanel } from './ModulationUtilityPanels';
 import { CompressorPanel } from './CompressorPanel';
 import { ConvolutionReverbPanel } from './ConvolutionReverbPanel';
 import { DelayPanel } from './DelayPanel';
@@ -73,6 +73,7 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.modCurve]: CurvePanel,
   [NODE_TYPES.quantise]: QuantisePanel,
   [NODE_TYPES.slew]: SlewPanel,
+  [NODE_TYPES.voiceInfo]: VoiceInfoPanel,
 };
 
 export const panelFor = (type: string): ComponentType<PanelProps> | null => PANELS[type] ?? null;

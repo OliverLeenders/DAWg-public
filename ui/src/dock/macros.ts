@@ -119,8 +119,10 @@ export function signalRange(source: GraphNode | undefined, port: number): [numbe
     return zero === 0 ? [-1, 0] : zero === 2 ? [0, 1] : [-1, 1];
   }
   if (source.type === NODE_TYPES.adsr) return [0, 1];
-  // Note Expression: Pitch is bipolar; pressure, timbre, velocity and gate run 0..1.
+  // Note Expression: Pitch is bipolar; pressure, timbre, velocity, gate and release velocity run 0..1.
   if (source.type === NODE_TYPES.noteExpression) return port === 0 ? [-1, 1] : [0, 1];
+  // Voice Info by its range (voice-instrument-roadmap.md, B5).
+  if (source.type === NODE_TYPES.voiceInfo) return Math.round(source.params.range ?? 0) === 1 ? [-1, 1] : [0, 1];
   // A Controller: pitch bend is bipolar, a CC and channel pressure aren't (voice-instrument-roadmap.md, A4).
   if (source.type === NODE_TYPES.controller) return Math.round(source.params.kind ?? 0) === 1 ? [-1, 1] : [0, 1];
   return [-1, 1];

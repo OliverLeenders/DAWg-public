@@ -806,3 +806,20 @@ TEST_CASE ("every voice slot's oscillator plays the wavetable file, and the next
     const auto quiet = render (rig.engine, 12000).left();
     CHECK (std::ranges::all_of (std::span (quiet).subspan (6000), [] (float x) { return std::abs (x) < 1.0e-4f; }));
 }
+
+TEST_CASE ("Voice Info's round robin alternates from one note to the next", "[voice][engine][voiceinfo]")
+{
+    // Two A4s one after another; the round robin (0, then 1) at depth 0.05 lifts the second by an octave.
+    VoiceRig rig ({ noteArgs (0, ticksPerBeat / 2, 69), noteArgs (ticksPerBeat, ticksPerBeat / 2, 69) });
+    rig.edit ("addNode", { { "type", nodetype::voiceInfo } });
+    const auto info = rig.voice().nodes.back().id;
+    const auto input = nodeOfType (rig.voice(), nodetype::voiceInput).id;
+    rig.edit ("connect", { { "fromNode", input }, { "fromPort", 0 }, { "toNode", info }, { "toPort", 0 } });
+    rig.edit ("connect", { { "fromNode", info }, { "fromPort", 1 }, { "toNode", rig.oscillatorId }, { "toPort", 2 } });
+    rig.edit ("setModulation",
+              { { "nodeId", rig.oscillatorId }, { "port", 2 }, { "param", "pitch" }, { "depth", 0.05 } });
+    rig.start();
+    const auto output = render (rig.engine, 2 * samplesPerBeat).left();
+    CHECK_THAT (frequencyIn (output, 2048, samplesPerBeat / 2 - 1000), WithinAbs (440.0, 5.0));
+    CHECK_THAT (frequencyIn (output, samplesPerBeat + 2048, samplesPerBeat * 3 / 2 - 1000), WithinAbs (880.0, 10.0));
+}

@@ -441,7 +441,7 @@ struct NoteEvent
 
 /**
     What a Voice Instrument tells the nodes of one voice slot about the note the slot plays
-    (docs/design/voice-instrument-roadmap.md, A4, A6). The instrument sets it when the note starts.
+    (docs/design/voice-instrument-roadmap.md, A4, A6, B5). The instrument sets it when the note starts.
 */
 struct VoiceSlotInfo
 {
@@ -450,6 +450,22 @@ struct VoiceSlotInfo
         A Controller source starts from it; later changes reach the slot as controller events.
     */
     std::array<float, numControllers> controllers {};
+
+    /**
+        The slot's index among the instrument's voices, 0..slotCount - 1 (docs/design/voice-instrument-roadmap.md, B5).
+    */
+    int slotIndex = 0;
+
+    /**
+        How many voices the instrument has.
+    */
+    int slotCount = 1;
+
+    /**
+        How many notes the instrument started before the slot's newest one, for a round robin (B5). In Mono and Legato
+        each note played into the one voice counts.
+    */
+    juce::uint32 noteNumber = 0;
 
     /**
         The slot's place among the voices one note starts (Unison), 0..unisonCount - 1.

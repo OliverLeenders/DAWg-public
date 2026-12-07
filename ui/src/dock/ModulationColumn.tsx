@@ -15,6 +15,7 @@ import { groupByNodes, linksOfTrack } from './links';
 import { LinksEditor } from './LinksEditor';
 import { MACRO_COUNT, NEUTRALS, macroName, macroParam, macrosOf, macroTargets, neutralOf, neutralParam, type SlotLink } from './macros';
 import { modulationUi, sourceDrag, useModulationUi } from './modulationStore';
+import { OutputChips } from './OutputChips';
 import { panelFor } from './panels';
 import { IconButton } from '../ui/controls';
 import { Menu } from '../ui/overlays';
@@ -32,6 +33,7 @@ const ADDABLE = [
   { type: NODE_TYPES.modCurve, label: 'Curve' },
   { type: NODE_TYPES.quantise, label: 'Quantise' },
   { type: NODE_TYPES.slew, label: 'Slew' },
+  { type: NODE_TYPES.voiceInfo, label: 'Voice Info' },
 ];
 
 /** Chip labels by type; anything else is the Macros device. */
@@ -45,6 +47,7 @@ const CHIP_NAMES: Record<string, string> = {
   [NODE_TYPES.modCurve]: 'Curve',
   [NODE_TYPES.quantise]: 'Quant',
   [NODE_TYPES.slew]: 'Slew',
+  [NODE_TYPES.voiceInfo]: 'Voice',
 };
 
 /** A source's chip label: "LFO 2", "ADSR", "Expr", "Macros". */
@@ -284,27 +287,12 @@ function SourceEditor({ track, node }: { track: Track; node: GraphNode }) {
   );
 }
 
-/** Note Expression's five outputs, each dragged onto a knob on its own. */
+/** Note Expression's outputs, each dragged onto a knob on its own. */
 function ExpressionEditor({ track, node }: { track: Track; node: GraphNode }) {
-  const outputs = useDawg((s) => s.nodeTypes[node.type]?.outputs ?? []);
   return (
     <div className="mod-expression">
       <p className="mod-hint">The newest held note's expression. Drag an output onto a knob.</p>
-      <div className="mod-chips">
-        {outputs.map((output, port) => (
-          <button
-            key={port}
-            className="mod-chip"
-            draggable
-            onDragStart={(event) => sourceDrag.start(event, { trackId: track.id, nodeId: node.id, knob: port, port })}
-            onDragEnd={sourceDrag.end}
-            onPointerEnter={() => modulationUi.hover({ trackId: track.id, nodeId: node.id, knob: port })}
-            onPointerLeave={() => modulationUi.hover(null)}
-          >
-            {output.name}
-          </button>
-        ))}
-      </div>
+      <OutputChips track={track} node={node} />
     </div>
   );
 }

@@ -12,9 +12,10 @@
 #include <memory>
 #include <span>
 
-// The Random source and the modulation utilities (docs/design/voice-instrument-roadmap.md, B1 to B3). Random is a
-// source like the LFO, with a note input and an audio trigger; Math, Curve, Quantise and Slew read modulation signals on
-// their signal inputs (A1) and give one out. In a voice graph each voice runs its own.
+// The Random source, the modulation utilities and Voice Info (docs/design/voice-instrument-roadmap.md, B1 to B3, B5).
+// Random is a source like the LFO, with a note input and an audio trigger; Math, Curve, Quantise and Slew read
+// modulation signals on their signal inputs (A1) and give one out; Voice Info tells a voice where it is among the
+// others. In a voice graph each voice runs its own.
 
 namespace dawg
 {
@@ -537,6 +538,101 @@ private:
     float m_value = 0.0f;
     bool m_started = false; // the first sample starts where the input is
 };
+
+// ---------------------------------------------------------------------------------------------------------
+// Voice Info (B5)
+
+constexpr std::array<PortInfo, 1> voiceInfoInputs { { { PortType::events, "Notes" } } };
+
+constexpr std::array<PortInfo, 3> voiceInfoOutputs { {
+    { PortType::modulation, "Voice" },
+    { PortType::modulation, "Round robin" },
+    { PortType::modulation, "Unison" },
+} };
+
+constexpr std::array<const char*, 2> voiceInfoRangeChoices { "0 to 1", "-1 to 1" };
+
+constexpr std::array<ParamInfo, 2> voiceInfoParams { {
+    { "range", "Range", 0.0f, 1.0f, 0.0f, ParamKind::choice, "", 0.0f, voiceInfoRangeChoices },
+    { "cycle", "Round robin", 2.0f, 16.0f, 2.0f, ParamKind::integer },
+} };
+
+enum VoiceInfoParam : size_t
+{
+    rangeParam,
+    robinCycleParam,
+};
+
+const NodeDescriptor voiceInfoDescriptor { nodetype::voiceInfo, "Voice Info", voiceInfoInputs,      voiceInfoOutputs,
+                                           voiceInfoParams,     true,         NodeCategory::utility };
+
+class VoiceInfoNode final : public Node
+{
+public:
+    VoiceInfoNode()
+        : Node (voiceInfoDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec&) override { reset(); }
+
+    void reset() noexcept override
+    {
+        m_notes = 0;
+        m_voice = 0;
+        m_robin = 0;
+        m_unison = 0;
+    }
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        const auto bipolar = choiceOf (params(), rangeParam, 2) == 1;
+        const auto cycle = std::clamp (static_cast<int> (std::lround (params().get (robinCycleParam))), 2, 16);
+        const auto* info = context.voiceInfo;
+        const auto events = context.eventsIn != nullptr ? context.eventsIn->events() : std::span<const NoteEvent>();
+        size_t next = 0;
+
+        // Index i of n, scaled to 0..1 or -1..1; a lone index is 0 either way.
+        const auto scaled = [bipolar] (int index, int count)
+        {
+            if (count < 2)
+                return 0.0f;
+
+            const auto position = static_cast<float> (index) / static_cast<float> (count - 1);
+            return bipolar ? 2.0f * position - 1.0f : position;
+        };
+
+        for (int s = 0; s < context.numSamples; ++s)
+        {
+            for (; next < events.size() && events[next].sampleOffset <= s; ++next)
+            {
+                if (events[next].type != NoteEventType::noteOn)
+                    continue;
+
+                // In a Voice Instrument's slot, the instrument counts the notes; elsewhere this node does.
+                const auto number = info != nullptr ? info->noteNumber : m_notes;
+                ++m_notes;
+                m_voice = info != nullptr ? info->slotIndex : 0;
+                m_robin = static_cast<int> (number % static_cast<juce::uint32> (cycle));
+                m_unison = info != nullptr ? info->unisonIndex : 0;
+                m_voices = info != nullptr ? info->slotCount : 1;
+                m_unisons = info != nullptr ? info->unisonCount : 1;
+            }
+
+            write (context.audioOutputs[0], s, scaled (m_voice, m_voices));
+            write (context.audioOutputs[1], s, scaled (m_robin, cycle));
+            write (context.audioOutputs[2], s, scaled (m_unison, m_unisons));
+        }
+    }
+
+private:
+    juce::uint32 m_notes = 0; // the note-ons seen, outside a Voice Instrument
+    int m_voice = 0;
+    int m_voices = 1;
+    int m_robin = 0;
+    int m_unison = 0;
+    int m_unisons = 1;
+};
 } // namespace
 
 void registerModulationUtilities (NodeRegistry& registry)
@@ -546,6 +642,7 @@ void registerModulationUtilities (NodeRegistry& registry)
     registry.add (curveDescriptor, [] { return std::make_unique<CurveNode>(); });
     registry.add (quantiseDescriptor, [] { return std::make_unique<QuantiseNode>(); });
     registry.add (slewDescriptor, [] { return std::make_unique<SlewNode>(); });
+    registry.add (voiceInfoDescriptor, [] { return std::make_unique<VoiceInfoNode>(); });
 }
 
 } // namespace dawg

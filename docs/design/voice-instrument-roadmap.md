@@ -1,6 +1,6 @@
 # Plan: what the Voice Instrument is missing
 
-Status: **in progress** (2026-12-06). A1–A8 and B1–B3 are built; the rest is a proposal. The architecture items, A1–A8,
+Status: **in progress** (2026-12-07). A1–A8 and B1–B6 are built; the rest is a proposal. The architecture items, A1–A8,
 come first; the features in phases B–E are built on them. Each item is sized S (a day or less), M (two to four days)
 or L (a week or more).
 
@@ -201,12 +201,19 @@ and a port, which need no migration: a missing parameter takes its default.
    Scale mode reads a pitch signal; Slew is a rate limiter, a full swing taking the rise or fall time. They have no
    slot pool of their own; their inputs are the way in.
 4. **(B4) Controller source and release velocity** (A4): the node and the Note Expression output, with the graph
-   view's labels. **S.**
+   view's labels. **S.** *Built with A4:* the graph view and the modulation column label ports by the engine's names,
+   so Release velocity needed nothing more; its range on a knob's ring is 0..1.
 5. **(B5) Voice info:** a source with the voice's slot index, an alternating value (round robin) and its unison index
-   (once A6 lands; 0 until then), each scaled to −1..1 or 0..1. **S.**
+   (once A6 lands; 0 until then), each scaled to −1..1 or 0..1. **S.** *Built* (`dawg.voiceInfo`; modulation.md):
+   three outputs (Voice, Round robin, Unison) with a **Range** and a round robin cycle of 2–16 notes. The instrument
+   counts the notes it starts and tells each slot its index, the voice count and the count at its note
+   (`VoiceSlotInfo`); in Mono and Legato every note into the voice counts. In a track graph it counts its own notes.
 6. **(B6) Envelope stages:** the ADSR gains **Delay** and **Hold**, and a **Loop** mode that repeats attack and decay
    while the gate is held. A free multi-stage envelope (MSEG) reuses the LFO's curve, played once from the note-on
-   with a sustain point, as an **Envelope** mode of the LFO rather than a new node. **M.**
+   with a sustain point, as an **Envelope** mode of the LFO rather than a new node. **M.** *Built* (modulation.md):
+   the delay holds the level where it is, so a retrigger waits too; a loop goes back to the attack from the sustain
+   level. The LFO's **Mode** (Loop, Envelope) and **Sustain** (0–100 % across the shape, 100 % plays through) are
+   new parameters; a drawn shape may end at another level than it starts, as an envelope does.
 7. **(B7) LFO fade-in:** **Delay** and **Fade** times after each retrigger, so vibrato comes in late. **S.**
 8. **(B8) Envelope follower:** audio in, modulation out, with attack and release in ms and a gain in dB. In a track
    graph it also works as a sidechain source. **S.**

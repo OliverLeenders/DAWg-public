@@ -145,6 +145,7 @@ public:
         m_active.store (0);
         m_controllers = {};
         m_lastPitch.reset();
+        m_notesStarted = 0;
         m_monoCount = 0;
         m_heldCount = 0;
     }
@@ -361,6 +362,9 @@ private:
 
             auto& info = m_infos[index];
             info.controllers = m_controllers;
+            info.slotIndex = static_cast<int> (index);
+            info.slotCount = static_cast<int> (m_count);
+            info.noteNumber = m_notesStarted;
             info.unisonIndex = static_cast<int> (k);
             info.unisonCount = static_cast<int> (count);
             info.detune = detune * position / 2.0;
@@ -396,6 +400,7 @@ private:
         }
 
         m_lastPitch = event.note->pitch;
+        ++m_notesStarted;
         return count;
     }
 
@@ -429,11 +434,13 @@ private:
 
         for (const auto index : monoSlots())
         {
+            m_infos[index].noteNumber = m_notesStarted;
             route (m_slots[index], note);
             m_voices.retake (index, event);
         }
 
         m_lastPitch = event.note->pitch;
+        ++m_notesStarted;
         hold (event.noteId);
     }
 
@@ -861,6 +868,7 @@ private:
     size_t m_count = VoiceAllocator::numVoices;         // the compiled slots
     std::array<float, numControllers> m_controllers {}; // every controller's last value (A4)
     std::optional<double> m_lastPitch;                  // the last note started, which a glide starts from (A6)
+    juce::uint32 m_notesStarted = 0;                    // notes started since reset, for a round robin (B5)
     std::array<size_t, maxUnison> m_mono {};            // Mono and Legato: the voice's slots
     size_t m_monoCount = 0;
     std::array<ObjectId, VoiceAllocator::maxVoices> m_held {}; // and the notes it holds, oldest first

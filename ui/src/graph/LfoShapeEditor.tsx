@@ -78,11 +78,14 @@ export function LfoShapeEditor({
   node,
   polarity = true,
   fallback = SINE,
+  sustain,
 }: {
   track: Track;
   node: GraphNode;
   polarity?: boolean;
   fallback?: CurvePoint[];
+  /** An LFO's sustain point in Envelope mode (voice-instrument-roadmap.md, B6), 0..1 across, marked by a line. */
+  sustain?: number;
 }) {
   const [points, setPoints] = useState<CurvePoint[]>(() => pointsOf(node, fallback));
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
@@ -275,6 +278,17 @@ export function LfoShapeEditor({
             className="lfo-grid"
           />
         ))}
+        {sustain !== undefined && (
+          <line
+            x1={mapping.toX(sustain * cycle)}
+            y1={PAD}
+            x2={mapping.toX(sustain * cycle)}
+            y2={100 - PAD}
+            className="lfo-sustain"
+          >
+            <title>Sustain point</title>
+          </line>
+        )}
         <path d={path} className="lfo-curve" />
         {points.map(([time, value], index) => (
           <ellipse

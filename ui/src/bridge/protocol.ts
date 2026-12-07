@@ -247,6 +247,7 @@ export const NODE_TYPES = {
   modCurve: 'dawg.modCurve',
   quantise: 'dawg.quantise',
   slew: 'dawg.slew',
+  voiceInfo: 'dawg.voiceInfo',
   macros: 'dawg.macros',
   oscillator: 'dawg.oscillator',
   sampler: 'dawg.sampler',
