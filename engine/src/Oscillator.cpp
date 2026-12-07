@@ -31,6 +31,9 @@
 // through-zero FM as FM synths do it (phase modulation), and Feedback does the same with the copy's own last output.
 // A rising zero crossing on Sync restarts every copy at its start phase, with a polyBLEP correction for the step it
 // makes. Once either input carries a signal, or Feedback is up, the copies render at least at 2x until the next reset.
+//
+// Shaping (C7): Phase distortion bends the phase each copy is read at, as Casio's phase distortion does, and Fold sends
+// each copy through a sine wavefolder. Both add harmonics, so they too make the copies render at least at 2x.
 
 namespace dawg
 {
@@ -59,7 +62,7 @@ enum class Waveform
     brown,
 };
 
-constexpr std::array<ParamInfo, 20> oscillatorParams { {
+constexpr std::array<ParamInfo, 22> oscillatorParams { {
     { "waveform", "Waveform", 0.0f, static_cast<float> (waveformChoices.size() - 1), 2.0f, ParamKind::choice, "", 0.0f,
       waveformChoices },
     { "pitch", "Pitch", -120.0f, 120.0f, 0.0f, ParamKind::continuous, "st" },
@@ -82,6 +85,8 @@ constexpr std::array<ParamInfo, 20> oscillatorParams { {
     { "quality", "Quality", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, qualityChoices },
     { "fmAmount", "FM amount", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "feedback", "Feedback", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
+    { "fold", "Fold", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
+    { "phaseDistortion", "Phase distortion", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
 } };
 
 enum OscillatorParam : size_t
@@ -106,12 +111,21 @@ enum OscillatorParam : size_t
     qualityParam,
     fmAmountParam,
     feedbackParam,
+    foldParam,
+    phaseDistortionParam,
 };
 
 // The phase offset, in cycles, that an FM input of 1 at 100 % moves a copy by (a modulation index of 4 pi), and that
 // Feedback at 100 % moves it by at its own full level (pi, beyond which a sine turns to noise).
 constexpr double fmCycles = 2.0;
 constexpr double feedbackCycles = 0.5;
+
+// Fold at 100 % drives the folder eight times as hard as at its start (C7), and is fully wet from 25 % on.
+constexpr double foldGainRange = 7.0;
+constexpr double foldWetRate = 4.0;
+
+// Phase distortion at 100 % reads the first half of the cycle in 2 % of it (C7).
+constexpr double kneeRange = 0.48;
 
 constexpr std::array<PortInfo, 2> fmAndSyncInputs { {
     { PortType::audio, "FM" },
@@ -216,10 +230,11 @@ public:
         }
 
         const auto unison = layout();
-        const Signals signals { context.modulatedValues (pitchParam),      context.modulatedValues (fineParam),
-                                context.modulatedValues (pulseWidthParam), context.modulatedValues (levelParam),
-                                context.modulatedValues (positionParam),   context.modulatedValues (fmAmountParam),
-                                context.modulatedValues (feedbackParam) };
+        const Signals signals { context.modulatedValues (pitchParam),          context.modulatedValues (fineParam),
+                                context.modulatedValues (pulseWidthParam),     context.modulatedValues (levelParam),
+                                context.modulatedValues (positionParam),       context.modulatedValues (fmAmountParam),
+                                context.modulatedValues (feedbackParam),       context.modulatedValues (foldParam),
+                                context.modulatedValues (phaseDistortionParam) };
         const auto* fm = inputOf (context, fmInput);
         const auto* sync = inputOf (context, syncInput);
         noteModulation (context.numSamples, signals, fm, sync);
@@ -307,6 +322,17 @@ public:
                 * static_cast<double> (signals.feedback != nullptr ? signals.feedback[s] : params().get (feedbackParam))
                 / 100.0;
 
+            const auto foldAmount = std::clamp (
+                static_cast<double> (signals.fold != nullptr ? signals.fold[s] : params().get (foldParam)) / 100.0, 0.0,
+                1.0);
+            const auto knee = 0.5
+                              - kneeRange
+                                    * std::clamp (static_cast<double> (signals.distortion != nullptr
+                                                                           ? signals.distortion[s]
+                                                                           : params().get (phaseDistortionParam))
+                                                      / 100.0,
+                                                  0.0, 1.0);
+
             // The FM input, at this rate: a straight line from the last base-rate sample to this one.
             const auto fmFrom = m_lastFm;
             const auto fmTo = fm != nullptr ? fm[s] : 0.0f;
@@ -335,11 +361,12 @@ public:
                         // reads `after` there now. Its naive value carries on from the start, and polyBLEP rounds
                         // the step off here and in the subsample before.
                         const auto fraction = reset->second;
-                        const auto before = naive (shape, wrap (m_phases[i] + fraction * steps[i] + offset), levels[i]);
-                        const auto after = naive (shape, wrap (m_starts[i] + offset), levels[i]);
+                        const auto before =
+                            naive (shape, distort (wrap (m_phases[i] + fraction * steps[i] + offset), knee), levels[i]);
+                        const auto after = naive (shape, distort (wrap (m_starts[i] + offset), knee), levels[i]);
                         const auto jump = isNoise (shape.waveform) ? 0.0 : after - before;
                         m_phases[i] = wrap (m_starts[i] + (1.0 - fraction) * steps[i]);
-                        const auto t = wrap (m_phases[i] + offset);
+                        const auto t = distort (wrap (m_phases[i] + offset), knee);
                         const auto x = 1.0 - fraction; // samples since the step
                         value = (isNoise (shape.waveform) ? sample (shape, t, steps[i], levels[i], i)
                                                           : naive (shape, t, levels[i]))
@@ -358,12 +385,12 @@ public:
                     }
                     else
                     {
-                        // Phase modulation: the copy is read away from its phase. The polyBLEP corrections then
-                        // need how far the read point moved, which may be backwards (through zero).
-                        const auto t = wrap (m_phases[i] + offset);
+                        // Phase modulation and distortion: the copy is read away from its phase. The polyBLEP
+                        // corrections then need how far the read point moved, which may be backwards (through zero).
+                        const auto t = distort (wrap (m_phases[i] + offset), knee);
                         auto dt = steps[i];
 
-                        if (offset != 0.0 || m_reads[i] != m_phases[i])
+                        if (offset != 0.0 || knee < 0.5 || m_reads[i] != m_phases[i])
                         {
                             auto moved = t - m_reads[i];
                             moved -= std::round (moved);
@@ -374,6 +401,8 @@ public:
                         m_reads[i] = t;
                         m_phases[i] = wrap (m_phases[i] + steps[i]);
                     }
+
+                    value = fold (value, foldAmount);
 
                     // Feedback reads the average of the last two outputs, which keeps it from ringing at Nyquist.
                     m_feedback[i] = 0.5 * (value + m_lastValues[i]);
@@ -422,6 +451,8 @@ private:
         const float* position = nullptr;
         const float* fmAmount = nullptr;
         const float* feedback = nullptr;
+        const float* fold = nullptr;
+        const float* distortion = nullptr;
     };
 
     // What every copy plays at a sample.
@@ -441,7 +472,8 @@ private:
         std::array<std::array<float, 2>, maxUnison> gains {};
     };
 
-    // The oversampling Quality asks for, as a power of two: at least 2x once FM, Feedback or Sync is in use (C2, C3).
+    // The oversampling Quality asks for, as a power of two: at least 2x once FM, Feedback, Sync, Fold or Phase
+    // distortion is in use (C2, C3, C7).
     [[nodiscard]] int oversamplingShift() const noexcept
     {
         const auto quality = std::clamp (static_cast<int> (std::lround (params().get (qualityParam))), 0, 2);
@@ -454,7 +486,7 @@ private:
         return port < context.audioInputs.size() ? context.audioInputs[port][0] : nullptr;
     }
 
-    // Notes whether FM, Feedback or Sync is in use this block. Once they are, they stay so until the next reset, so the
+    // Notes whether FM, Feedback, Sync or shaping is in use this block. Once they are, they stay so until the next reset, so the
     // oversampling doesn't switch in and out while a note plays.
     void noteModulation (int numSamples, const Signals& signals, const float* fm, const float* sync) noexcept
     {
@@ -465,7 +497,9 @@ private:
         { return values != nullptr && std::any_of (values, values + numSamples, [] (float x) { return x != 0.0f; }); };
         const auto fmOn = any (signals.fmAmount) || params().get (fmAmountParam) > 0.0f;
         const auto feedbackOn = any (signals.feedback) || params().get (feedbackParam) > 0.0f;
-        m_modulated = (fmOn && any (fm)) || feedbackOn || any (sync);
+        const auto shapingOn = any (signals.fold) || params().get (foldParam) > 0.0f || any (signals.distortion)
+                               || params().get (phaseDistortionParam) > 0.0f;
+        m_modulated = (fmOn && any (fm)) || feedbackOn || any (sync) || shapingOn;
     }
 
     // A rising zero crossing on Sync between the last base-rate sample and this one: the subsample (0..factor - 1)
@@ -488,6 +522,28 @@ private:
             return std::pair { factor - 1, 1.0 };
 
         return std::pair { static_cast<int> (before) + 1, at - before };
+    }
+
+    // Phase distortion (C7): the first half of the cycle is read in the part of it up to `knee`, the second half in
+    // the rest, so a sine leans towards a saw. A knee of 0.5 leaves the phase as it is.
+    [[nodiscard]] static double distort (double t, double knee) noexcept
+    {
+        if (knee >= 0.5)
+            return t;
+
+        return t < knee ? 0.5 * t / knee : 0.5 + 0.5 * (t - knee) / (1.0 - knee);
+    }
+
+    // The sine wavefolder (C7): sin(pi/2 g x), whose drive g rises from 1 to 8 with the amount, mixed in over the
+    // first quarter of the amount so turning it up from 0 doesn't jump. 0 leaves the value as it is.
+    [[nodiscard]] static double fold (double x, double amount) noexcept
+    {
+        if (amount <= 0.0)
+            return x;
+
+        const auto drive = 1.0 + foldGainRange * amount;
+        const auto wet = std::min (1.0, foldWetRate * amount);
+        return x + (std::sin (juce::MathConstants<double>::halfPi * drive * x) - x) * wet;
     }
 
     [[nodiscard]] static bool isNoise (Waveform waveform) noexcept
@@ -722,7 +778,7 @@ private:
     std::array<NoiseFilters, maxUnison> m_noises {};
     float m_lastFm = 0.0f;    // the FM input's last base-rate sample
     float m_lastSync = 0.0f;  // and the Sync input's
-    bool m_modulated = false; // FM, Feedback or Sync has been in use since the last reset
+    bool m_modulated = false; // FM, Feedback, Sync or shaping has been in use since the last reset
     Random m_noise;
     float m_level = 0.0f;
     float m_levelGain = 0.0f; // the level's gain, worked out in process()

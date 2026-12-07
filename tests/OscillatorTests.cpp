@@ -504,6 +504,46 @@ TEST_CASE ("Sync restarts the oscillator at each rising zero crossing", "[oscill
     CHECK (std::abs (unsynced[5000] - unsynced[5100]) > 0.05f);
 }
 
+TEST_CASE ("Fold and Phase distortion add harmonics to a sine without moving its pitch", "[oscillator][dsp][shaping]")
+{
+    // At 480 Hz a period is exactly 100 samples, so a shaped wave that keeps its pitch repeats every 100 samples.
+    constexpr int count = 24000;
+    const auto shaped = [] (const char* id, float amount)
+    {
+        Oscillator osc ({ { "waveform", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (480.0) }, { id, amount } });
+        return osc.render (count).left();
+    };
+    const auto periodic = [] (const std::vector<float>& out)
+    {
+        float largest = 0.0f;
+
+        for (size_t n = 4800; n + 100 < out.size(); ++n)
+            largest = std::max (largest, std::abs (out[n] - out[n + 100]));
+
+        return largest < 1.0e-3f;
+    };
+
+    const auto plain = shaped ("fold", 0.0f);
+    CHECK (shaped ("phaseDistortion", 0.0f) == plain);
+
+    // The folder is odd, so it adds odd harmonics, and keeps within the sine's range.
+    const auto folded = shaped ("fold", 100.0f);
+    CHECK (powerAt (folded, 1440.0) > 100.0 * powerAt (plain, 1440.0));
+    CHECK (std::ranges::all_of (folded, [] (float x) { return std::abs (x) <= 1.1f; }));
+    CHECK (periodic (folded));
+
+    // The bent phase leans the sine towards a saw, which has even harmonics as well.
+    const auto bent = shaped ("phaseDistortion", 100.0f);
+    CHECK (powerAt (bent, 960.0) > 0.05 * powerAt (bent, 480.0));
+    CHECK (powerAt (bent, 1440.0) > 100.0 * powerAt (plain, 1440.0));
+    CHECK (periodic (bent));
+
+    // More fold, more harmonics: the fifth harmonic rises from a light fold to a heavy one.
+    const auto light = shaped ("fold", 10.0f);
+    CHECK (powerAt (light, 1440.0) > 100.0 * powerAt (plain, 1440.0));
+    CHECK (powerAt (folded, 2400.0) > 10.0 * powerAt (light, 2400.0));
+}
+
 TEST_CASE ("Ring Mod multiplies its inputs and mixes the product with A", "[oscillator][ringmod]")
 {
     const auto ring = [] (float mix)

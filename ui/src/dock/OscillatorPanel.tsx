@@ -16,7 +16,8 @@ import { Section } from './Section';
 // detune and spread with one voice, the phase when it runs free) is dimmed in place, so nothing moves when the mode
 // changes. The random phases and the noise come from the seed, the same for a note on every play unless they're new per
 // play (docs/design/voice-instrument-roadmap.md, A3). FM amount and Feedback (C2) set how far the FM input and the
-// oscillator's own output move its phase; the FM and Sync inputs themselves are cabled in the graph (C2, C3).
+// oscillator's own output move its phase; the FM and Sync inputs themselves are cabled in the graph (C2, C3). Fold
+// and Phase distortion (C7) shape the wave: a sine wavefolder, and a bent phase that leans a sine towards a saw.
 //
 // Under the sections, the Custom waveform's cycle in the LFO's curve editor, or the Wavetable's table: a built-in, or a
 // file loaded or dropped from the sound explorer, cut into frames of its frame size (A7).
@@ -52,6 +53,10 @@ export function OscillatorPanel({ track, node, info }: PanelProps) {
         <Section label="FM">
           {knob('fmAmount', 'Amount')}
           {knob('feedback')}
+        </Section>
+        <Section label="Shape">
+          {knob('fold')}
+          {knob('phaseDistortion', 'Phase dist.')}
         </Section>
         <Section label="Unison">
           <div className="osc-fields">{field('unison', 'Voices')}</div>

@@ -255,7 +255,11 @@ and a port, which need no migration: a missing parameter takes its default.
    as Serum's do). **L.** *Built with A7:* four built-ins, files loaded or dropped on the panel, Serum's `clm` chunk
    read. A picture of the table (frames stacked, the playing one lit) remains.
 7. **(C7) Shaping inside the oscillator:** **Fold** (a sine wavefolder) and **Phase distortion** amounts, both
-   oversampled (A8), both modulatable. **M.**
+   oversampled (A8), both modulatable. **M.** *Built:* **Fold** sends each copy through sin(π/2 · g · x), its drive g
+   rising from 1 to 8, mixed in over the first quarter of the amount so it starts from the plain wave without a jump.
+   **Phase distortion** reads the first half of the cycle in a shorter part of it (down to 2 % at 100 %), Casio's bend,
+   so a sine leans towards a saw; the polyBLEP corrections follow the bent read point, as they do under FM. Either one
+   in use makes the copies render at least at 2×, as FM and Sync do. The panel has them in a **Shape** section.
 
 ### Phase D: voice handling (on A6)
 
