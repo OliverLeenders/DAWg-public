@@ -544,6 +544,34 @@ TEST_CASE ("Fold and Phase distortion add harmonics to a sine without moving its
     CHECK (powerAt (folded, 2400.0) > 10.0 * powerAt (light, 2400.0));
 }
 
+TEST_CASE ("a plain oscillator plays what the full path plays", "[oscillator][dsp]")
+{
+    // Without FM, Feedback, Sync or shaping, the copies render in a loop of their own. A Sync input that never rises
+    // through zero sends them down the full path instead, which then plays the same, both at 2x.
+    for (const auto waveform : { 0.0f, 1.0f, 2.0f, 3.0f, 6.0f })
+    {
+        const std::initializer_list<std::pair<const char*, float>> settings {
+            { "waveform", waveform }, { "pitch", 9.0f },       { "unison", 3.0f },
+            { "quality", 1.0f },      { "pulseWidth", 30.0f }, { "position", 40.0f }
+        };
+        const Oscillator plain (settings);
+        const Oscillator full (settings);
+        plain.configure();
+        full.configure();
+
+        const auto a = plain.renderWith (4800, {}, {}).left();
+        const auto b = full.renderWith (4800, {}, std::vector<float> (4800, -1.0f)).left();
+        float difference = 0.0f;
+
+        for (size_t n = 0; n < a.size(); ++n)
+            difference = std::max (difference, std::abs (a[n] - b[n]));
+
+        INFO ("waveform " << waveform);
+        CHECK (rms (a) > 0.05);
+        CHECK (difference < 1.0e-5f);
+    }
+}
+
 TEST_CASE ("Ring Mod multiplies its inputs and mixes the product with A", "[oscillator][ringmod]")
 {
     const auto ring = [] (float mix)

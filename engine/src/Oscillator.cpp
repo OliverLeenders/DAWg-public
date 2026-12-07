@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 // The oscillator (docs/design/phase12-voice-scope.md, V3, V14): band-limited sine, triangle, saw and pulse, white,
 // pink and brown noise, a drawn cycle and a wavetable, with up to eight detuned unison copies spread across the stereo
@@ -147,9 +148,41 @@ const NodeDescriptor oscillatorDescriptor { nodetype::oscillator, "Oscillator", 
 using polyblep::blamp;
 using polyblep::blep;
 
+// Without SSE4.1, std::floor is a library call; a truncation to an integer is one instruction. Phases stay far inside
+// the integer range.
 [[nodiscard]] double wrap (double phase) noexcept
 {
-    return phase - std::floor (phase);
+    auto whole = static_cast<double> (static_cast<std::int64_t> (phase));
+
+    if (whole > phase)
+        whole -= 1.0;
+
+    return phase - whole;
+}
+
+// sin(2 pi c), for c in cycles: reduced to a quarter cycle, then a Taylor series to the 15th power, within 1e-11 of
+// std::sin, which is a library call several times slower.
+[[nodiscard]] double sineOfCycles (double c) noexcept
+{
+    auto r = wrap (c + 0.5) - 0.5; // -0.5..0.5
+
+    if (r > 0.25)
+        r = 0.5 - r;
+    else if (r < -0.25)
+        r = -0.5 - r;
+
+    const auto x = twoPi * r; // -pi/2..pi/2
+    const auto x2 = x * x;
+    // The coefficients are (-1)^n / (2n + 1)!.
+    auto sum = -7.6471637318198164759e-13;
+    sum = sum * x2 + 1.6059043836821614599e-10;
+    sum = sum * x2 - 2.5052108385441718775e-8;
+    sum = sum * x2 + 2.7557319223985890653e-6;
+    sum = sum * x2 - 1.9841269841269841270e-4;
+    sum = sum * x2 + 8.3333333333333333333e-3;
+    sum = sum * x2 - 1.6666666666666666667e-1;
+    sum = sum * x2 + 1.0;
+    return x * sum;
 }
 
 [[nodiscard]] float dbToGain (float db) noexcept
@@ -172,6 +205,7 @@ public:
     {
         m_sampleRate = spec.sampleRate;
         m_levelCoefficient = modulationSmoothingCoefficient (spec.sampleRate);
+        m_frequencies.assign (static_cast<size_t> (std::max (spec.maxBlockSize, 1)), 0.0);
         m_started = false;
         m_snapLevel = true;
 
@@ -282,139 +316,166 @@ public:
             render = { up.getChannelPointer (0), up.getChannelPointer (1) };
         }
 
-        // The pitch usually holds still for many samples (a note's pitch): its exponential, and the copies' phase
-        // steps and table levels, are worked out again only when it changes.
-        Recent pitch;
-        std::array<double, maxUnison> steps {};
-        std::array<int, maxUnison> levels {};
+        // The parameters, read once a block: each sample takes its modulated value where there is one, else these.
+        const Fixed fixed { params().get (pitchParam),          params().get (fineParam),
+                            params().get (pulseWidthParam),     params().get (levelParam),
+                            params().get (positionParam),       params().get (fmAmountParam),
+                            params().get (feedbackParam),       params().get (foldParam),
+                            params().get (phaseDistortionParam) };
 
-        for (int s = 0; s < context.numSamples; ++s)
+        // Without FM, Feedback, Sync or shaping, each copy only steps through its waveform: a loop of its own keeps it
+        // to that. Noise stays below, as its copies take turns at one generator.
+        if (! m_modulated && ! isNoise (shape.waveform) && count <= m_frequencies.size())
         {
-            const auto pitchValue = signals.pitch != nullptr ? signals.pitch[s] : params().get (pitchParam);
-            const auto fineValue = signals.fine != nullptr ? signals.fine[s] : params().get (fineParam);
+            renderPlain (context.numSamples, factor, rate, unison, shape, signals, fixed, render);
+            m_lastFm = fm != nullptr ? fm[count - 1] : 0.0f;
+            m_lastSync = sync != nullptr ? sync[count - 1] : 0.0f;
+        }
+        else
+        {
+            // The pitch usually holds still for many samples (a note's pitch): its exponential, and the copies' phase
+            // steps and table levels, are worked out again only when it changes.
+            Recent pitch;
+            // The copies' state, kept local for the block: members could be overwritten by the stores to the output,
+            // as far as the compiler knows, so it would load and store them every sample.
+            auto phases = m_phases;
+            auto reads = m_reads;
+            auto feedback = m_feedback;
+            auto lastValues = m_lastValues;
+            const auto starts = m_starts;
+            auto lastFm = m_lastFm;
 
-            if (pitch.changed (pitchValue, fineValue))
+            std::array<double, maxUnison> steps {};
+            std::array<int, maxUnison> levels {};
+
+            for (int s = 0; s < context.numSamples; ++s)
             {
-                const auto frequency = frequencyOf (pitchValue, fineValue);
+                const auto pitchValue = signals.pitch != nullptr ? signals.pitch[s] : fixed.pitch;
+                const auto fineValue = signals.fine != nullptr ? signals.fine[s] : fixed.fine;
 
-                for (size_t i = 0; i < unison.count; ++i)
+                if (pitch.changed (pitchValue, fineValue))
                 {
-                    steps[i] = std::min (0.49, frequency * unison.ratios[i] / rate);
-                    levels[i] = wavetable::levelFor (steps[i], rate);
+                    const auto frequency = frequencyOf (pitchValue, fineValue);
+
+                    for (size_t i = 0; i < unison.count; ++i)
+                    {
+                        steps[i] = std::min (0.49, frequency * unison.ratios[i] / rate);
+                        levels[i] = wavetable::levelFor (steps[i], rate);
+                    }
+                }
+
+                shape.width =
+                    std::clamp (static_cast<double> (signals.width != nullptr ? signals.width[s] : fixed.width) / 100.0,
+                                0.01, 0.99);
+                shape.position = std::clamp (
+                    static_cast<double> (signals.position != nullptr ? signals.position[s] : fixed.position) / 100.0,
+                    0.0, 1.0);
+
+                const auto fmDepth =
+                    fmCycles * static_cast<double> (signals.fmAmount != nullptr ? signals.fmAmount[s] : fixed.fmAmount)
+                    / 100.0;
+                const auto feedbackDepth =
+                    feedbackCycles
+                    * static_cast<double> (signals.feedback != nullptr ? signals.feedback[s] : fixed.feedback) / 100.0;
+
+                const auto foldAmount = std::clamp (
+                    static_cast<double> (signals.fold != nullptr ? signals.fold[s] : fixed.fold) / 100.0, 0.0, 1.0);
+                const auto knee =
+                    0.5
+                    - kneeRange
+                          * std::clamp (static_cast<double> (signals.distortion != nullptr ? signals.distortion[s]
+                                                                                           : fixed.distortion)
+                                            / 100.0,
+                                        0.0, 1.0);
+
+                // The FM input, at this rate: a straight line from the last base-rate sample to this one.
+                const auto fmFrom = lastFm;
+                const auto fmTo = fm != nullptr ? fm[s] : 0.0f;
+                lastFm = fmTo;
+
+                // A rising zero crossing on Sync: the subsample after it, and how far into the interval before that it lies.
+                const auto reset = syncReset (sync != nullptr ? sync[s] : 0.0f, factor);
+
+                for (int j = 0; j < factor; ++j)
+                {
+                    const auto fmValue = static_cast<double> (
+                        fmFrom + (fmTo - fmFrom) * static_cast<float> (j + 1) / static_cast<float> (factor));
+                    const auto index = static_cast<size_t> (s * factor + j);
+                    const auto resetHere = reset.has_value() && reset->first == j;
+                    float left = 0.0f;
+                    float right = 0.0f;
+
+                    for (size_t i = 0; i < unison.count; ++i)
+                    {
+                        const auto offset = fmDepth * fmValue + feedbackDepth * feedback[i];
+                        double value = 0.0;
+
+                        if (resetHere)
+                        {
+                            // The copy restarts within the interval: it would have read `before` at that instant and
+                            // reads `after` there now. Its naive value carries on from the start, and polyBLEP rounds
+                            // the step off here and in the subsample before.
+                            const auto fraction = reset->second;
+                            const auto before = naive (
+                                shape, distort (wrap (phases[i] + fraction * steps[i] + offset), knee), levels[i]);
+                            const auto after = naive (shape, distort (wrap (starts[i] + offset), knee), levels[i]);
+                            const auto jump = isNoise (shape.waveform) ? 0.0 : after - before;
+                            phases[i] = wrap (starts[i] + (1.0 - fraction) * steps[i]);
+                            const auto t = distort (wrap (phases[i] + offset), knee);
+                            const auto x = 1.0 - fraction; // samples since the step
+                            value = (isNoise (shape.waveform) ? sample (shape, t, steps[i], levels[i], i)
+                                                              : naive (shape, t, levels[i]))
+                                    + jump / 2.0 * (x + x - x * x - 1.0);
+
+                            if (index > 0)
+                            {
+                                const auto y = -fraction; // the step, seen from the subsample before
+                                const auto earlier = static_cast<float> (jump / 2.0 * (y * y + y + y + 1.0));
+                                render[0][index - 1] += earlier * unison.gains[i][0];
+                                render[1][index - 1] += earlier * unison.gains[i][1];
+                            }
+
+                            reads[i] = t;
+                            phases[i] = wrap (phases[i] + steps[i]);
+                        }
+                        else
+                        {
+                            // Phase modulation and distortion: the copy is read away from its phase. The polyBLEP
+                            // corrections then need how far the read point moved, which may be backwards (through zero).
+                            const auto t = distort (wrap (phases[i] + offset), knee);
+                            auto dt = steps[i];
+
+                            if (offset != 0.0 || knee < 0.5 || reads[i] != phases[i])
+                            {
+                                const auto moved = wrap (t - reads[i] + 0.5) - 0.5; // to the nearest cycle
+                                dt = std::clamp (std::abs (moved), 1.0e-9, 0.49);
+                            }
+
+                            value = sample (shape, t, dt, levels[i], i);
+                            reads[i] = t;
+                            phases[i] = wrap (phases[i] + steps[i]);
+                        }
+
+                        value = fold (value, foldAmount);
+
+                        // Feedback reads the average of the last two outputs, which keeps it from ringing at Nyquist.
+                        feedback[i] = 0.5 * (value + lastValues[i]);
+                        lastValues[i] = value;
+
+                        left += static_cast<float> (value) * unison.gains[i][0];
+                        right += static_cast<float> (value) * unison.gains[i][1];
+                    }
+
+                    render[0][index] = left;
+                    render[1][index] = right;
                 }
             }
 
-            shape.width = std::clamp (
-                static_cast<double> (signals.width != nullptr ? signals.width[s] : params().get (pulseWidthParam))
-                    / 100.0,
-                0.01, 0.99);
-            shape.position = std::clamp (
-                static_cast<double> (signals.position != nullptr ? signals.position[s] : params().get (positionParam))
-                    / 100.0,
-                0.0, 1.0);
-
-            const auto fmDepth =
-                fmCycles
-                * static_cast<double> (signals.fmAmount != nullptr ? signals.fmAmount[s] : params().get (fmAmountParam))
-                / 100.0;
-            const auto feedbackDepth =
-                feedbackCycles
-                * static_cast<double> (signals.feedback != nullptr ? signals.feedback[s] : params().get (feedbackParam))
-                / 100.0;
-
-            const auto foldAmount = std::clamp (
-                static_cast<double> (signals.fold != nullptr ? signals.fold[s] : params().get (foldParam)) / 100.0, 0.0,
-                1.0);
-            const auto knee = 0.5
-                              - kneeRange
-                                    * std::clamp (static_cast<double> (signals.distortion != nullptr
-                                                                           ? signals.distortion[s]
-                                                                           : params().get (phaseDistortionParam))
-                                                      / 100.0,
-                                                  0.0, 1.0);
-
-            // The FM input, at this rate: a straight line from the last base-rate sample to this one.
-            const auto fmFrom = m_lastFm;
-            const auto fmTo = fm != nullptr ? fm[s] : 0.0f;
-            m_lastFm = fmTo;
-
-            // A rising zero crossing on Sync: the subsample after it, and how far into the interval before that it lies.
-            const auto reset = syncReset (sync != nullptr ? sync[s] : 0.0f, factor);
-
-            for (int j = 0; j < factor; ++j)
-            {
-                const auto fmValue = static_cast<double> (
-                    fmFrom + (fmTo - fmFrom) * static_cast<float> (j + 1) / static_cast<float> (factor));
-                const auto index = static_cast<size_t> (s * factor + j);
-                const auto resetHere = reset.has_value() && reset->first == j;
-                float left = 0.0f;
-                float right = 0.0f;
-
-                for (size_t i = 0; i < unison.count; ++i)
-                {
-                    const auto offset = fmDepth * fmValue + feedbackDepth * m_feedback[i];
-                    double value = 0.0;
-
-                    if (resetHere)
-                    {
-                        // The copy restarts within the interval: it would have read `before` at that instant and
-                        // reads `after` there now. Its naive value carries on from the start, and polyBLEP rounds
-                        // the step off here and in the subsample before.
-                        const auto fraction = reset->second;
-                        const auto before =
-                            naive (shape, distort (wrap (m_phases[i] + fraction * steps[i] + offset), knee), levels[i]);
-                        const auto after = naive (shape, distort (wrap (m_starts[i] + offset), knee), levels[i]);
-                        const auto jump = isNoise (shape.waveform) ? 0.0 : after - before;
-                        m_phases[i] = wrap (m_starts[i] + (1.0 - fraction) * steps[i]);
-                        const auto t = distort (wrap (m_phases[i] + offset), knee);
-                        const auto x = 1.0 - fraction; // samples since the step
-                        value = (isNoise (shape.waveform) ? sample (shape, t, steps[i], levels[i], i)
-                                                          : naive (shape, t, levels[i]))
-                                + jump / 2.0 * (x + x - x * x - 1.0);
-
-                        if (index > 0)
-                        {
-                            const auto y = -fraction; // the step, seen from the subsample before
-                            const auto earlier = static_cast<float> (jump / 2.0 * (y * y + y + y + 1.0));
-                            render[0][index - 1] += earlier * unison.gains[i][0];
-                            render[1][index - 1] += earlier * unison.gains[i][1];
-                        }
-
-                        m_reads[i] = t;
-                        m_phases[i] = wrap (m_phases[i] + steps[i]);
-                    }
-                    else
-                    {
-                        // Phase modulation and distortion: the copy is read away from its phase. The polyBLEP
-                        // corrections then need how far the read point moved, which may be backwards (through zero).
-                        const auto t = distort (wrap (m_phases[i] + offset), knee);
-                        auto dt = steps[i];
-
-                        if (offset != 0.0 || knee < 0.5 || m_reads[i] != m_phases[i])
-                        {
-                            auto moved = t - m_reads[i];
-                            moved -= std::round (moved);
-                            dt = std::clamp (std::abs (moved), 1.0e-9, 0.49);
-                        }
-
-                        value = sample (shape, t, dt, levels[i], i);
-                        m_reads[i] = t;
-                        m_phases[i] = wrap (m_phases[i] + steps[i]);
-                    }
-
-                    value = fold (value, foldAmount);
-
-                    // Feedback reads the average of the last two outputs, which keeps it from ringing at Nyquist.
-                    m_feedback[i] = 0.5 * (value + m_lastValues[i]);
-                    m_lastValues[i] = value;
-
-                    left += static_cast<float> (value) * unison.gains[i][0];
-                    right += static_cast<float> (value) * unison.gains[i][1];
-                }
-
-                render[0][index] = left;
-                render[1][index] = right;
-            }
+            m_phases = phases;
+            m_reads = reads;
+            m_feedback = feedback;
+            m_lastValues = lastValues;
+            m_lastFm = lastFm;
         }
 
         if (oversampler != nullptr)
@@ -425,19 +486,39 @@ public:
         }
 
         // The level, after the decimation, at the base rate. An unmodulated level is worked out once.
+        // Settled within a millionth, it snaps to its gain, and the block is one multiplication.
+        if (signals.level == nullptr)
+        {
+            m_levelGain = dbToGain (fixed.level);
+
+            if (std::abs (m_level - m_levelGain) <= 1.0e-6f * m_levelGain)
+            {
+                m_level = m_levelGain;
+                juce::FloatVectorOperations::multiply (out[0], m_level, context.numSamples);
+                juce::FloatVectorOperations::multiply (out[1], m_level, context.numSamples);
+                return;
+            }
+        }
+
+        // Kept local: a member could be overwritten by the stores to the output, as far as the compiler knows.
         Recent level;
+        auto current = m_level;
+        auto gain = m_levelGain;
 
         for (int s = 0; s < context.numSamples; ++s)
         {
-            const auto levelDb = signals.level != nullptr ? signals.level[s] : params().get (levelParam);
+            const auto levelDb = signals.level != nullptr ? signals.level[s] : fixed.level;
 
             if (level.changed (levelDb, 0.0f))
-                m_levelGain = dbToGain (levelDb);
+                gain = dbToGain (levelDb);
 
-            m_level += (m_levelGain - m_level) * m_levelCoefficient;
-            out[0][s] *= m_level;
-            out[1][s] *= m_level;
+            current += (gain - current) * m_levelCoefficient;
+            out[0][s] *= current;
+            out[1][s] *= current;
         }
+
+        m_level = current;
+        m_levelGain = gain;
     }
 
 private:
@@ -453,6 +534,20 @@ private:
         const float* feedback = nullptr;
         const float* fold = nullptr;
         const float* distortion = nullptr;
+    };
+
+    // The parameters' own values for a block, in the order of Signals.
+    struct Fixed
+    {
+        float pitch = 0.0f;
+        float fine = 0.0f;
+        float width = 0.0f;
+        float level = 0.0f;
+        float position = 0.0f;
+        float fmAmount = 0.0f;
+        float feedback = 0.0f;
+        float fold = 0.0f;
+        float distortion = 0.0f;
     };
 
     // What every copy plays at a sample.
@@ -543,7 +638,94 @@ private:
 
         const auto drive = 1.0 + foldGainRange * amount;
         const auto wet = std::min (1.0, foldWetRate * amount);
-        return x + (std::sin (juce::MathConstants<double>::halfPi * drive * x) - x) * wet;
+        return x + (sineOfCycles (0.25 * drive * x) - x) * wet;
+    }
+
+    // The copies without FM, Feedback, Sync or shaping (the waveforms but noise): each in a loop of its own, its phase
+    // stepping on alone and its value added into `render`, at `factor` subsamples a sample. The frequency is worked
+    // out once a sample for all of them, and a copy's step and table level only when it changes.
+    void renderPlain (int numSamples, int factor, double rate, const Unison& unison, Shape shape,
+                      const Signals& signals, const Fixed& fixed, const std::array<float*, 2>& render) noexcept
+    {
+        const auto count = static_cast<size_t> (numSamples);
+        const auto subsamples = static_cast<int> (count) * factor;
+        juce::FloatVectorOperations::clear (render[0], subsamples);
+        juce::FloatVectorOperations::clear (render[1], subsamples);
+        Recent pitch;
+        double frequency = 0.0;
+
+        for (size_t s = 0; s < count; ++s)
+        {
+            const auto pitchValue = signals.pitch != nullptr ? signals.pitch[s] : fixed.pitch;
+            const auto fineValue = signals.fine != nullptr ? signals.fine[s] : fixed.fine;
+
+            if (pitch.changed (pitchValue, fineValue))
+                frequency = frequencyOf (pitchValue, fineValue);
+
+            m_frequencies[s] = frequency;
+        }
+
+        const auto width = [&] (size_t s)
+        {
+            return std::clamp (static_cast<double> (signals.width != nullptr ? signals.width[s] : fixed.width) / 100.0,
+                               0.01, 0.99);
+        };
+        const auto position = [&] (size_t s)
+        {
+            return std::clamp (static_cast<double> (signals.position != nullptr ? signals.position[s] : fixed.position)
+                                   / 100.0,
+                               0.0, 1.0);
+        };
+        shape.width = width (0);
+        shape.position = position (0);
+
+        for (size_t i = 0; i < unison.count; ++i)
+        {
+            auto phase = m_phases[i];
+            auto read = m_reads[i];
+            auto last = m_lastValues[i];
+            auto previous = last;
+            const auto [leftGain, rightGain] = unison.gains[i];
+            double known = -1.0;
+            double step = 0.0;
+            int level = 0;
+            auto index = 0;
+
+            for (size_t s = 0; s < count; ++s)
+            {
+                if (m_frequencies[s] != known)
+                {
+                    known = m_frequencies[s];
+                    step = std::min (0.49, known * unison.ratios[i] / rate);
+                    level = wavetable::levelFor (step, rate);
+                }
+
+                if (signals.width != nullptr)
+                    shape.width = width (s);
+
+                if (signals.position != nullptr)
+                    shape.position = position (s);
+
+                for (int j = 0; j < factor; ++j, ++index)
+                {
+                    const auto value = sample (shape, phase, step, level, i);
+                    render[0][index] += static_cast<float> (value) * leftGain;
+                    render[1][index] += static_cast<float> (value) * rightGain;
+                    read = phase;
+                    phase += step; // a step is below half a cycle: one subtraction wraps it
+
+                    if (phase >= 1.0)
+                        phase -= 1.0;
+                    previous = last;
+                    last = value;
+                }
+            }
+
+            m_phases[i] = phase;
+            m_reads[i] = read;
+            m_lastValues[i] = last;
+            m_feedback[i] = 0.5 * (last + previous);
+        }
     }
 
     [[nodiscard]] static bool isNoise (Waveform waveform) noexcept
@@ -674,7 +856,7 @@ private:
         switch (shape.waveform)
         {
             case Waveform::sine:
-                return std::sin (twoPi * t);
+                return sineOfCycles (t);
 
             case Waveform::triangle:
                 return 1.0 - 4.0 * std::abs (t - 0.5);
@@ -709,7 +891,7 @@ private:
         switch (shape.waveform)
         {
             case Waveform::sine:
-                return std::sin (twoPi * t);
+                return sineOfCycles (t);
 
             case Waveform::triangle:
                 // 1 - 4 |t - 0.5| has corners at 0 (the slope rises by 8 dt a sample) and at 0.5 (it falls by as much).
@@ -776,9 +958,10 @@ private:
     std::array<double, maxUnison> m_feedback {};   // each copy's feedback signal: its last two outputs' average
     std::array<double, maxUnison> m_lastValues {}; // and its last output
     std::array<NoiseFilters, maxUnison> m_noises {};
-    float m_lastFm = 0.0f;    // the FM input's last base-rate sample
-    float m_lastSync = 0.0f;  // and the Sync input's
-    bool m_modulated = false; // FM, Feedback, Sync or shaping has been in use since the last reset
+    std::vector<double> m_frequencies; // the plain copies' frequency at each sample of a block
+    float m_lastFm = 0.0f;             // the FM input's last base-rate sample
+    float m_lastSync = 0.0f;           // and the Sync input's
+    bool m_modulated = false;          // FM, Feedback, Sync or shaping has been in use since the last reset
     Random m_noise;
     float m_level = 0.0f;
     float m_levelGain = 0.0f; // the level's gain, worked out in process()

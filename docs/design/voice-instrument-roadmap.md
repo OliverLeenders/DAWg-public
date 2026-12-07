@@ -329,17 +329,18 @@ and a port, which need no migration: a missing parameter takes its default.
 `dawg_tests "[.voice-bench]"` (tests/VoiceBenchTests.cpp), Release, on an i7-10875H at 48 kHz in 512-sample blocks.
 A share of one core; runs vary by about 10–20 %.
 
-**One Oscillator, one voice:**
+**One Oscillator, one voice** (after the plain path below):
 
 | Setting | ns/sample | Share of a core |
 |---|---|---|
-| Sine, Triangle, Saw, Pulse, Noise | 40–60 | 0.2–0.3 % |
-| Wavetable | 50–65 | 0.25–0.3 % |
-| Saw, Unison 4 / 8 | 75 / 130 | 0.36 / 0.63 % |
-| Saw at 2× / 4× | 115 / 195 | 0.55 / 0.94 % |
-| FM, Feedback, Sync, Fold or Phase distortion (2×) | 115–150 | 0.55–0.73 % |
-| Sine, FM at 4× | 230–255 | 1.1–1.2 % |
-| Saw, Unison 8, Fold, 4× | 940–960 | 4.5–4.6 % |
+| Saw, Pulse, Triangle | 15–19 | 0.07–0.09 % |
+| Sine, Wavetable | 25–27 | 0.12–0.13 % |
+| Noise | 38–49 | 0.18–0.24 % |
+| Saw, Unison 4 / 8 | 38 / 70 | 0.18 / 0.34 % |
+| Saw at 2× / 4× | 85 / 135 | 0.41 / 0.65 % |
+| FM, Feedback, Sync, Fold or Phase distortion (2×) | 110–150 | 0.53–0.73 % |
+| Sine, FM at 4× | 225–260 | 1.1–1.25 % |
+| Saw, Unison 8, Fold, 4× | 940–1040 | 4.5–5 % |
 
 **Effects, one voice:** Filter Low-pass 12 at 77 ns/sample (100 swept), Ladder at 170 (swept or not), Comb at 32 (47
 swept), Formant at 39 (52 swept).
@@ -349,8 +350,8 @@ swept), Formant at 39 (52 swept).
 | Patch | 16 voices | 32 voices |
 |---|---|---|
 | Default voice graph (sine, ADSR, gain) | 10 % | 19–23 % |
-| Saw, Unison 8, Ladder with the ADSR on its cutoff | 33–35 % | 69–76 % |
-| FM pair (a sine modulator, 2×) | 22–24 % | 46–49 % |
+| Saw, Unison 8, Ladder with the ADSR on its cutoff | 33–35 % | 65–76 % |
+| FM pair (a sine modulator, 2×) | 22–24 % | 43–49 % |
 | Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 84–85 % | 170–173 % |
 
 What follows:
@@ -359,8 +360,12 @@ What follows:
   already takes most of a core at 16 voices; only a plain patch could afford more.
 * **Unison and oversampling multiply:** every copy is rendered at the oversampled rate, so Unison 8 at 4× costs about
   32 plain copies. A heavy patch's voice count is mostly set by these two.
-* **A plain oscillator is slow for what it does:** 40–60 ns a sample for one sine. It reads every parameter it could be
-  modulated by on every sample; reading the unmodulated ones once a block would cut this. The voice graph around it
-  (Note Expression, the Drift source, ADSR, Gain) adds about 70 ns a voice.
+* **A plain oscillator was slow for what it did:** 40–60 ns a sample for one sine. Without FM, Feedback, Sync or
+  shaping, each copy now renders in a loop of its own, its state kept in locals (MSVC reloads members after every store
+  to the output, as they could alias it), the level is one multiplication once settled, and the sine is a polynomial
+  rather than `std::sin`: 15–25 ns. The voice graph around it (Note Expression, the Drift source, ADSR, Gain) is now
+  most of a plain voice, about 100 ns, so the default patch costs about the same as before.
+* **Oversampling is the main cost of FM, Sync and shaping:** about 70 ns a sample at 2× for the stereo filters, part
+  of it spent upsampling the silence the copies render into.
 * **The Ladder costs about twice the Low-pass,** with a tanh and four stages a sample; sweeping its cutoff adds
   nothing measurable.
