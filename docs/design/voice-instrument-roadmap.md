@@ -226,8 +226,8 @@ and a port, which need no migration: a missing parameter takes its default.
 ### Phase C: the oscillator (on A2, A7, A8)
 
 1. **(C1) Oversampling and new sources:** the A8 core with its **Quality** parameter. Also **pink** and **brown**
-   noise, and a **sub-oscillator** (−1 or −2 octaves, square or sine, its own level). **M.** *Quality came with A8;
-   the noises and the sub-oscillator remain.*
+   noise. **S.** *Quality came with A8; the noises remain.* A built-in sub-oscillator was dropped (2026-12-07): a
+   second oscillator 12 or 24 semitones down does the same, and a preset or template can set that up.
 2. **(C2) FM:** the **FM** input as linear through-zero frequency modulation (phase modulation in effect, the way FM
    synths do it), with an **FM amount** that can be modulated, and the oscillator's own **Feedback**. A two-operator
    voice graph template shows the setup. **M.**
