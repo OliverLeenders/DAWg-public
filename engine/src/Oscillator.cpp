@@ -190,15 +190,93 @@ using polyblep::blep;
     return std::pow (10.0f, db / 20.0f);
 }
 
+// One halving of the sample rate: the polyphase IIR half-band low-pass JUCE's oversampler uses (two cascades of
+// first-order allpasses, one a sample behind the other), with its coefficients, but only its decimating half. The
+// oscillator renders straight into the high-rate buffer, so there is nothing to upsample, and it needs no latency
+// rounded to whole samples, which JUCE does with a further fractional delay.
+class HalfBand
+{
+public:
+    HalfBand (float transitionWidth, float stopbandDb)
+    {
+        const auto design = juce::dsp::FilterDesign<float>::designIIRLowpassHalfBandPolyphaseAllpassMethod (
+            transitionWidth, stopbandDb);
+
+        for (int i = 0; i < design.directPath.size(); ++i)
+            m_alphas.push_back (design.directPath.getObjectPointer (i)->coefficients[0]);
+
+        // The delayed path's first section is the delay itself.
+        for (int i = 1; i < design.delayedPath.size(); ++i)
+            m_alphas.push_back (design.delayedPath.getObjectPointer (i)->coefficients[0]);
+
+        m_direct = m_alphas.size() - m_alphas.size() / 2;
+
+        for (auto& state : m_states)
+            state.assign (m_alphas.size(), 0.0f);
+    }
+
+    void reset() noexcept
+    {
+        for (auto& state : m_states)
+            std::ranges::fill (state, 0.0f);
+
+        m_delays = {};
+    }
+
+    // Halves `count` * 2 samples of a channel to `count` in `to`, which may be `from` itself.
+    void decimate (const float* from, float* to, size_t count, size_t channel) noexcept
+    {
+        auto* state = m_states[channel].data();
+        const auto* alphas = m_alphas.data();
+        const auto stages = m_alphas.size();
+        auto delay = m_delays[channel];
+
+        for (size_t i = 0; i < count; ++i)
+        {
+            auto direct = from[2 * i];
+            auto delayed = from[2 * i + 1];
+
+            for (size_t n = 0; n < m_direct; ++n)
+            {
+                const auto output = alphas[n] * direct + state[n];
+                state[n] = direct - alphas[n] * output;
+                direct = output;
+            }
+
+            for (auto n = m_direct; n < stages; ++n)
+            {
+                const auto output = alphas[n] * delayed + state[n];
+                state[n] = delayed - alphas[n] * output;
+                delayed = output;
+            }
+
+            to[i] = (delay + direct) * 0.5f;
+            delay = delayed;
+        }
+
+        m_delays[channel] = delay;
+    }
+
+    // Gives the right channel the left's state: after a mono block, both carried the same signal.
+    void copyLeftToRight() noexcept
+    {
+        m_states[1] = m_states[0];
+        m_delays[1] = m_delays[0];
+    }
+
+private:
+    std::vector<float> m_alphas;
+    size_t m_direct = 0;
+    std::array<std::vector<float>, 2> m_states;
+    std::array<float, 2> m_delays {};
+};
+
 class OscillatorNode final : public Node
 {
 public:
     OscillatorNode()
         : Node (oscillatorDescriptor)
     {
-        for (size_t i = 0; i < m_oversamplers.size(); ++i)
-            m_oversamplers[i] = std::make_unique<juce::dsp::Oversampling<float>> (
-                2, i + 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
     }
 
     void prepare (const ProcessSpec& spec) override
@@ -209,8 +287,8 @@ public:
         m_started = false;
         m_snapLevel = true;
 
-        for (auto& oversampler : m_oversamplers)
-            oversampler->initProcessing (static_cast<size_t> (std::max (spec.maxBlockSize, 1)));
+        for (auto& channel : m_high)
+            channel.assign (static_cast<size_t> (std::max (spec.maxBlockSize, 1)) * 4, 0.0f);
     }
 
     void reset() noexcept override
@@ -227,8 +305,8 @@ public:
         m_lastValues = {};
         m_noises = {};
 
-        for (auto& oversampler : m_oversamplers)
-            (*oversampler).reset(); // the oversampler's state, not the pointer
+        m_halving.reset();
+        m_quartering.reset();
     }
 
     void configure (const GraphNode& node) override
@@ -289,32 +367,31 @@ public:
         if (shape.waveform == Waveform::custom || shape.waveform == Waveform::wavetable)
             shape.table = table;
 
-        // Oversampled, the copies render into the oversampler's buffer, which is then filtered back down (A8).
-        const auto shift = oversamplingShift();
+        // Oversampled, the copies render at the higher rate, which is then filtered back down (A8).
+        // A block longer than prepared for (which the engine never sends) plays at 1x rather than overrun the buffer.
+        const auto wanted = oversamplingShift();
+        const auto shift = static_cast<size_t> (context.numSamples) << wanted <= m_high[0].size() ? wanted : 0;
 
         if (shift != m_shift)
         {
-            if (shift > 0)
-                (*m_oversamplers[static_cast<size_t> (shift - 1)]).reset();
-
+            m_halving.reset();
+            m_quartering.reset();
             m_shift = shift;
         }
 
         const auto factor = 1 << shift;
         const auto rate = m_sampleRate * static_cast<double> (factor);
         const auto count = static_cast<size_t> (context.numSamples);
+        const auto high = shift > 0;
         std::array<float*, 2> render { out[0], out[1] };
-        juce::dsp::Oversampling<float>* oversampler = nullptr;
 
-        if (shift > 0)
-        {
-            oversampler = m_oversamplers[static_cast<size_t> (shift - 1)].get();
-            juce::FloatVectorOperations::clear (out[0], context.numSamples);
-            juce::FloatVectorOperations::clear (out[1], context.numSamples);
-            const std::array<const float*, 2> silence { out[0], out[1] };
-            auto up = oversampler->processSamplesUp (juce::dsp::AudioBlock<const float> (silence.data(), 2, count));
-            render = { up.getChannelPointer (0), up.getChannelPointer (1) };
-        }
+        if (high)
+            render = { m_high[0].data(), m_high[1].data() };
+
+        // Copies all in the middle play the same on both sides: only the left is rendered and filtered, then copied.
+        // The right is still written to by the full path, and ignored.
+        const auto mono = std::ranges::all_of (unison.gains.begin(), unison.gains.begin() + unison.count,
+                                               [] (const std::array<float, 2>& g) { return g[0] == g[1]; });
 
         // The parameters, read once a block: each sample takes its modulated value where there is one, else these.
         const Fixed fixed { params().get (pitchParam),          params().get (fineParam),
@@ -327,7 +404,7 @@ public:
         // to that. Noise stays below, as its copies take turns at one generator.
         if (! m_modulated && ! isNoise (shape.waveform) && count <= m_frequencies.size())
         {
-            renderPlain (context.numSamples, factor, rate, unison, shape, signals, fixed, render);
+            renderPlain (context.numSamples, factor, rate, unison, shape, signals, fixed, render, mono);
             m_lastFm = fm != nullptr ? fm[count - 1] : 0.0f;
             m_lastSync = sync != nullptr ? sync[count - 1] : 0.0f;
         }
@@ -478,12 +555,30 @@ public:
             m_lastFm = lastFm;
         }
 
-        if (oversampler != nullptr)
+        if (high)
         {
-            const std::array<float*, 2> outputs { out[0], out[1] };
-            juce::dsp::AudioBlock<float> down (outputs.data(), 2, count);
-            oversampler->processSamplesDown (down);
+            for (size_t channel = 0; channel < (mono ? 1u : 2u); ++channel)
+            {
+                if (shift == 2)
+                {
+                    m_quartering.decimate (render[channel], render[channel], 2 * count, channel);
+                    m_halving.decimate (render[channel], out[channel], count, channel);
+                }
+                else
+                {
+                    m_halving.decimate (render[channel], out[channel], count, channel);
+                }
+            }
+
+            if (mono)
+            {
+                m_halving.copyLeftToRight();
+                m_quartering.copyLeftToRight();
+            }
         }
+
+        if (mono)
+            juce::FloatVectorOperations::copy (out[1], out[0], context.numSamples);
 
         // The level, after the decimation, at the base rate. An unmodulated level is worked out once.
         // Settled within a millionth, it snaps to its gain, and the block is one multiplication.
@@ -645,12 +740,15 @@ private:
     // stepping on alone and its value added into `render`, at `factor` subsamples a sample. The frequency is worked
     // out once a sample for all of them, and a copy's step and table level only when it changes.
     void renderPlain (int numSamples, int factor, double rate, const Unison& unison, Shape shape,
-                      const Signals& signals, const Fixed& fixed, const std::array<float*, 2>& render) noexcept
+                      const Signals& signals, const Fixed& fixed, const std::array<float*, 2>& render,
+                      bool mono) noexcept
     {
         const auto count = static_cast<size_t> (numSamples);
         const auto subsamples = static_cast<int> (count) * factor;
         juce::FloatVectorOperations::clear (render[0], subsamples);
-        juce::FloatVectorOperations::clear (render[1], subsamples);
+
+        if (! mono)
+            juce::FloatVectorOperations::clear (render[1], subsamples);
         Recent pitch;
         double frequency = 0.0;
 
@@ -710,7 +808,9 @@ private:
                 {
                     const auto value = sample (shape, phase, step, level, i);
                     render[0][index] += static_cast<float> (value) * leftGain;
-                    render[1][index] += static_cast<float> (value) * rightGain;
+
+                    if (! mono)
+                        render[1][index] += static_cast<float> (value) * rightGain;
                     read = phase;
                     phase += step; // a step is below half a cycle: one subtraction wraps it
 
@@ -970,7 +1070,11 @@ private:
     bool m_snapLevel = false; // whether the level jumps to its value on the next block
     std::atomic<bool> m_bypassed { false };
 
-    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> m_oversamplers; // 2x and 4x
+    // The oversampling (A8): the copies' buffer at up to 4x, and its filters, from 4x to 2x and from 2x to 1x, as
+    // JUCE's oversampler at its highest quality builds them.
+    std::array<std::vector<float>, 2> m_high;
+    HalfBand m_halving { 0.06f, -75.0f };
+    HalfBand m_quartering { 0.12f, -65.0f };
     int m_shift = 0; // the oversampling the last block ran at, as a power of two
 
     // The tables (A7). The audio thread only reads m_tables->exchange; the rest is the message thread's.

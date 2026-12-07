@@ -423,8 +423,17 @@ TEST_CASE ("Quality oversamples the oscillator, cutting what aliasing polyBLEP l
         const auto out = saw.render (static_cast<int> (length), pitch);
         measured[quality] = aliasingDb (out.left(), length, bin, 18000 * length / static_cast<size_t> (sampleRate));
         INFO ("quality " << quality << ": aliasing " << measured[quality] << " dB");
-        CHECK_THAT (frequencyOf (saw.render (static_cast<int> (sampleRate), pitch).left()),
-                    WithinAbs (sampleRate * static_cast<double> (bin) / static_cast<double> (length), 1.0));
+        // The pitch, from the strongest frequency within 5 Hz: the half-band filters ring near Nyquist after each step,
+        // which adds zero crossings.
+        const auto second = saw.render (static_cast<int> (sampleRate), pitch).left();
+        const auto expected = sampleRate * static_cast<double> (bin) / static_cast<double> (length);
+        auto strongest = expected - 5.0;
+
+        for (auto f = expected - 5.0; f <= expected + 5.0; f += 0.25)
+            if (powerAt (second, f) > powerAt (second, strongest))
+                strongest = f;
+
+        CHECK_THAT (strongest, WithinAbs (expected, 1.0));
     }
 
     INFO ("1x " << measured[0] << " dB, 2x " << measured[1] << " dB, 4x " << measured[2] << " dB");
