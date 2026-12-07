@@ -77,7 +77,9 @@ struct PlannedStep
     bool takesEvents = false;
     juce::uint64 eventSource = 0;
     std::vector<CompiledModulation> modulations;
-    std::vector<CompiledLink> links; // docs/design/parameter-linking.md, L6
+    bool skipsAtNoDepth = false;                                        // CompiledStep::skipsAtNoDepth
+    std::vector<std::shared_ptr<const ModulationState>> consumerDepths; // CompiledStep::consumerDepths
+    std::vector<CompiledLink> links;                                    // docs/design/parameter-linking.md, L6
     std::shared_ptr<const CompiledVoice> voice;
     std::shared_ptr<const SampleMap> samples;
     juce::uint32 wiredOutputs = 1;
@@ -671,6 +673,7 @@ public:
                 if (! included.contains (node.id))
                     std::ignore = m_instance (node.id, node.type, 0, &node);
 
+        markSkippableSources();
         recordWidths (included);
         m_plan.slotCount = m_slots.slotCount();
         return std::move (m_plan);
@@ -956,6 +959,69 @@ private:
 
         for (const auto slot : releases.slots)
             m_slots.release (slot);
+    }
+
+    // A source whose every output is a modulation going only into modulation slots does nothing while those slots are
+    // all at no depth, so the engine may skip it then (CompiledStep::skipsAtNoDepth). An output into a signal port, an
+    // audio port or anything else keeps it running, and so does an event output.
+    void markSkippableSources()
+    {
+        const auto isModulation = [] (const PortInfo& port) { return port.type == PortType::modulation; };
+
+        for (const auto& [id, index] : m_plan.nodeSteps)
+        {
+            auto& step = m_plan.steps[index];
+
+            if (step.node == nullptr || step.eventOutput >= 0 || step.loopPart != LoopPart::whole)
+                continue;
+
+            const auto& outputs = step.node->descriptor().outputs;
+
+            if (outputs.empty() || ! std::ranges::all_of (outputs, isModulation))
+                continue;
+
+            std::vector<std::shared_ptr<const ModulationState>> depths;
+            auto onlySlots = true;
+
+            for (const auto& c : m_graph.connections)
+            {
+                if (c.fromNode != id)
+                    continue;
+
+                const auto consumer = m_plan.nodeSteps.find (c.toNode);
+
+                if (consumer == m_plan.nodeSteps.end())
+                    continue; // a node that never runs
+
+                const auto& target = m_plan.steps[consumer->second];
+
+                if (target.node == nullptr || c.toPort < 0
+                    || static_cast<size_t> (c.toPort) >= target.node->descriptor().inputs.size())
+                {
+                    onlySlots = false;
+                    break;
+                }
+
+                const auto& port = target.node->descriptor().inputs[static_cast<size_t> (c.toPort)];
+
+                if (port.type != PortType::modulation || port.signal)
+                {
+                    onlySlots = false;
+                    break;
+                }
+
+                // A port without a slot reads nothing.
+                for (const auto& modulation : target.modulations)
+                    if (modulation.port == c.toPort && ! modulation.restore && modulation.state != nullptr)
+                        depths.push_back (modulation.state);
+            }
+
+            if (onlySlots)
+            {
+                step.skipsAtNoDepth = true;
+                step.consumerDepths = std::move (depths);
+            }
+        }
     }
 
     // Modulation slots (docs/design/modulation.md, M5): resolves each slot's target now that the instance exists.
@@ -1470,6 +1536,8 @@ private:
         result.channels = step.channels;
 
         result.modulations = step.modulations;
+        result.skipsAtNoDepth = step.skipsAtNoDepth;
+        result.consumerDepths = step.consumerDepths;
         result.links = step.links;
         result.voice = step.voice;
         result.samples = step.samples;

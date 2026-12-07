@@ -1914,6 +1914,15 @@ void runStep (const CompiledStep& step, EventBuffer* eventBuffers, const EventBu
         return;
     }
 
+    // A modulation source whose slots are all at no depth has nothing to do (CompiledStep::skipsAtNoDepth).
+    if (step.skipsAtNoDepth && step.node->activeTap() == nullptr
+        && std::ranges::none_of (step.consumerDepths, [] (const auto& state)
+                                 { return state->depth.load (std::memory_order_relaxed) != 0.0f; }))
+    {
+        silenceOutputs (step, sampleOffset, numSamples);
+        return;
+    }
+
     const auto shiftedIn = shiftedPorts<AudioInput> (step.audioInputs, sampleOffset, shiftedInputs);
     const auto shiftedOut = shiftedPorts<AudioOutput> (step.audioOutputs, sampleOffset, shiftedOutputs);
 

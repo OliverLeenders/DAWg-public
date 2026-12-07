@@ -625,6 +625,55 @@ TEST_CASE ("a modulation's depth changes without a recompile", "[modulation][eng
     CHECK_THAT (rig.render().left()[probe], WithinAbs (level, 1e-4));
 }
 
+TEST_CASE ("a source whose slots are all at no depth is skipped, and runs again with depth", "[modulation][engine]")
+{
+    Rig rig;
+    const auto gain = nodeOfType (*rig.project.tracks[0], nodetype::gain).id;
+    rig.edit ("addNode", { { "trackId", rig.trackId }, { "type", nodetype::lfo } });
+    const auto lfo = rig.project.tracks[0]->graph.nodes.back().id;
+    rig.edit (
+        "connect",
+        { { "trackId", rig.trackId }, { "fromNode", lfo }, { "fromPort", 0 }, { "toNode", gain }, { "toPort", 1 } });
+    rig.edit ("setModulationShape", { { "trackId", rig.trackId },
+                                      { "nodeId", lfo },
+                                      { "points", list ({ point (0, 1.0), point (modulationShapeTicks, 1.0) }) } });
+
+    const auto lfoStep = [] (const CompiledEngine& compiled) -> const CompiledStep&
+    {
+        const auto& steps = compiled.tracks[0].steps;
+        const auto it = std::ranges::find_if (
+            steps, [] (const CompiledStep& step)
+            { return step.node != nullptr && juce::String (step.node->descriptor().type) == nodetype::lfo; });
+        REQUIRE (it != steps.end());
+        return *it;
+    };
+
+    // Into a port with no slot: nothing reads it.
+    {
+        const auto compiled = rig.compiler.update (rig.project, spec);
+        REQUIRE (compiled != nullptr);
+        CHECK (lfoStep (*compiled).skipsAtNoDepth);
+        CHECK (lfoStep (*compiled).consumerDepths.empty());
+    }
+
+    rig.edit (
+        "setModulation",
+        { { "trackId", rig.trackId }, { "nodeId", gain }, { "port", 1 }, { "param", "amplitude" }, { "depth", 0.0 } });
+    const auto compiled = rig.compiler.update (rig.project, spec);
+    REQUIRE (compiled != nullptr);
+    CHECK (lfoStep (*compiled).skipsAtNoDepth);
+    CHECK (lfoStep (*compiled).consumerDepths.size() == 1);
+    rig.engine.setEngine (compiled);
+    CHECK_THAT (rig.render().left()[probe], WithinAbs (level, 1e-4));
+
+    // A depth drag brings it back in the next block.
+    rig.edit (
+        "setModulation",
+        { { "trackId", rig.trackId }, { "nodeId", gain }, { "port", 1 }, { "param", "amplitude" }, { "depth", 0.5 } });
+    CHECK (rig.compiler.update (rig.project, spec) == nullptr);
+    CHECK_THAT (rig.render().left()[probe], WithinAbs (level * 2.0f, 1e-4));
+}
+
 TEST_CASE ("slots targeting one parameter sum before it is written", "[modulation][engine]")
 {
     Rig rig;

@@ -351,7 +351,7 @@ swept), Formant at 39 (52 swept).
 
 | Patch | 16 voices | 32 voices |
 |---|---|---|
-| Default voice graph (sine, ADSR, gain) | 6 % | 11 % (16–23 % before the voice-graph work) |
+| Default voice graph (sine, ADSR, gain) | 5 % | 8–9 % (16–23 % before the voice-graph work) |
 | Saw, Unison 8, Ladder with the ADSR on its cutoff | 25 % | 51 % (59–76 % before) |
 | FM pair (a sine modulator, 2×) | 14 % | 28 % (46–49 % before the decimator) |
 | Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 56–65 % | 125–129 % (170–175 % before the lanes) |
@@ -373,8 +373,12 @@ What follows:
   slots are now read once, slots at no depth skipped, and the scale chosen once, so the linear case is a plain loop.
   The Random node keeps its state in locals for the block. A default voice is now about 66–71 ns: the oscillator with
   its pitch about 35, ADSR and Gain about 15, the Drift source about 15–20, the voice itself about 4.
-* **The Drift source plays at depth 0 in every new Voice Instrument,** and still costs 15–20 ns a voice. Skipping a
-  source whose every slot is at no depth would save it, at the price of a check per block.
+* **The Drift source plays at depth 0 in every new Voice Instrument,** and cost 15–20 ns a voice for nothing. A
+  modulation source whose outputs go only into modulation slots is now skipped, its outputs silent, while every one of
+  those slots is at no depth and no device panel watches it (`CompiledStep::skipsAtNoDepth`): one check of the depths
+  a block. It picks up where it stopped once a slot has depth again, so a Random's sequence or an LFO's phase pauses
+  meanwhile, and an ADSR skipped through a note-on stays closed until the next note. A default voice is now 45–54 ns,
+  the Drift source next to nothing; the default patch at 32 voices takes 8–9 % of a core.
 * **The oversampling's filters cost about a fifth of what they did.** JUCE's oversampler upsampled the silence the
   copies rendered into and rounded its latency to whole samples with a further fractional delay; the oscillator now
   only decimates, with the same half-band filters, and filters one channel when every copy sits in the middle. A plain

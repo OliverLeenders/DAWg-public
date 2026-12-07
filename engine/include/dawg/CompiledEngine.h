@@ -623,6 +623,18 @@ struct CompiledStep
     std::vector<CompiledModulation> modulations;
 
     /**
+        A modulation source whose outputs go only into modulation slots. While every one of those slots is at no depth
+        and no device panel watches the node, the step is skipped and its outputs are silent; the source picks up where
+        it stopped once a slot has depth again (a Random's sequence or an LFO's phase pauses meanwhile).
+    */
+    bool skipsAtNoDepth = false;
+
+    /**
+        For skipsAtNoDepth: the shared states of the slots the source feeds, whose depths decide whether it runs.
+    */
+    std::vector<std::shared_ptr<const ModulationState>> consumerDepths;
+
+    /**
         Parameter links into this step's node, applied just before its modulation (docs/design/parameter-linking.md, L6).
     */
     std::vector<CompiledLink> links;
