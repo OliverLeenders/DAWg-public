@@ -1620,21 +1620,85 @@ struct ModulationTarget
     float amount = 0.0f;
 };
 
-// Fills a built-in target's value at every sample (ModulatedParam), around the base its block-rate write used.
+// Fills a built-in target's value at every sample (ModulatedParam), around the base its block-rate write used. As
+// modulationAmount() and modulatedValue() per sample, but each slot's source, depth and polarity are read once, slots
+// at no depth add nothing, and the scale is chosen once (it compares the unit), so the common linear case is a plain
+// loop.
 void fillModulatedValues (const ModulationTarget& target, float base, std::span<const AudioInput> inputs, float* values,
                           int numSamples) noexcept
 {
     const auto slots = std::span (target.slots).first (target.slotCount);
     const auto& info = slots.front()->info;
+    const auto count = static_cast<size_t> (numSamples);
+    std::fill (values, values + count, 0.0f);
 
-    for (int s = 0; s < numSamples; ++s)
+    for (const auto* slot : slots)
     {
-        float amount = 0.0f;
+        if (slot->port < 0 || static_cast<size_t> (slot->port) >= inputs.size())
+            continue;
 
-        for (const auto* slot : slots)
-            amount += modulationAmount (*slot, inputs, s).value_or (0.0f);
+        const auto* source = inputs[static_cast<size_t> (slot->port)][0];
+        const auto depth = slot->currentDepth();
 
-        values[s] = modulatedValue (info, base, amount);
+        if (source == nullptr || depth == 0.0f)
+            continue;
+
+        const auto polarity = slot->node == nullptr ? ModulationPolarity::bipolar : info.modulationPolarity;
+
+        switch (polarity)
+        {
+            case ModulationPolarity::positive:
+                for (size_t s = 0; s < count; ++s)
+                    values[s] += std::max (source[s], 0.0f) * std::abs (depth);
+                break;
+            case ModulationPolarity::negative:
+                for (size_t s = 0; s < count; ++s)
+                    values[s] += std::min (source[s], 0.0f) * std::abs (depth);
+                break;
+            case ModulationPolarity::bipolar:
+                for (size_t s = 0; s < count; ++s)
+                    values[s] += source[s] * depth;
+                break;
+        }
+    }
+
+    const auto range = info.modulationRange();
+    const auto whole = info.kind == ParamKind::integer;
+
+    switch (info.modulationScale())
+    {
+        case ModulationScale::linear:
+            for (size_t s = 0; s < count; ++s)
+            {
+                auto value = base + values[s] * range;
+
+                if (whole)
+                    value = std::round (value);
+
+                values[s] = std::clamp (value, info.minValue, info.maxValue);
+            }
+            break;
+
+        case ModulationScale::octaves:
+        {
+            const auto from = std::max (base, info.minValue);
+
+            for (size_t s = 0; s < count; ++s)
+            {
+                auto value = from * std::exp2 (values[s] * range);
+
+                if (whole)
+                    value = std::round (value);
+
+                values[s] = std::clamp (value, info.minValue, info.maxValue);
+            }
+            break;
+        }
+
+        case ModulationScale::travel:
+            for (size_t s = 0; s < count; ++s)
+                values[s] = modulatedValue (info, base, values[s]);
+            break;
     }
 }
 

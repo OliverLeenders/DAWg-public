@@ -351,10 +351,10 @@ swept), Formant at 39 (52 swept).
 
 | Patch | 16 voices | 32 voices |
 |---|---|---|
-| Default voice graph (sine, ADSR, gain) | 8–10 % | 16–23 % |
-| Saw, Unison 8, Ladder with the ADSR on its cutoff | 33–35 % | 65–76 % |
-| FM pair (a sine modulator, 2×) | 17 % | 34 % (46–49 % before the decimator) |
-| Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 63–65 % | 125–128 % (170–175 % before the lanes) |
+| Default voice graph (sine, ADSR, gain) | 6 % | 11 % (16–23 % before the voice-graph work) |
+| Saw, Unison 8, Ladder with the ADSR on its cutoff | 25 % | 51 % (59–76 % before) |
+| FM pair (a sine modulator, 2×) | 14 % | 28 % (46–49 % before the decimator) |
+| Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 56–65 % | 125–129 % (170–175 % before the lanes) |
 
 What follows:
 
@@ -365,8 +365,16 @@ What follows:
 * **A plain oscillator was slow for what it did:** 40–60 ns a sample for one sine. Without FM, Feedback, Sync or
   shaping, each copy now renders in a loop of its own, its state kept in locals (MSVC reloads members after every store
   to the output, as they could alias it), the level is one multiplication once settled, and the sine is a polynomial
-  rather than `std::sin`: 15–25 ns. The voice graph around it (Note Expression, the Drift source, ADSR, Gain) is now
-  most of a plain voice, about 100 ns, so the default patch costs about the same as before.
+  rather than `std::sin`: 15–25 ns.
+* **The voice graph around the oscillator cost more than the oscillator** (`Voice Instrument: what the default voice
+  graph's parts cost`): a default voice was about 100 ns a sample, the oscillator 25 of it. Most of the rest was
+  filling each modulated parameter's per-sample values: a call into another file per sample, which compared the
+  parameter's unit against "Hz" twice to find its scale, and checked each slot's port, depth and polarity again. The
+  slots are now read once, slots at no depth skipped, and the scale chosen once, so the linear case is a plain loop.
+  The Random node keeps its state in locals for the block. A default voice is now about 66–71 ns: the oscillator with
+  its pitch about 35, ADSR and Gain about 15, the Drift source about 15–20, the voice itself about 4.
+* **The Drift source plays at depth 0 in every new Voice Instrument,** and still costs 15–20 ns a voice. Skipping a
+  source whose every slot is at no depth would save it, at the price of a check per block.
 * **The oversampling's filters cost about a fifth of what they did.** JUCE's oversampler upsampled the silence the
   copies rendered into and rounded its latency to whole samples with a further fractional delay; the oscillator now
   only decimates, with the same half-band filters, and filters one channel when every copy sits in the middle. A plain

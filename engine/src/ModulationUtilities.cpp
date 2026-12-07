@@ -195,6 +195,16 @@ public:
         const auto events = context.eventsIn != nullptr ? context.eventsIn->events() : std::span<const NoteEvent>();
         size_t next = 0;
 
+        // The state, kept local for the block: members could be overwritten by the stores to the output, as far as the
+        // compiler knows, so it would load and store them every sample.
+        auto points = m_points;
+        auto phase = m_phase;
+        auto value = m_value;
+        auto snap = m_snap;
+        auto triggered = m_triggered;
+        // The next value: the stepped modes hold points[1]; Smooth runs between points[1] and points[2].
+        const auto advance = [this, &points] { points = { points[1], points[2], points[3], m_random.bipolar() }; };
+
         for (int s = 0; s < context.numSamples; ++s)
         {
             // A note start (not a tied one, A6) or a rising edge on the trigger input: a new value, and the stepped
@@ -206,35 +216,41 @@ public:
 
             const auto level = trigger != nullptr ? triggerLevel (*trigger, s) : 0.0f;
             const auto high = level > triggerThreshold;
-            fire = fire || (high && ! m_triggered);
-            m_triggered = high;
+            fire = fire || (high && ! triggered);
+            triggered = high;
 
             if (fire)
             {
                 advance();
-                m_phase = 0.0;
+                phase = 0.0;
             }
 
             const auto raw = mode == RandomMode::smooth
-                                 ? std::clamp (catmullRom (m_points, static_cast<float> (m_phase)), -1.0f, 1.0f)
-                                 : m_points[1];
+                                 ? std::clamp (catmullRom (points, static_cast<float> (phase)), -1.0f, 1.0f)
+                                 : points[1];
             const auto target = quantiseLevels (raw, levels);
 
-            m_value = m_snap ? target : target + (m_value - target) * smoothing;
-            m_snap = false;
-            write (out, s, mapZero (m_value, zero));
+            value = snap ? target : target + (value - target) * smoothing;
+            snap = false;
+            write (out, s, mapZero (value, zero));
 
             if (mode != RandomMode::onTrigger)
             {
-                m_phase += increment;
+                phase += increment;
 
-                if (m_phase >= 1.0)
+                if (phase >= 1.0)
                 {
-                    m_phase -= std::floor (m_phase);
+                    phase -= std::floor (phase);
                     advance();
                 }
             }
         }
+
+        m_points = points;
+        m_phase = phase;
+        m_value = value;
+        m_snap = snap;
+        m_triggered = triggered;
     }
 
 private:
@@ -251,9 +267,6 @@ private:
         m_phase = 0.0;
         m_snap = true;
     }
-
-    // The next value: the stepped modes hold m_points[1]; Smooth runs between m_points[1] and m_points[2].
-    void advance() noexcept { m_points = { m_points[1], m_points[2], m_points[3], m_random.bipolar() }; }
 
     // How far a sample moves through a period: free at the rate, or synced to a note length while the transport runs.
     [[nodiscard]] double phaseIncrement (const ProcessContext& context) const noexcept

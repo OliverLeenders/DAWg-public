@@ -457,3 +457,45 @@ TEST_CASE ("Voice effects: cost per sample of the filters", "[.voice-bench]")
                      ns / (1.0e9 / sampleRate) * 100.0);
     }
 }
+
+TEST_CASE ("Voice Instrument: what the default voice graph's parts cost", "[.voice-bench]")
+{
+    // The default voice graph, taken apart: each line removes more of it. 32 held voices; the cost per voice of each.
+    const auto remove = [] (PatchRig& rig, std::initializer_list<ObjectId> nodes)
+    {
+        juce::Array<juce::var> ids;
+
+        for (const auto id : nodes)
+            ids.add (id);
+
+        rig.edit ("removeNodes", { { "nodeIds", juce::var (ids) } });
+    };
+    const auto drift = [] (const PatchRig& rig) { return nodeOfType (rig.voice(), nodetype::random).id; };
+    const auto output = [] (const PatchRig& rig) { return nodeOfType (rig.voice(), nodetype::voiceOutput).id; };
+
+    const std::vector<Patch> parts {
+        { "Whole (Note Expression, Drift, Oscillator, ADSR, Gain)", [] (PatchRig&) {} },
+        { "Without Drift", [&] (PatchRig& rig) { remove (rig, { drift (rig) }); } },
+        { "Without Drift, ADSR, Gain (Oscillator to output)",
+          [&] (PatchRig& rig)
+          {
+              remove (rig, { drift (rig), rig.adsr, rig.gain });
+              rig.connect (rig.oscillator, 0, output (rig), 0);
+          } },
+        { "Note Expression and output only",
+          [&] (PatchRig& rig) { remove (rig, { drift (rig), rig.adsr, rig.gain, rig.oscillator }); } },
+        { "Output only",
+          [&] (PatchRig& rig) { remove (rig, { drift (rig), rig.adsr, rig.gain, rig.oscillator, rig.expression }); } },
+    };
+
+    std::printf ("\nThe default voice graph's parts, 32 held voices, 512-sample blocks at 48 kHz:\n");
+
+    for (const auto& part : parts)
+    {
+        PatchRig rig (static_cast<int> (VoiceAllocator::maxVoices));
+        part.build (rig);
+        const auto share = rig.realTimeShare();
+        std::printf ("  %-56s %6.2f %% of a core   %6.1f ns a sample a voice\n", part.name, share * 100.0,
+                     share * 1.0e9 / sampleRate / VoiceAllocator::maxVoices);
+    }
+}
