@@ -35,6 +35,9 @@
 //
 // Shaping (C7): Phase distortion bends the phase each copy is read at, as Casio's phase distortion does, and Fold sends
 // each copy through a sine wavefolder. Both add harmonics, so they too make the copies render at least at 2x.
+//
+// Without any of these, each copy renders in a plain loop of its own. With them, the copies render four at a time in
+// SIMD lanes (docs/design/voice-instrument-roadmap.md, section 7).
 
 namespace dawg
 {
@@ -183,6 +186,140 @@ using polyblep::blep;
     sum = sum * x2 - 1.6666666666666666667e-1;
     sum = sum * x2 + 1.0;
     return x * sum;
+}
+
+// Four unison copies at once (the full path's copies, docs/design/voice-instrument-roadmap.md, section 7): SSE on Intel,
+// NEON on ARM. The phases themselves stay double, as a float phase would drift from the plain path's.
+using Lanes = juce::dsp::SIMDRegister<float>;
+using LaneMask = Lanes::vMaskType;
+constexpr size_t laneCount = Lanes::size();
+static_assert (laneCount == 4);
+
+[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE splat (float value) noexcept
+{
+    return Lanes::expand (value);
+}
+
+// `a` where `mask` is set, else `b`.
+[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE select (LaneMask mask, Lanes a, Lanes b) noexcept
+{
+    return (a & mask) + (b & ~mask);
+}
+
+[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE divide (Lanes a, Lanes b) noexcept
+{
+#if JUCE_INTEL
+    return Lanes::fromNative (_mm_div_ps (a.value, b.value));
+#elif JUCE_ARM && JUCE_64BIT
+    return Lanes::fromNative (vdivq_f32 (a.value, b.value));
+#else
+    Lanes result;
+
+    for (size_t k = 0; k < laneCount; ++k)
+        result.set (k, a.get (k) / b.get (k));
+
+    return result;
+#endif
+}
+
+// Four phases, in float, then each moved on by its step and wrapped (a step is below half a cycle, so one subtraction
+// does), in double, in place. Kept in registers: putting the doubles together into floats through memory stalls.
+[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE advance (double* phases, const double* steps) noexcept
+{
+#if JUCE_INTEL
+    auto low = _mm_load_pd (phases);
+    auto high = _mm_load_pd (phases + 2);
+    const auto now = Lanes::fromNative (_mm_movelh_ps (_mm_cvtpd_ps (low), _mm_cvtpd_ps (high)));
+    const auto one = _mm_set1_pd (1.0);
+    low = _mm_add_pd (low, _mm_load_pd (steps));
+    high = _mm_add_pd (high, _mm_load_pd (steps + 2));
+    _mm_store_pd (phases, _mm_sub_pd (low, _mm_and_pd (_mm_cmpge_pd (low, one), one)));
+    _mm_store_pd (phases + 2, _mm_sub_pd (high, _mm_and_pd (_mm_cmpge_pd (high, one), one)));
+    return now;
+#elif JUCE_ARM && JUCE_64BIT
+    auto low = vld1q_f64 (phases);
+    auto high = vld1q_f64 (phases + 2);
+    const auto now = Lanes::fromNative (vcombine_f32 (vcvt_f32_f64 (low), vcvt_f32_f64 (high)));
+    const auto one = vdupq_n_f64 (1.0);
+    const auto wrapped = [&one] (float64x2_t x)
+    { return vsubq_f64 (x, vreinterpretq_f64_u64 (vandq_u64 (vcgeq_f64 (x, one), vreinterpretq_u64_f64 (one)))); };
+    vst1q_f64 (phases, wrapped (vaddq_f64 (low, vld1q_f64 (steps))));
+    vst1q_f64 (phases + 2, wrapped (vaddq_f64 (high, vld1q_f64 (steps + 2))));
+    return now;
+#else
+    Lanes now;
+
+    for (size_t k = 0; k < laneCount; ++k)
+    {
+        now.set (k, static_cast<float> (phases[k]));
+        phases[k] += steps[k];
+
+        if (phases[k] >= 1.0)
+            phases[k] -= 1.0;
+    }
+
+    return now;
+#endif
+}
+
+[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE floorOf (Lanes x) noexcept
+{
+    const auto whole = Lanes::truncate (x);
+    return whole - (splat (1.0f) & Lanes::greaterThan (whole, x));
+}
+
+[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE wrap (Lanes phase) noexcept
+{
+    return phase - floorOf (phase);
+}
+
+// sineOfCycles() in float: a Taylor series to the 11th power, within 1e-7.
+[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE sineOfCycles (Lanes c) noexcept
+{
+    auto r = wrap (c + splat (0.5f)) - splat (0.5f);
+    r = select (Lanes::greaterThan (r, splat (0.25f)), splat (0.5f) - r, r);
+    r = select (Lanes::lessThan (r, splat (-0.25f)), splat (-0.5f) - r, r);
+    const auto x = r * static_cast<float> (twoPi);
+    const auto x2 = x * x;
+    auto sum = splat (-2.5052108e-8f);
+    sum = sum * x2 + splat (2.7557319e-6f);
+    sum = sum * x2 + splat (-1.9841270e-4f);
+    sum = sum * x2 + splat (8.3333333e-3f);
+    sum = sum * x2 + splat (-1.6666667e-1f);
+    sum = sum * x2 + splat (1.0f);
+    return x * sum;
+}
+
+// polyblep::blep() and blamp(). Most samples have no lane within dt of the step, and skip the division.
+[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE blep (Lanes t, Lanes dt) noexcept
+{
+    const auto one = splat (1.0f);
+    const auto atStart = Lanes::lessThan (t, dt);
+    const auto atEnd = Lanes::greaterThan (t, one - dt);
+
+    if ((atStart | atEnd) == 0u)
+        return splat (0.0f);
+
+    const auto perDt = divide (one, dt);
+    const auto low = t * perDt;
+    const auto high = (t - one) * perDt;
+    return ((low + low - low * low - one) & atStart) + ((high * high + high + high + one) & atEnd);
+}
+
+[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE blamp (Lanes t, Lanes dt) noexcept
+{
+    const auto one = splat (1.0f);
+    const auto atStart = Lanes::lessThan (t, dt);
+    const auto atEnd = Lanes::greaterThan (t, one - dt);
+
+    if ((atStart | atEnd) == 0u)
+        return splat (0.0f);
+
+    const auto perDt = divide (one, dt);
+    const auto low = one - t * perDt;
+    const auto high = (t - one) * perDt + one;
+    const auto sixth = splat (1.0f / 6.0f);
+    return ((low * low * low * sixth) & atStart) + ((high * high * high * sixth) & atEnd);
 }
 
 [[nodiscard]] float dbToGain (float db) noexcept
@@ -415,14 +552,26 @@ public:
             Recent pitch;
             // The copies' state, kept local for the block: members could be overwritten by the stores to the output,
             // as far as the compiler knows, so it would load and store them every sample.
-            auto phases = m_phases;
-            auto reads = m_reads;
-            auto feedback = m_feedback;
-            auto lastValues = m_lastValues;
+            alignas (16) auto phases = m_phases;
+            alignas (16) CopyFloats reads = m_reads;
+            alignas (16) CopyFloats feedback = m_feedback;
+            alignas (16) CopyFloats lastValues = m_lastValues;
+            alignas (16) std::array<float, maxUnison> stepLanes {};
+            alignas (16) std::array<float, maxUnison> leftGains {};
+            alignas (16) std::array<float, maxUnison> rightGains {};
+
+            for (size_t i = 0; i < unison.count; ++i)
+            {
+                leftGains[i] = unison.gains[i][0];
+                rightGains[i] = unison.gains[i][1];
+            }
+
+            // Lanes past the last copy play nothing: zero gains, and a step of zero.
+            const auto groups = (unison.count + laneCount - 1) / laneCount;
             const auto starts = m_starts;
             auto lastFm = m_lastFm;
 
-            std::array<double, maxUnison> steps {};
+            alignas (16) std::array<double, maxUnison> steps {};
             std::array<int, maxUnison> levels {};
 
             for (int s = 0; s < context.numSamples; ++s)
@@ -437,6 +586,7 @@ public:
                     for (size_t i = 0; i < unison.count; ++i)
                     {
                         steps[i] = std::min (0.49, frequency * unison.ratios[i] / rate);
+                        stepLanes[i] = static_cast<float> (steps[i]);
                         levels[i] = wavetable::levelFor (steps[i], rate);
                     }
                 }
@@ -482,65 +632,56 @@ public:
                     float left = 0.0f;
                     float right = 0.0f;
 
-                    for (size_t i = 0; i < unison.count; ++i)
+                    const auto fmOffset = fmDepth * fmValue;
+
+                    if (resetHere)
                     {
-                        const auto offset = fmDepth * fmValue + feedbackDepth * feedback[i];
-                        double value = 0.0;
-
-                        if (resetHere)
+                        for (size_t i = 0; i < unison.count; ++i)
                         {
-                            // The copy restarts within the interval: it would have read `before` at that instant and
-                            // reads `after` there now. Its naive value carries on from the start, and polyBLEP rounds
-                            // the step off here and in the subsample before.
-                            const auto fraction = reset->second;
-                            const auto before = naive (
-                                shape, distort (wrap (phases[i] + fraction * steps[i] + offset), knee), levels[i]);
-                            const auto after = naive (shape, distort (wrap (starts[i] + offset), knee), levels[i]);
-                            const auto jump = isNoise (shape.waveform) ? 0.0 : after - before;
-                            phases[i] = wrap (starts[i] + (1.0 - fraction) * steps[i]);
-                            const auto t = distort (wrap (phases[i] + offset), knee);
-                            const auto x = 1.0 - fraction; // samples since the step
-                            value = (isNoise (shape.waveform) ? sample (shape, t, steps[i], levels[i], i)
-                                                              : naive (shape, t, levels[i]))
-                                    + jump / 2.0 * (x + x - x * x - 1.0);
-
-                            if (index > 0)
-                            {
-                                const auto y = -fraction; // the step, seen from the subsample before
-                                const auto earlier = static_cast<float> (jump / 2.0 * (y * y + y + y + 1.0));
-                                render[0][index - 1] += earlier * unison.gains[i][0];
-                                render[1][index - 1] += earlier * unison.gains[i][1];
-                            }
-
-                            reads[i] = t;
-                            phases[i] = wrap (phases[i] + steps[i]);
+                            const auto value = restart (shape, *reset, phases[i], starts[i], steps[i], levels[i], i,
+                                                        fmOffset + feedbackDepth * feedback[i], knee, foldAmount, index,
+                                                        reads[i], render, unison.gains[i]);
+                            feedback[i] = static_cast<float> (0.5 * (value + lastValues[i]));
+                            lastValues[i] = static_cast<float> (value);
+                            left += static_cast<float> (value) * unison.gains[i][0];
+                            right += static_cast<float> (value) * unison.gains[i][1];
                         }
-                        else
+                    }
+                    else if (unison.count == 1)
+                    {
+                        // One copy fills one lane of four: the scalar route is quicker.
+                        const auto value = copyAt (shape, phases[0], reads[0], fmOffset + feedbackDepth * feedback[0],
+                                                   steps[0], knee, foldAmount, levels[0]);
+                        phases[0] = wrap (phases[0] + steps[0]);
+                        feedback[0] = static_cast<float> (0.5 * (value + lastValues[0]));
+                        lastValues[0] = static_cast<float> (value);
+                        left = static_cast<float> (value) * unison.gains[0][0];
+                        right = static_cast<float> (value) * unison.gains[0][1];
+                    }
+                    else
+                    {
+                        auto lefts = splat (0.0f);
+                        auto rights = splat (0.0f);
+
+                        for (size_t group = 0; group < groups; ++group)
                         {
-                            // Phase modulation and distortion: the copy is read away from its phase. The polyBLEP
-                            // corrections then need how far the read point moved, which may be backwards (through zero).
-                            const auto t = distort (wrap (phases[i] + offset), knee);
-                            auto dt = steps[i];
-
-                            if (offset != 0.0 || knee < 0.5 || reads[i] != phases[i])
-                            {
-                                const auto moved = wrap (t - reads[i] + 0.5) - 0.5; // to the nearest cycle
-                                dt = std::clamp (std::abs (moved), 1.0e-9, 0.49);
-                            }
-
-                            value = sample (shape, t, dt, levels[i], i);
-                            reads[i] = t;
-                            phases[i] = wrap (phases[i] + steps[i]);
+                            const auto first = group * laneCount;
+                            const auto phase = advance (phases.data() + first, steps.data() + first);
+                            const auto value =
+                                copiesAt (shape, phase, Lanes::fromRawArray (reads.data() + first),
+                                          Lanes::fromRawArray (feedback.data() + first),
+                                          Lanes::fromRawArray (stepLanes.data() + first), static_cast<float> (fmOffset),
+                                          static_cast<float> (feedbackDepth), knee, foldAmount, first,
+                                          std::min (laneCount, unison.count - first), levels, reads.data() + first);
+                            const auto last = Lanes::fromRawArray (lastValues.data() + first);
+                            (splat (0.5f) * (value + last)).copyToRawArray (feedback.data() + first);
+                            value.copyToRawArray (lastValues.data() + first);
+                            lefts += value * Lanes::fromRawArray (leftGains.data() + first);
+                            rights += value * Lanes::fromRawArray (rightGains.data() + first);
                         }
 
-                        value = fold (value, foldAmount);
-
-                        // Feedback reads the average of the last two outputs, which keeps it from ringing at Nyquist.
-                        feedback[i] = 0.5 * (value + lastValues[i]);
-                        lastValues[i] = value;
-
-                        left += static_cast<float> (value) * unison.gains[i][0];
-                        right += static_cast<float> (value) * unison.gains[i][1];
+                        left = lefts.sum();
+                        right = rights.sum();
                     }
 
                     render[0][index] = left;
@@ -617,6 +758,8 @@ public:
     }
 
 private:
+    using CopyFloats = std::array<float, maxUnison>;
+
     // The per-sample modulated parameters, or nullptr where the parameter is not modulated.
     struct Signals
     {
@@ -780,8 +923,8 @@ private:
         for (size_t i = 0; i < unison.count; ++i)
         {
             auto phase = m_phases[i];
-            auto read = m_reads[i];
-            auto last = m_lastValues[i];
+            double read = m_reads[i];
+            double last = m_lastValues[i];
             auto previous = last;
             const auto [leftGain, rightGain] = unison.gains[i];
             double known = -1.0;
@@ -822,10 +965,144 @@ private:
             }
 
             m_phases[i] = phase;
-            m_reads[i] = read;
-            m_lastValues[i] = last;
-            m_feedback[i] = 0.5 * (last + previous);
+            m_reads[i] = static_cast<float> (read);
+            m_lastValues[i] = static_cast<float> (last);
+            m_feedback[i] = static_cast<float> (0.5 * (last + previous));
         }
+    }
+
+    // Four copies' values at one subsample of the full path, `count` of them real: each read at its phase moved by the
+    // FM and its feedback, bent by Phase distortion, band-limited by polyBLEP for how far its read point moved (which
+    // may be backwards, through zero), then folded. Their read points go to `readsOut`. The classic waveforms run in the
+    // lanes; noise and the tables one copy at a time.
+    [[nodiscard]] Lanes copiesAt (const Shape& shape, Lanes phase, Lanes read, Lanes feedback, Lanes step,
+                                  float fmOffset, float feedbackDepth, double knee, double foldAmount, size_t first,
+                                  size_t count, const std::array<int, maxUnison>& levels, float* readsOut) noexcept
+    {
+        // Noise reads no phase: its copies take turns at the generator.
+        if (isNoise (shape.waveform))
+        {
+            alignas (16) std::array<float, laneCount> values {};
+
+            for (size_t k = 0; k < count; ++k)
+                values[k] = static_cast<float> (fold (sample (shape, 0.0, 0.0, 0, first + k), foldAmount));
+
+            return Lanes::fromRawArray (values.data());
+        }
+
+        auto t = wrap (phase + splat (fmOffset) + feedback * feedbackDepth);
+
+        if (knee < 0.5)
+        {
+            const auto k = static_cast<float> (knee);
+            const auto half = splat (0.5f);
+            t = select (Lanes::lessThan (t, splat (k)), t * (0.5f / k), half + (t - splat (k)) * (0.5f / (1.0f - k)));
+        }
+
+        // A read point that hasn't moved is a copy's first sample: it steps as it will.
+        const auto moved = wrap (t - read + splat (0.5f)) - splat (0.5f);
+        const auto measured = Lanes::min (Lanes::max (Lanes::abs (moved), splat (1.0e-9f)), splat (0.49f));
+        const auto dt = select (Lanes::equal (moved, splat (0.0f)), Lanes::max (step, splat (1.0e-9f)), measured);
+        t.copyToRawArray (readsOut);
+        auto value = splat (0.0f);
+
+        switch (shape.waveform)
+        {
+            case Waveform::sine:
+                value = sineOfCycles (t);
+                break;
+
+            case Waveform::triangle:
+                value = splat (1.0f) - Lanes::abs (t - splat (0.5f)) * 4.0f
+                        + dt * 8.0f * (blamp (t, dt) - blamp (wrap (t + splat (0.5f)), dt));
+                break;
+
+            case Waveform::saw:
+                value = t * 2.0f - splat (1.0f) - blep (t, dt);
+                break;
+
+            case Waveform::pulse:
+            {
+                const auto width = static_cast<float> (shape.width);
+                value = select (Lanes::lessThan (t, splat (width)), splat (1.0f), splat (-1.0f)) + blep (t, dt)
+                        - blep (wrap (t - splat (width)), dt);
+                break;
+            }
+
+            case Waveform::noise:
+            case Waveform::custom:
+            case Waveform::wavetable:
+            case Waveform::pink:
+            case Waveform::brown:
+            {
+                alignas (16) std::array<float, laneCount> ts {};
+                alignas (16) std::array<float, laneCount> dts {};
+                alignas (16) std::array<float, laneCount> values {};
+                t.copyToRawArray (ts.data());
+                dt.copyToRawArray (dts.data());
+
+                for (size_t k = 0; k < count; ++k)
+                    values[k] = static_cast<float> (sample (shape, ts[k], dts[k], levels[first + k], first + k));
+
+                value = Lanes::fromRawArray (values.data());
+                break;
+            }
+        }
+
+        if (foldAmount > 0.0)
+        {
+            const auto drive = static_cast<float> (1.0 + foldGainRange * foldAmount);
+            const auto wet = static_cast<float> (std::min (1.0, foldWetRate * foldAmount));
+            value = value + (sineOfCycles (value * (0.25f * drive)) - value) * wet;
+        }
+
+        return value;
+    }
+
+    // copiesAt() for one copy, in double: its folded value; moves its read point on.
+    [[nodiscard]] double copyAt (const Shape& shape, double phase, float& read, double offset, double step, double knee,
+                                 double foldAmount, int level) noexcept
+    {
+        if (isNoise (shape.waveform))
+            return fold (sample (shape, 0.0, 0.0, 0, 0), foldAmount);
+
+        const auto t = distort (wrap (phase + offset), knee);
+        const auto moved = wrap (t - static_cast<double> (read) + 0.5) - 0.5;
+        const auto dt =
+            std::abs (moved) < 1.0e-7 ? std::max (step, 1.0e-9) : std::clamp (std::abs (moved), 1.0e-9, 0.49);
+        read = static_cast<float> (t);
+        return fold (sample (shape, t, dt, level, 0), foldAmount);
+    }
+
+    // A copy at the subsample Sync restarts it in: it would have read `before` at that instant and reads `after` there
+    // now. Its naive value carries on from the start, and polyBLEP rounds the step off here and in the subsample
+    // before, which is added into `render` at once. Returns the folded value; moves the phase and read point on.
+    [[nodiscard]] double restart (const Shape& shape, std::pair<int, double> reset, double& phase, double start,
+                                  double step, int level, size_t copy, double offset, double knee, double foldAmount,
+                                  size_t index, float& read, const std::array<float*, 2>& render,
+                                  const std::array<float, 2>& gains) noexcept
+    {
+        const auto fraction = reset.second;
+        const auto before = naive (shape, distort (wrap (phase + fraction * step + offset), knee), level);
+        const auto after = naive (shape, distort (wrap (start + offset), knee), level);
+        const auto jump = isNoise (shape.waveform) ? 0.0 : after - before;
+        phase = wrap (start + (1.0 - fraction) * step);
+        const auto t = distort (wrap (phase + offset), knee);
+        const auto x = 1.0 - fraction; // samples since the step
+        const auto value = (isNoise (shape.waveform) ? sample (shape, t, step, level, copy) : naive (shape, t, level))
+                           + jump / 2.0 * (x + x - x * x - 1.0);
+
+        if (index > 0)
+        {
+            const auto y = -fraction; // the step, seen from the subsample before
+            const auto earlier = static_cast<float> (jump / 2.0 * (y * y + y + y + 1.0));
+            render[0][index - 1] += earlier * gains[0];
+            render[1][index - 1] += earlier * gains[1];
+        }
+
+        read = static_cast<float> (t);
+        phase = wrap (phase + step);
+        return fold (value, foldAmount);
     }
 
     [[nodiscard]] static bool isNoise (Waveform waveform) noexcept
@@ -946,7 +1223,7 @@ private:
             const auto value = static_cast<double> (phases.unit());
             m_phases[i] = free ? value : wrap (start + golden * static_cast<double> (i) + randomness * value);
             m_starts[i] = m_phases[i];
-            m_reads[i] = m_phases[i];
+            m_reads[i] = static_cast<float> (m_phases[i]);
         }
     }
 
@@ -1053,10 +1330,12 @@ private:
 
     double m_sampleRate = 48000.0;
     std::array<double, maxUnison> m_phases {};
-    std::array<double, maxUnison> m_starts {};     // where each copy started, which Sync restarts it at (C3)
-    std::array<double, maxUnison> m_reads {};      // where each copy was last read, phase modulation included (C2)
-    std::array<double, maxUnison> m_feedback {};   // each copy's feedback signal: its last two outputs' average
-    std::array<double, maxUnison> m_lastValues {}; // and its last output
+    std::array<double, maxUnison> m_starts {}; // where each copy started, which Sync restarts it at (C3)
+    // Per copy, in float for the full path's lanes: where it was last read, phase modulation included (C2), its
+    // feedback signal (its last two outputs' average) and its last output.
+    CopyFloats m_reads {};
+    CopyFloats m_feedback {};
+    CopyFloats m_lastValues {};
     std::array<NoiseFilters, maxUnison> m_noises {};
     std::vector<double> m_frequencies; // the plain copies' frequency at each sample of a block
     float m_lastFm = 0.0f;             // the FM input's last base-rate sample

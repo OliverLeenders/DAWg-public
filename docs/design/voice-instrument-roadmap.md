@@ -329,7 +329,7 @@ and a port, which need no migration: a missing parameter takes its default.
 `dawg_tests "[.voice-bench]"` (tests/VoiceBenchTests.cpp), Release, on an i7-10875H at 48 kHz in 512-sample blocks.
 A share of one core; runs vary by about 10–20 %.
 
-**One Oscillator, one voice** (after the plain path and the decimator below):
+**One Oscillator, one voice** (after the plain path, the decimator and the lanes below):
 
 | Setting | ns/sample | Share of a core |
 |---|---|---|
@@ -341,7 +341,8 @@ A share of one core; runs vary by about 10–20 %.
 | Sync or Phase distortion (2×) | 62–70 | 0.3–0.34 % |
 | FM, Feedback or Fold (2×) | 92–110 | 0.44–0.53 % |
 | Sine, FM at 4× | 160–180 | 0.78–0.87 % |
-| Saw, Unison 8, Fold, 4× | 940–1070 | 4.5–5.1 % |
+| Sine with FM, or Saw with Sync, Unison 4 (2×) | 105–140 | 0.5–0.67 % |
+| Saw, Unison 8, Fold, 4× | 400–440 (940–1070 before the lanes) | 1.9–2.1 % |
 
 **Effects, one voice:** Filter Low-pass 12 at 77 ns/sample (100 swept), Ladder at 170 (swept or not), Comb at 32 (47
 swept), Formant at 39 (52 swept).
@@ -353,7 +354,7 @@ swept), Formant at 39 (52 swept).
 | Default voice graph (sine, ADSR, gain) | 8–10 % | 16–23 % |
 | Saw, Unison 8, Ladder with the ADSR on its cutoff | 33–35 % | 65–76 % |
 | FM pair (a sine modulator, 2×) | 17 % | 34 % (46–49 % before the decimator) |
-| Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 84–85 % | 170–173 % |
+| Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 63–65 % | 125–128 % (170–175 % before the lanes) |
 
 What follows:
 
@@ -370,7 +371,11 @@ What follows:
   copies rendered into and rounded its latency to whole samples with a further fractional delay; the oscillator now
   only decimates, with the same half-band filters, and filters one channel when every copy sits in the middle. A plain
   saw at 2× went from 85 to 25 ns a sample, and an FM pair at 32 voices from about 46 to 34 % of a core.
-* **Unison at 2× or 4× is now the cost of a heavy voice:** each copy's per-sample work at the high rate (FM, Fold,
-  Phase distortion, polyBLEP), not the filters. Rendering four copies at once with SIMD is the next step there.
+* **Unison copies with FM, Sync or shaping render four at a time** (SSE on Intel, NEON on ARM): the waveform, its
+  polyBLEP, Phase distortion and Fold in float lanes, the phases still in double so they keep in step with the plain
+  path's. Unison 8 with Fold at 4× went from about 950 to 420 ns a sample. Noise and the tables read one lane at a
+  time; a Sync restart, one copy at a time; a single copy keeps a scalar route, as it would fill one lane of four.
+  The lanes play within 7e-6 of the double path, except for the first few dozen samples of a copy with Phase
+  distortion, whose first read-point jump is measured slightly differently.
 * **The Ladder costs about twice the Low-pass,** with a tanh and four stages a sample; sweeping its cutoff adds
   nothing measurable.

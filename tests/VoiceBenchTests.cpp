@@ -396,6 +396,8 @@ TEST_CASE ("Oscillator: cost per sample of each mode", "[.voice-bench]")
         { "Saw, Sync (2x)", with ({ { "waveform", 2.0f } }), false, true },
         { "Saw, Fold (2x)", with ({ { "waveform", 2.0f }, { "fold", 50.0f } }) },
         { "Saw, Phase dist. (2x)", with ({ { "waveform", 2.0f }, { "phaseDistortion", 50.0f } }) },
+        { "Sine, FM, Unison 4 (2x)", with ({ { "waveform", 0.0f }, { "fmAmount", 50.0f }, { "unison", 4.0f } }), true },
+        { "Saw, Sync, Unison 4 (2x)", with ({ { "waveform", 2.0f }, { "unison", 4.0f } }), false, true },
         { "Saw, Unison 8, Fold, 4x",
           with ({ { "waveform", 2.0f }, { "unison", 8.0f }, { "fold", 50.0f }, { "quality", 2.0f } }) },
     };
