@@ -104,8 +104,7 @@ the top (or a button to add the Macros device), then a row of chips, one per mod
 ("LFO 1", "ADSR", "Expr", "Macros"), and "+" to add an LFO, ADSR or Note Expression. Clicking a chip opens that
 source's editor under the chips, one at a time: the LFO and ADSR panels, laid out for the column's width, Note
 Expression's outputs, and the macros' names, neutral positions, CC fields and targets. Sources are no longer cards in
-the strip. The column shows the track's own sources even while the strip is inside a component or voice graph (D4),
-as those levels' sources are wired in the graph view.
+the strip. Inside a component or voice graph the column shows that level's sources (MC17).
 
 **(MC13) Linking.** A modulated knob draws a thin ring outside its arc over the range its sources swing it (for a
 macro, also where it is now). Hovering a chip marks every parameter that source drives, wherever they are shown.
@@ -130,6 +129,16 @@ collapsed (D5).
 its modulation instead of its value, as Serum does: 160 px for a knob's whole travel, Shift ten times finer. With
 several modulations on the knob it is the one whose source is open in the modulation column, else the newest. The
 knob's tooltip says so; the ring follows the depth as it changes.
+
+**(MC17) The column follows the strip's level (2026-12-08).** In a large voice graph the sources' cards crowded the
+strip between the oscillators and filters, and their nodes and cables crowded the graph. So while the strip is inside a
+Voice Instrument or component, the column lists that level's sources: a header with the level's name, then a chip per
+source (any node of a source type, as in the track's graph), the editor of the one open, and "+" to add one there (the
+types a voice graph allows; Macros stays the track's). Dragging a chip onto a knob cables it in as at the track's
+level (MC13), since chip and knob are in one graph. The track's macro knobs stay at the top at every level. The strip
+shows no sources at any level, only the signal path. The graph view's **Signal only** switch hides the sources and
+their cables on the canvas, remembered with the layout. The open source's node is watched, so its panel draws what it
+plays.
 
 ## 3. Limits
 

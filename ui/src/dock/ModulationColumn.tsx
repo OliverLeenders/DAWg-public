@@ -6,8 +6,9 @@ import { DragNumber } from '../components/DragNumber';
 import { isModulationSource, nodeName } from '../components/chain';
 import { infoOf } from '../graph/nodeInfo';
 import { depthSpan, depthStep, formatDepth } from '../graph/params';
-import { ownerOf } from '../graph/voice';
+import { allowedInVoiceGraph, findNode, graphOf, ownerOf, runsPerVoice } from '../graph/voice';
 import { dispatch, useDawg } from '../store/store';
+import { useWatchNodes } from './analysis';
 import { MOD_COLUMN_WIDTH } from './deviceWidths';
 import { Knob } from './Knob';
 import { KeySelector } from './KeySelector';
@@ -20,8 +21,9 @@ import { panelFor } from './panels';
 import { IconButton } from '../ui/controls';
 import { Menu } from '../ui/overlays';
 
-// The dock's modulation column (docs/design/macros-and-modulation-column.md, MC11 to MC13): the track's macro knobs, a chip
-// per modulation source in its graph, and the editor of the one chosen. Sources are dragged from here onto any knob.
+// The dock's modulation column (docs/design/macros-and-modulation-column.md, MC11 to MC13, MC17): the track's macro knobs, a
+// chip per modulation source at the level the strip shows (the track's graph, or a Voice Instrument's or component's),
+// and the editor of the one chosen. Sources are dragged from here onto any knob of that level.
 
 const ADDABLE = [
   { type: NODE_TYPES.lfo, label: 'LFO' },
@@ -59,26 +61,35 @@ function chipLabel(node: GraphNode, all: GraphNode[]) {
   return node.type === NODE_TYPES.lfo || same.length > 1 ? `${base} ${same.indexOf(node) + 1}` : base;
 }
 
-/** Adds a source to the track's graph, left of its nodes where the graph view keeps sources. */
-function addSource(track: Track, type: string) {
-  const nodes = Object.values(track.graph.nodes);
+/** Adds a source to a level's graph (the track's, or the one `scope` holds), left of its nodes where the graph view keeps
+    sources. */
+function addSource(track: Track, type: string, scope?: number) {
+  const graph = graphOf(track, scope);
+  if (!graph) return;
+  const nodes = Object.values(graph.nodes);
   const x = Math.min(0, ...nodes.map((n) => n.x)) - 240;
   const y = Math.min(0, ...nodes.map((n) => n.y)) + nodes.filter(isModulationSource).length * 140;
-  dispatch({ command: 'addNode', args: { trackId: track.id, type, x, y } });
+  dispatch({ command: 'addNode', args: { trackId: track.id, ...(scope === undefined ? {} : { voiceNodeId: scope }), type, x, y } });
 }
 
 /** What the column's open source is while the Links chip is open (docs/design/parameter-linking.md, L16). */
 const LINKS_OPEN = -1;
 
-export function ModulationColumn({ track }: { track: Track }) {
+/** The column for a track, at the level the strip shows: the track's graph, or the graph a Voice Instrument or component
+    (`scope`) holds. The macros are the track's at every level. */
+export function ModulationColumn({ track, scope }: { track: Track; scope?: number }) {
   const types = useDawg((s) => s.nodeTypes);
+  const graph = graphOf(track, scope);
+  const owner = scope === undefined ? undefined : findNode(track, scope);
+  const perVoice = runsPerVoice(track, scope);
   const sources = useMemo(
     () =>
-      Object.values(track.graph.nodes)
-        .filter((n) => isModulationSource(n))
+      Object.values(graph?.nodes ?? {})
+        .filter((n) => isModulationSource(n) && types[n.type]?.userEditable !== false)
         .sort((a, b) => (a.type === NODE_TYPES.macros ? -1 : b.type === NODE_TYPES.macros ? 1 : a.id - b.id)),
-    [track],
+    [graph, types],
   );
+  const addable = perVoice ? ADDABLE.filter(({ type }) => allowedInVoiceGraph(type)) : ADDABLE;
   const macros = macrosOf(track);
   const openId = useModulationUi((s) => s.open[track.id]);
   const open = sources.find((n) => n.id === openId);
@@ -88,6 +99,8 @@ export function ModulationColumn({ track }: { track: Track }) {
   const mapping = useModulationUi((s) => (s.mapping?.trackId === track.id ? s.mapping.knob : null));
   const [adding, setAdding] = useState<{ x: number; y: number } | null>(null);
   const [menu, setMenu] = useState<{ node: GraphNode; x: number; y: number } | null>(null);
+  // The open source's panel draws what it plays (an LFO's phase, an ADSR's stage).
+  useWatchNodes(open ? [{ trackId: track.id, nodeId: open.id }] : []);
 
   // Escape ends Map mode.
   useEffect(() => {
@@ -107,6 +120,11 @@ export function ModulationColumn({ track }: { track: Track }) {
         <button className="mod-add-macros" onClick={() => addSource(track, NODE_TYPES.macros)} title="Eight knobs that each drive any parameters of this track">
           <Plus size={12} /> Add macros
         </button>
+      )}
+      {owner && (
+        <div className="mod-level" title={`The sources in ${nodeName(owner, types)}: they drive its devices${perVoice ? ', each voice on its own' : ''}`}>
+          {nodeName(owner, types)}
+        </div>
       )}
       <div className="mod-chips" onPointerLeave={() => modulationUi.hover(null)}>
         {sources.map((node) => (
@@ -162,19 +180,19 @@ export function ModulationColumn({ track }: { track: Track }) {
       {adding && (
         <>
           <Menu onClose={() => setAdding(null)} at={{ x: adding.x, y: adding.y }}>
-            {ADDABLE.map(({ type, label }) => (
+            {addable.map(({ type, label }) => (
               <button
                 key={type}
                 className="menu-item"
                 onClick={() => {
                   setAdding(null);
-                  addSource(track, type);
+                  addSource(track, type, scope);
                 }}
               >
                 {label}
               </button>
             ))}
-            {!macros && (
+            {!macros && scope === undefined && (
               <button
                 className="menu-item"
                 onClick={() => {

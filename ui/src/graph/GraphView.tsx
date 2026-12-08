@@ -32,7 +32,7 @@ import { detachment, graphAfter, insertionCables, makeRoom, ShakeDetector, type 
 import { PATCHES, patchCommand } from './patches';
 import { closesLoop, connectionProblem, feedbackChips, feedbackNodes, isLoopBack, loopNodePosition } from './validate';
 import { findNode, graphOf, ownerChain, runsPerVoice } from './voice';
-import { nodeName } from '../components/chain';
+import { isModulationSource, nodeName } from '../components/chain';
 import { DeviceMenu } from '../components/DeviceMenu';
 import { openInstrument } from '../components/instrumentWindow';
 import { HelpButton } from '../components/HelpMenu';
@@ -158,6 +158,12 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
     return ids;
   }, [nodes, hovered]);
   const focus = useMemo(() => focusOf(Object.values(graph.connections), focusIds), [graph, focusIds]);
+  // "Signal only" hides the modulation sources and their cables, so a large patch reads as its signal path.
+  const signalOnly = useLayout((s) => s.graphSignalOnly);
+  const hiddenIds = useMemo(
+    () => new Set(signalOnly ? Object.values(graph.nodes).filter(isModulationSource).map((n) => String(n.id)) : []),
+    [graph, signalOnly],
+  );
 
   const shownEdges = useMemo(() => {
     const gone = new Set(detached?.remove.map(edgeId));
@@ -193,11 +199,12 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
       // A cable's input end can be dragged to another port; its output end once it is selected, as a drag from an output otherwise makes a
       // new cable.
       const reconnectable: boolean | 'target' = e.selected ? true : 'target';
-      return { ...e, type: 'routed', reconnectable, data: { ...e.data, route, bends, onBends }, className: `${e.className} ${look}` };
+      const hidden = hiddenIds.has(e.source) || hiddenIds.has(e.target);
+      return { ...e, type: 'routed', hidden, reconnectable, data: { ...e.data, route, bends, onBends }, className: `${e.className} ${look}` };
     });
     // setBends only reads the track and scope, which a new Canvas comes with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edges, insertInto, detached, focus, routes, nodes, direction]);
+  }, [edges, insertInto, detached, focus, routes, nodes, direction, hiddenIds]);
 
   /** Stores a cable's bends from the canvas, or clears them (G9). */
   function setBends(cable: Connection, bends: Point[] | null) {
@@ -233,8 +240,13 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
   const anyBends = Object.values(graph.connections).some((c) => c.bends?.length);
 
   const shownNodes = useMemo(
-    () => nodes.map((n) => (focus && !focus.nodes.has(Number(n.id)) ? { ...n, className: 'faded' } : n.className ? { ...n, className: undefined } : n)),
-    [nodes, focus],
+    () =>
+      nodes.map((n) => {
+        const className = focus && !focus.nodes.has(Number(n.id)) ? 'faded' : undefined;
+        const hidden = hiddenIds.has(n.id);
+        return n.className === className && !!n.hidden === hidden ? n : { ...n, className, hidden };
+      }),
+    [nodes, focus, hiddenIds],
   );
 
   useEffect(() => {
@@ -1070,6 +1082,7 @@ export function GraphView() {
   const track = useGraphTrack();
   const direction = useLayout((s) => s.graphDirection);
   const snap = useLayout((s) => s.graphSnap);
+  const signalOnly = useLayout((s) => s.graphSignalOnly);
   const types = useDawg((s) => s.nodeTypes);
   const statuses = useDawg((s) => s.nodes);
   const graphScope = useUi((s) => s.graphScope);
@@ -1146,6 +1159,13 @@ export function GraphView() {
           </span>
         )}
         <span className="spacer" />
+        <Toggle
+          on={signalOnly}
+          onChange={layout.setGraphSignalOnly}
+          title="Signal only: hide the modulation sources and their cables (they stay in the dock's modulation column)"
+        >
+          Signal only
+        </Toggle>
         <Toggle on={snap} onChange={layout.setGraphSnap} title="Snap nodes and cable bends to the grid (hold Shift while dragging to skip it)">
           Snap
         </Toggle>

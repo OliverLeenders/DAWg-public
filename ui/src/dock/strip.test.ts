@@ -65,7 +65,7 @@ const types: Record<string, NodeTypeInfo> = {
 const base = [node(1, NODE_TYPES.sequencer), node(2, NODE_TYPES.mpeSynth), node(3, NODE_TYPES.gain), node(4, NODE_TYPES.trackOutput)];
 
 describe('the device strip', () => {
-  it('shows a simple chain in order, without its gain, and its modulation after it', () => {
+  it('shows a simple chain in order, without its gain or its modulation', () => {
     const t = track([...base, node(5, NODE_TYPES.eq), node(6, NODE_TYPES.delay), node(7, NODE_TYPES.lfo)], [
       [1, 2],
       [2, 6],
@@ -77,7 +77,6 @@ describe('the device strip', () => {
     const strip = stripDevices(t, types);
     expect(strip.simple).toBe(true);
     expect(strip.devices.map((n) => n.id)).toEqual([2, 6, 5]);
-    expect(strip.modulation.map((n) => n.id)).toEqual([7]);
   });
 
   it('shows the gain of a simple chain while something modulates it', () => {
@@ -149,6 +148,6 @@ describe('the device strip', () => {
       [7, 3, 1],
     ]);
     const strip = stripDevices(t, types);
-    expect(stripLinks(t, [...strip.devices, ...strip.modulation], types).map((l) => [l.from, l.to])).toEqual([[2, 3]]);
+    expect(stripLinks(t, [...strip.devices, t.graph.nodes['7']], types).map((l) => [l.from, l.to])).toEqual([[2, 3]]);
   });
 });

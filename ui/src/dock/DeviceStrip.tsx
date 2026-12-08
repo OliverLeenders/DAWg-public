@@ -1,4 +1,4 @@
-import { ChevronLeft, Code, CornerLeftUp, ExternalLink, Music, Plus, RotateCw, Waves } from 'lucide-react';
+import { ChevronLeft, Code, CornerLeftUp, ExternalLink, Music, Plus, RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NODE_TYPES, type GraphNode, type Track } from '../bridge/protocol';
 import { isInstrument, nodeName, reorderIndex, trackChain } from '../components/chain';
@@ -99,11 +99,12 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
   // The level shown, as a track of its own: a component's or Voice Instrument's graph, or the track's.
   const inner = scope === undefined ? undefined : graphOf(track, scope);
   const shown = useMemo(() => (inner ? { ...track, graph: inner } : track), [track, inner]);
-  // At the track's level, instruments are in the inspector and their own window, and sources in the modulation column
-  // (docs/design/macros-and-modulation-column.md, MC12, MC14); inside a component or Voice Instrument they stay here.
-  const { devices, modulation, simple } = useMemo(() => {
+  // Sources are in the modulation column at every level (docs/design/macros-and-modulation-column.md, MC12, MC17); at the
+  // track's level instruments are in the inspector and their own window (MC14), inside a component or Voice Instrument
+  // they stay here.
+  const { devices, simple } = useMemo(() => {
     const all = stripDevices(shown, types);
-    return scope === undefined ? { ...all, devices: all.devices.filter((n) => !isInstrument(n)), modulation: [] } : all;
+    return scope === undefined ? { ...all, devices: all.devices.filter((n) => !isInstrument(n)) } : all;
   }, [shown, types, scope]);
   const links = useMemo(() => (simple ? [] : stripLinks(shown, devices, types)), [simple, shown, devices, types]);
   const [hovered, setHovered] = useState<number | null>(null);
@@ -112,19 +113,14 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
     () => (hovered === null ? null : focusOf(Object.values(shown.graph.connections), new Set([hovered]))),
     [hovered, shown],
   );
-  // On a simple chain the order already shows the audio route, so hovering only marks modulation links (D2).
-  const modulationIds = new Set(modulation.map((n) => n.id));
-  const linkedTo = (id: number) =>
-    id !== hovered &&
-    hovered !== null &&
-    (focus?.nodes.has(id) ?? false) &&
-    (!simple || modulationIds.has(id) || modulationIds.has(hovered));
+  // On a simple chain the order already shows the audio route, so hovering marks nothing (D2).
+  const linkedTo = (id: number) => !simple && id !== hovered && hovered !== null && (focus?.nodes.has(id) ?? false);
   const collapseKey = (node: GraphNode) => `${projectPath}|${track.id}:${node.id}`;
   // "Collapse all except selected" (MC15): every card but the selected one, or the one right-clicked.
   const [stripMenu, setStripMenu] = useState<{ x: number; y: number } | null>(null);
   const collapseOthers = (keep: number | null) =>
     layout.setDevicesCollapsed(
-      [...devices, ...modulation].map((n) => ({ key: collapseKey(n), collapsed: n.id !== keep })),
+      devices.map((n) => ({ key: collapseKey(n), collapsed: n.id !== keep })),
     );
   // Adding and reordering only on a simple chain, where the order is the signal's route (D10). Indices are the
   // effects', as insertNode and reorderNode take them.
@@ -145,7 +141,7 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
   const selected = useUi((s) => (s.selectedNode?.trackId === track.id ? s.selectedNode.nodeId : null));
   const scroller = useRef<HTMLDivElement>(null);
   useScrollFade(scroller);
-  const ids = [...devices, ...modulation].map((n) => n.id).join(',');
+  const ids = devices.map((n) => n.id).join(',');
   const near = useCardsIn(scroller, ids, NEAR_MARGIN);
   const visible = useCardsIn(scroller, ids, '0px');
   const spans = useCardSpans(row, ids, links.length > 0);
@@ -190,7 +186,7 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
 
   // Plain knobs, plugin cards and collapsed cards draw no analysis.
   useWatchNodes(
-    [...devices, ...modulation]
+    devices
       .filter((n) => visible.has(n.id) && panelFor(n.type) && !collapsed.has(collapseKey(n)))
       .map((n) => ({ trackId: track.id, nodeId: n.id })),
   );
@@ -328,7 +324,7 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
     if (event.key !== 'Delete') return;
     const target = event.target as HTMLElement;
     if (target !== scroller.current && !target.closest('.device-card-header')) return;
-    const node = [...devices, ...modulation].find((n) => n.id === selected);
+    const node = devices.find((n) => n.id === selected);
     if (!node || !isRemovable(track, node)) return;
     event.preventDefault();
     removeDevice(track, node);
@@ -374,7 +370,7 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
           addToTrack(track, picked);
         }}
       >
-        {!chain && devices.length === 0 && modulation.length === 0 && (
+        {!chain && devices.length === 0 && (
           <p className="dock-empty strip-empty">{scope === undefined ? 'This track has no devices.' : 'Nothing in here yet.'}</p>
         )}
         <div className="strip-content">
@@ -436,12 +432,6 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
             ) : (
               devices.map((n) => card(n))
             )}
-            {modulation.length > 0 && (
-              <div className="strip-divider" title="Modulation: not in the signal path" aria-label="Modulation">
-                <Waves size={12} />
-              </div>
-            )}
-            {modulation.map((n) => card(n))}
           </div>
         </div>
         {picker && <PluginPicker kind={picker.kind} x={picker.x} y={picker.y} onPick={pick} onClose={() => setPicker(null)} />}

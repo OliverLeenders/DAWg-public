@@ -24,6 +24,8 @@ export interface Layout {
   graphDirection: GraphDirection;
   /** Whether nodes and cable bends snap to the graph's grid (docs/design/graph-grid-and-cables.md, G3). */
   graphSnap: boolean;
+  /** Whether the graph canvas hides modulation sources and their cables (macros-and-modulation-column.md, MC17). */
+  graphSignalOnly: boolean;
   /** The width of each node type's card in the device strip, once dragged (docs/design/device-strip.md, D5). */
   deviceWidths: Record<string, number>;
   /** The device strip's collapsed cards, as "<project path>|<track id>:<node id>" (D5), the latest last. */
@@ -53,6 +55,7 @@ const DEFAULTS: Layout = {
   dockHeight: 220,
   graphDirection: 'horizontal',
   graphSnap: true,
+  graphSignalOnly: false,
   deviceWidths: {},
   collapsedDevices: [],
   compressorSpan: 4,
@@ -99,6 +102,7 @@ export const layout = {
   setDockHeight: (height: number) => useLayout.setState({ dockHeight: clamp(height, LIMITS.dock) }),
   setGraphDirection: (graphDirection: GraphDirection) => useLayout.setState({ graphDirection }),
   setGraphSnap: (graphSnap: boolean) => useLayout.setState({ graphSnap }),
+  setGraphSignalOnly: (graphSignalOnly: boolean) => useLayout.setState({ graphSignalOnly }),
   /** Collapses a card in the device strip or opens it again. Only the latest are remembered, so the list can't grow without end. */
   toggleDeviceCollapsed: (key: string) =>
     useLayout.setState((s) => ({

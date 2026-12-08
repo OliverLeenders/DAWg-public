@@ -28,7 +28,7 @@ export function DeviceDock() {
     <div className="device-dock" style={{ height }}>
       <Splitter width={height} direction={-1} axis="y" onResize={layout.setDockHeight} className="splitter horizontal" />
       <div className="dock-row">
-        {track && <ModulationColumn key={`mod:${track.id}`} track={track} />}
+        {track && <ModulationColumn key={`mod:${track.id}`} track={track} scope={scope} />}
         {track ? (
           // The strip is a working area: sunk below the dock's panels, its cards raised on it (design-system.md, DS7).
           <div className="device-strip-area working-area">

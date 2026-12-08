@@ -3,12 +3,12 @@ import { isModulationSource, trackChain } from '../components/chain';
 import { cableId } from '../graph/layout';
 import { isLoopBack } from '../graph/validate';
 
-// What the device strip shows of a track (docs/design/device-strip.md, D1 to D3): its devices in signal order, the
-// cables between them for the route line, and its modulation sources after them, as they aren't in the signal path.
+// What the device strip shows of a track (docs/design/device-strip.md, D1 to D3): its devices in signal order and the
+// cables between them for the route line. Modulation sources aren't in the signal path: the modulation column has them
+// (docs/design/macros-and-modulation-column.md, MC17).
 
 export interface StripDevices {
   devices: GraphNode[];
-  modulation: GraphNode[];
   /** Whether the track's graph is a simple chain, where the strip may add and reorder devices (D10). */
   simple: boolean;
 }
@@ -72,9 +72,6 @@ function isModulated(track: Track, node: GraphNode, types: Record<string, NodeTy
 
 export function stripDevices(track: Track, types: Record<string, NodeTypeInfo>): StripDevices {
   const editable = (node: GraphNode) => types[node.type]?.userEditable !== false;
-  const modulation = Object.values(track.graph.nodes)
-    .filter((n) => isModulationSource(n) && editable(n))
-    .sort((a, b) => a.id - b.id);
   const chain = trackChain(track);
 
   if (chain) {
@@ -82,12 +79,12 @@ export function stripDevices(track: Track, types: Record<string, NodeTypeInfo>):
     const gain = chain.gain;
     const devices = [...chain.midiEffects, ...(chain.instrument ? [chain.instrument] : []), ...chain.effects];
     if (gain && isModulated(track, gain, types)) devices.push(gain);
-    return { devices, modulation, simple: true };
+    return { devices, simple: true };
   }
 
   // On a custom graph a Gain node is a device like any other.
   const devices = stripOrder(track, types).filter((n) => editable(n) || n.type === NODE_TYPES.gain);
-  return { devices, modulation, simple: false };
+  return { devices, simple: false };
 }
 
 /** The cables between the strip's devices, modulation left out. */
