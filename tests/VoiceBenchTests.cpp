@@ -122,9 +122,11 @@ struct EffectSetup
     const char* type;
     std::vector<std::pair<const char*, float>> settings;
     const char* swept = nullptr; // a parameter modulated per sample, swept slowly up and down its range
+    bool stereo = false;         // a second saw, at another pitch, on the right; else the same saw on both sides
 };
 
-// Nanoseconds per sample of one effect fed a saw, the fastest of five runs of 2 s in 512-sample blocks.
+// Nanoseconds per sample of one effect fed a saw on both channels (as a centred oscillator plays), or two saws, the
+// fastest of five runs of 2 s in 512-sample blocks.
 [[nodiscard]] double effectCost (const EffectSetup& setup)
 {
     auto node = NodeRegistry::builtin().create (setup.type);
@@ -144,7 +146,9 @@ struct EffectSetup
     StereoBuffer out (blockSize);
     const auto sweptIndex = setup.swept != nullptr ? node->descriptor().indexOfParam (setup.swept) : -1;
     const ParamInfo* swept = sweptIndex >= 0 ? &node->descriptor().params[static_cast<size_t> (sweptIndex)] : nullptr;
+    std::vector<float> right (blockSize);
     double phase = 0.0;
+    double rightPhase = 0.0;
     long long sampleIndex = 0;
     constexpr int blocks = static_cast<int> (2.0 * sampleRate / blockSize);
     auto best = std::numeric_limits<double>::max();
@@ -159,6 +163,8 @@ struct EffectSetup
             {
                 phase = std::fmod (phase + 110.0 / sampleRate, 1.0);
                 input[n] = static_cast<float> (0.5 * (2.0 * phase - 1.0));
+                rightPhase = std::fmod (rightPhase + 165.0 / sampleRate, 1.0);
+                right[n] = setup.stereo ? static_cast<float> (0.5 * (2.0 * rightPhase - 1.0)) : input[n];
 
                 if (swept != nullptr)
                 {
@@ -169,7 +175,7 @@ struct EffectSetup
                 }
             }
 
-            const std::array<AudioInput, 1> inputs { AudioInput { input.data(), input.data() } };
+            const std::array<AudioInput, 1> inputs { AudioInput { input.data(), right.data() } };
             std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0], out.channels()[1] } };
             const std::array modulated { ModulatedParam { static_cast<size_t> (std::max (sweptIndex, 0)),
                                                           sweep.data() } };
@@ -448,19 +454,29 @@ TEST_CASE ("Voice effects: cost per sample of the filters", "[.voice-bench]")
         { "Filter, Low-pass 12, swept", nodetype::filter, { { "mode", 0.0f }, { "resonance", 50.0f } }, "cutoff" },
         { "Filter, Ladder", nodetype::filter, { { "mode", 4.0f }, { "resonance", 50.0f } } },
         { "Filter, Ladder, swept", nodetype::filter, { { "mode", 4.0f }, { "resonance", 50.0f } }, "cutoff" },
-        { "Filter, Low-pass 12, 1x", nodetype::filter,
+        { "Filter, Low-pass 12, 1x",
+          nodetype::filter,
           { { "mode", 0.0f }, { "resonance", 50.0f }, { "oversampling", 0.0f } } },
-        { "Filter, Ladder, 1x", nodetype::filter,
+        { "Filter, Ladder, 1x",
+          nodetype::filter,
           { { "mode", 4.0f }, { "resonance", 50.0f }, { "oversampling", 0.0f } } },
-        { "Filter, Ladder, 4x", nodetype::filter,
+        { "Filter, Ladder, 4x",
+          nodetype::filter,
           { { "mode", 4.0f }, { "resonance", 50.0f }, { "oversampling", 2.0f } } },
+        { "Filter, Low-pass 12, stereo",
+          nodetype::filter,
+          { { "mode", 0.0f }, { "resonance", 50.0f } },
+          nullptr,
+          true },
+        { "Filter, Ladder, stereo", nodetype::filter, { { "mode", 4.0f }, { "resonance", 50.0f } }, nullptr, true },
         { "Comb, Feedback", nodetype::comb, { { "mode", 1.0f } } },
         { "Comb, Feedback, pitch swept", nodetype::comb, { { "mode", 1.0f } }, "pitch" },
         { "Formant", nodetype::formant, {} },
         { "Formant, vowel swept", nodetype::formant, {}, "vowel" },
     };
 
-    std::printf ("\nVoice effects, one voice, a 110 Hz saw in, 512-sample blocks at 48 kHz:\n");
+    std::printf ("\nVoice effects, one voice, a 110 Hz saw on both channels (stereo: 165 Hz on the right), 512-sample "
+                 "blocks at 48 kHz:\n");
 
     for (const auto& setup : setups)
     {

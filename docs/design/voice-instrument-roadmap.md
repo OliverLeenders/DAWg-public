@@ -397,6 +397,12 @@ What follows:
   oscillator decimates with the same half-bands. The Ladder works out what follows from its g once per 16 samples,
   keeps its state in locals, runs both channels in one loop so the processor overlaps their chains, and replaces
   `std::tanh` with a [9/8] Padé approximant within 7e-6 of it; its output stays within 1e-6 of what it was.
+* **Twin channels run once, for little.** A centred oscillator puts the same signal on both channels, so the Filter
+  checks whether they are equal to the bit, runs the left alone, copies it and gives the right channel the left's
+  state, which comes out the same as running both. It saves about 10 % on the Ladder (90 against 100 ns at 2×) and
+  nothing on the other modes at 2×: the two channels' chains were already overlapping, so the second came almost free.
+  Carrying mono through the voice graph when it compiles would save no more, and would need a recompile whenever
+  Unison changes; it was left out, as was the same check in Comb and Formant.
 * **Unison copies with FM, Sync or shaping render four at a time** (SSE on Intel, NEON on ARM): the waveform, its
   polyBLEP, Phase distortion and Fold in float lanes, the phases still in double so they keep in step with the plain
   path's. Unison 8 with Fold at 4× went from about 950 to 420 ns a sample. Noise and the tables read one lane at a

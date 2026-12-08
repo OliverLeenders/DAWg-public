@@ -19,6 +19,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -70,6 +71,14 @@ constexpr double smoothingSeconds = 0.02;
 [[nodiscard]] size_t outputChannels (const Node& node, const ProcessContext& context) noexcept
 {
     return node.descriptor().outputs[0].channels == adaptiveChannels ? static_cast<size_t> (context.channels) : 2;
+}
+
+// Whether a stereo input carries the same signal on both channels, to the bit: a centred oscillator, or a mono signal
+// on a stereo port. An effect can then run one channel, copy it to the other, and give the other channel's state the
+// first's, which comes out the same as running both and leaves both ready for when the channels part.
+[[nodiscard]] bool twinChannels (const AudioInput& in, int numSamples) noexcept
+{
+    return in[0] == in[1] || std::memcmp (in[0], in[1], static_cast<size_t> (numSamples) * sizeof (float)) == 0;
 }
 
 // Copies input 0 to output 0 (bypass).
@@ -1089,7 +1098,8 @@ private:
 
         const auto& in = context.audioInputs[0];
         const auto& out = context.audioOutputs[0];
-        const auto channels = static_cast<size_t> (context.channels);
+        const auto twin = context.channels == 2 && twinChannels (in, context.numSamples);
+        const auto channels = twin ? size_t { 1 } : static_cast<size_t> (context.channels);
         const auto count = static_cast<size_t> (context.numSamples);
         const auto shift = m_active;
         const auto rate = m_sampleRate * static_cast<double> (1 << shift);
@@ -1188,6 +1198,16 @@ private:
 
         if (oversampler != nullptr)
             oversampler->down ({ out[0], out[1] }, channels, count);
+
+        if (twin)
+        {
+            juce::FloatVectorOperations::copy (out[1], out[0], context.numSamples);
+
+            for (auto& stage : m_states)
+                stage[1] = stage[0];
+
+            m_ladders[1] = m_ladders[0];
+        }
 
         m_activeCutoff.store (cutoffSmoother.getCurrentValue(), std::memory_order_relaxed);
         m_activeResonance.store (static_cast<float> (resonance), std::memory_order_relaxed);

@@ -110,7 +110,8 @@ public:
                                             size_t count) noexcept;
 
     /**
-        Brings what up() returned back to `count` samples at the base rate in `to`.
+        Brings what up() returned back to `count` samples at the base rate in `to`. After a mono block the right
+        channel's state is the left's, ready for a stereo one.
     */
     void down (const std::array<float*, 2>& to, size_t channels, size_t count) noexcept;
 

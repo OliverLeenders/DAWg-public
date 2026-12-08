@@ -294,6 +294,13 @@ void Oversampler::down (const std::array<float*, 2>& to, size_t channels, size_t
         m_thiranIn[ch] = last;
         m_thiranOut[ch] = output;
     }
+
+    // A mono block leaves the right channel's delay where the left's is, as the half-bands do.
+    if (channels == 1)
+    {
+        m_thiranIn[1] = m_thiranIn[0];
+        m_thiranOut[1] = m_thiranOut[0];
+    }
 }
 
 } // namespace dawg

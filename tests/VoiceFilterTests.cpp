@@ -159,3 +159,72 @@ TEST_CASE ("Formant passes a vowel's formants and moves them with Shift", "[form
     INFO ("saw through A: " << level << " dB");
     CHECK_THAT (level, WithinAbs (0.0, 3.0));
 }
+
+TEST_CASE ("the Filter runs twin channels once and plays what it plays on each alone", "[filter]")
+{
+    // A stereo input whose channels are the same for half the time, then part: the Filter runs the twin half once and
+    // gives the right channel the left's state. Each channel must come out as it does run on its own, to the bit.
+    constexpr int block = 480;
+    constexpr int blocks = 40;
+    std::vector<float> left (block * blocks);
+    std::vector<float> right (left.size());
+
+    for (size_t n = 0; n < left.size(); ++n)
+    {
+        left[n] = static_cast<float> (0.5 * (2.0 * std::fmod (110.0 * static_cast<double> (n) / rate, 1.0) - 1.0));
+        right[n] = n < left.size() / 2 ? left[n] : static_cast<float> (0.4 * std::sin (0.02 * static_cast<double> (n)));
+    }
+
+    for (const auto& [mode, oversampling] :
+         { std::pair { 4.0f, 1.0f }, { 4.0f, 0.0f }, { 0.0f, 1.0f }, { 2.0f, 2.0f } })
+    {
+        INFO ("mode " << mode << ", oversampling " << oversampling);
+        const std::initializer_list<std::pair<const char*, float>> settings {
+            { "mode", mode }, { "resonance", 80.0f }, { "drive", 6.0f }, { "oversampling", oversampling }
+        };
+        const auto make = [&settings]
+        {
+            auto node = NodeRegistry::builtin().create (nodetype::filter);
+
+            for (const auto& [id, value] : settings)
+                node->params().set (static_cast<size_t> (node->descriptor().indexOfParam (id)), value);
+
+            node->prepare ({ rate, block });
+            return node;
+        };
+
+        auto stereo = make();
+        auto leftAlone = make();
+        auto rightAlone = make();
+        std::vector<float> outLeft (block);
+        std::vector<float> outRight (block);
+        std::vector<float> alone (block);
+
+        const auto run = [] (Node& node, const float* l, const float* r, float* outL, float* outR, int channels)
+        {
+            const std::array<AudioInput, 1> inputs { AudioInput { l, r } };
+            std::array<AudioOutput, 1> outputs { AudioOutput { outL, outR } };
+            ProcessContext context;
+            context.numSamples = block;
+            context.channels = channels;
+            context.audioInputs = inputs;
+            context.audioOutputs = outputs;
+            node.process (context);
+        };
+
+        auto same = true;
+
+        for (size_t b = 0; b < blocks; ++b)
+        {
+            const auto* l = left.data() + b * block;
+            const auto* r = right.data() + b * block;
+            run (*stereo, l, r, outLeft.data(), outRight.data(), 2);
+            run (*leftAlone, l, nullptr, alone.data(), nullptr, 1);
+            same = same && outLeft == alone;
+            run (*rightAlone, r, nullptr, alone.data(), nullptr, 1);
+            same = same && outRight == alone;
+        }
+
+        CHECK (same);
+    }
+}
