@@ -344,7 +344,8 @@ A share of one core; runs vary by about 10–20 %.
 | Sine with FM, or Saw with Sync, Unison 4 (2×) | 105–140 | 0.5–0.67 % |
 | Saw, Unison 8, Fold, 4× | 400–440 (940–1070 before the lanes) | 1.9–2.1 % |
 
-**Effects, one voice:** Filter Low-pass 12 at 77 ns/sample (100 swept), Ladder at 170 (swept or not), Comb at 32 (47
+**Effects, one voice, stereo:** the Filter at 2× (its default), Low-pass 12 at 46 ns/sample (49 swept; 77–100 before
+the half-bands below) and Ladder at 100–110 (170 before), 11 and 41 at 1×, Ladder at 4× 190 (340); Comb at 32 (47
 swept), Formant at 39 (52 swept).
 
 **Patches, held notes** (share of one core; the last column is the share of real time with the voices on every core
@@ -353,7 +354,7 @@ of a 16-thread machine, where the engine's pool has 8 threads besides the audio 
 | Patch | 16 voices | 32 voices | 32 voices, every core |
 |---|---|---|---|
 | Default voice graph (sine, ADSR, gain) | 4–5 % | 8–9 % (16–23 % before the voice-graph work) | 2–3 % |
-| Saw, Unison 8, Ladder with the ADSR on its cutoff | 24–26 % | 49–54 % (59–76 % before) | 11–12 % |
+| Saw, Unison 8, Ladder with the ADSR on its cutoff | 18 % | 36–37 % (49–54 % before the Ladder work, 59–76 % before that) | 8 % |
 | FM pair (a sine modulator, 2×) | 12–14 % | 24–28 % (46–49 % before the decimator) | 5–6 % |
 | Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 55–65 % | 117–129 % (170–175 % before the lanes) | 24 % |
 
@@ -389,6 +390,13 @@ What follows:
   copies rendered into and rounded its latency to whole samples with a further fractional delay; the oscillator now
   only decimates, with the same half-band filters, and filters one channel when every copy sits in the middle. A plain
   saw at 2× went from 85 to 25 ns a sample, and an FM pair at 32 voices from about 46 to 34 % of a core.
+* **The Filter's oversampling and Ladder cost about 60 % of what they did.** JUCE's oversampler ran each half-band's
+  allpasses with their state behind pointers and rounded its latency up through a delay line. `dawg::Oversampler`
+  (dawg/HalfBand.h) has the same filters, the same Thiran allpass for the latency, and so the same output to the bit at
+  2×, but runs the four allpass chains of a half-band (two paths, two channels) in the lanes of one register; the
+  oscillator decimates with the same half-bands. The Ladder works out what follows from its g once per 16 samples,
+  keeps its state in locals, runs both channels in one loop so the processor overlaps their chains, and replaces
+  `std::tanh` with a [9/8] Padé approximant within 7e-6 of it; its output stays within 1e-6 of what it was.
 * **Unison copies with FM, Sync or shaping render four at a time** (SSE on Intel, NEON on ARM): the waveform, its
   polyBLEP, Phase distortion and Fold in float lanes, the phases still in double so they keep in step with the plain
   path's. Unison 8 with Fold at 4× went from about 950 to 420 ns a sample. Noise and the tables read one lane at a

@@ -129,7 +129,6 @@ struct EffectSetup
 {
     auto node = NodeRegistry::builtin().create (setup.type);
     REQUIRE (node != nullptr);
-    node->prepare ({ sampleRate, blockSize });
 
     for (const auto& [id, value] : setup.settings)
     {
@@ -138,7 +137,8 @@ struct EffectSetup
         node->params().set (static_cast<size_t> (index), value);
     }
 
-    node->reset();
+    // Prepared once set, so a setting read when preparing (the Filter's oversampling) applies.
+    node->prepare ({ sampleRate, blockSize });
     std::vector<float> input (blockSize);
     std::vector<float> sweep (blockSize);
     StereoBuffer out (blockSize);
@@ -448,6 +448,12 @@ TEST_CASE ("Voice effects: cost per sample of the filters", "[.voice-bench]")
         { "Filter, Low-pass 12, swept", nodetype::filter, { { "mode", 0.0f }, { "resonance", 50.0f } }, "cutoff" },
         { "Filter, Ladder", nodetype::filter, { { "mode", 4.0f }, { "resonance", 50.0f } } },
         { "Filter, Ladder, swept", nodetype::filter, { { "mode", 4.0f }, { "resonance", 50.0f } }, "cutoff" },
+        { "Filter, Low-pass 12, 1x", nodetype::filter,
+          { { "mode", 0.0f }, { "resonance", 50.0f }, { "oversampling", 0.0f } } },
+        { "Filter, Ladder, 1x", nodetype::filter,
+          { { "mode", 4.0f }, { "resonance", 50.0f }, { "oversampling", 0.0f } } },
+        { "Filter, Ladder, 4x", nodetype::filter,
+          { { "mode", 4.0f }, { "resonance", 50.0f }, { "oversampling", 2.0f } } },
         { "Comb, Feedback", nodetype::comb, { { "mode", 1.0f } } },
         { "Comb, Feedback, pitch swept", nodetype::comb, { { "mode", 1.0f } }, "pitch" },
         { "Formant", nodetype::formant, {} },

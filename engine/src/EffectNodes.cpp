@@ -1,6 +1,7 @@
 #include "dawg/BuiltinNodes.h"
 #include "dawg/CompiledEngine.h"
 #include "dawg/Convolver.h"
+#include "dawg/HalfBand.h"
 #include "dawg/Modulation.h"
 #include "dawg/ModulationEffects.h"
 #include "dawg/NodeRegistry.h"
@@ -837,9 +838,6 @@ public:
     FilterNode()
         : EffectNode (filterDescriptor)
     {
-        for (size_t i = 0; i < m_oversamplers.size(); ++i)
-            m_oversamplers[i] = std::make_unique<juce::dsp::Oversampling<float>> (
-                2, i + 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
     }
 
     void prepare (const ProcessSpec& spec) override
@@ -847,9 +845,10 @@ public:
         m_sampleRate = spec.sampleRate;
         m_cutoff.reset (spec.sampleRate, smoothingSeconds);
         m_modulatedCutoff.reset (spec.sampleRate, modulatedCutoffSeconds);
+        m_ladderGains.assign (static_cast<size_t> (std::max (spec.maxBlockSize, 1) / coefficientInterval + 1), 0.0);
 
         for (auto& oversampler : m_oversamplers)
-            oversampler->initProcessing (static_cast<size_t> (std::max (spec.maxBlockSize, 1)));
+            oversampler.prepare (static_cast<size_t> (std::max (spec.maxBlockSize, 1)));
 
         m_choice.store (effectiveChoice());
         reset();
@@ -873,9 +872,7 @@ public:
     [[nodiscard]] int latencySamples() const noexcept override
     {
         const auto chosen = m_choice.load();
-        return chosen == 0 ? 0
-                           : static_cast<int> (
-                                 std::lround (m_oversamplers[static_cast<size_t> (chosen - 1)]->getLatencyInSamples()));
+        return chosen == 0 ? 0 : m_oversamplers[static_cast<size_t> (chosen - 1)].latency();
     }
 
     void reset() noexcept override
@@ -883,7 +880,7 @@ public:
         m_active = m_choice.load();
 
         for (auto& oversampler : m_oversamplers)
-            (*oversampler).reset(); // the oversampler's state, not the pointer
+            oversampler.reset();
 
         m_cutoff.setCurrentAndTargetValue (param (1));
         m_modulatedCutoff.setCurrentAndTargetValue (param (1));
@@ -910,33 +907,16 @@ public:
     }
 
     /**
-        One channel of the Ladder mode (E1): four zero-delay-feedback one-poles (Zavalishin, "The Art of VA Filter
-        Design", chapter 5), the feedback solved linearly and then sent through a tanh with the driven input. The output
-        is scaled by 1 + k, so the passband stays at the level of the other modes while the resonance rises.
+        tanh as a [9/8] Padé approximant (Lambert's continued fraction), held at ±1 beyond where it reaches it: within
+        7e-6 of std::tanh everywhere, and a fraction of its cost.
     */
-    struct LadderState
+    [[nodiscard]] static double ladderTanh (double x) noexcept
     {
-        std::array<double, 4> s {};
-
-        [[nodiscard]] float process (double x, double g, double k, double drive) noexcept
-        {
-            const auto big = g / (1.0 + g);
-            const auto big2 = big * big;
-            const auto sum = (1.0 - big) * (big2 * big * s[0] + big2 * s[1] + big * s[2] + s[3]);
-            const auto estimate = (big2 * big2 * drive * x + sum) / (1.0 + k * big2 * big2);
-            auto u = std::tanh (drive * x - k * estimate);
-
-            for (auto& state : s)
-            {
-                const auto v = (u - state) * big;
-                const auto y = v + state;
-                state = y + v;
-                u = y;
-            }
-
-            return static_cast<float> (u * (1.0 + k));
-        }
-    };
+        const auto x2 = x * x;
+        const auto numerator = x * (34459425.0 + x2 * (4729725.0 + x2 * (135135.0 + x2 * (990.0 + x2))));
+        const auto denominator = 34459425.0 + x2 * (16216200.0 + x2 * (945945.0 + x2 * (13860.0 + 45.0 * x2)));
+        return std::clamp (numerator / denominator, -1.0, 1.0);
+    }
 
     /**
         One stage's damping k. The stages' k multiply to the single stage's, so every slope has the same gain at the cutoff: -6 dB at
@@ -995,6 +975,82 @@ private:
 
     [[nodiscard]] int effectiveChoice() const noexcept { return m_inLoop.load() ? 0 : choice(); }
 
+    /**
+        The Ladder mode (E1), per channel: four zero-delay-feedback one-poles (Zavalishin, "The Art of VA Filter Design",
+        chapter 5), the feedback solved linearly and then sent through a tanh with the driven input. The output is
+        scaled by 1 + k, so the passband stays at the level of the other modes while the resonance rises.
+
+        `numSamples` base samples, each 1 << `shift` samples at the running rate, with the one-poles' g for each
+        coefficientInterval of them in m_ladderGains. What follows from g alone is worked out once an interval, and the
+        state is kept in locals for the block. Each sample is one long chain of dependent steps, so two channels run
+        side by side in the same loop, where the processor overlaps their chains.
+    */
+    template <size_t Channels>
+    void renderLadder (const std::array<const float*, 2>& source, const std::array<float*, 2>& destination,
+                       int numSamples, int shift, double k, double drive) noexcept
+    {
+        struct Poles
+        {
+            double s0, s1, s2, s3;
+        };
+
+        std::array<Poles, Channels> poles {};
+
+        for (size_t ch = 0; ch < Channels; ++ch)
+            poles[ch] = { m_ladders[ch][0], m_ladders[ch][1], m_ladders[ch][2], m_ladders[ch][3] };
+
+        const auto gain = 1.0 + k;
+
+        for (int from = 0; from < numSamples; from += coefficientInterval)
+        {
+            const auto g = m_ladderGains[static_cast<size_t> (from / coefficientInterval)];
+            const auto big = g / (1.0 + g);
+            const auto big2 = big * big;
+            const auto big3 = big2 * big;
+            const auto big4 = big2 * big2;
+            const auto rest = 1.0 - big;
+            const auto solve = 1.0 / (1.0 + k * big4);
+            const auto end = std::min (from + coefficientInterval, numSamples) << shift;
+
+            const auto step = [&] (double input, Poles& p) noexcept
+            {
+                const auto x = drive * input;
+                const auto estimate = (big4 * x + rest * (big3 * p.s0 + big2 * p.s1 + big * p.s2 + p.s3)) * solve;
+                auto u = ladderTanh (x - k * estimate);
+
+                auto v = (u - p.s0) * big;
+                u = v + p.s0;
+                p.s0 = u + v;
+                v = (u - p.s1) * big;
+                u = v + p.s1;
+                p.s1 = u + v;
+                v = (u - p.s2) * big;
+                u = v + p.s2;
+                p.s2 = u + v;
+                v = (u - p.s3) * big;
+                u = v + p.s3;
+                p.s3 = u + v;
+                return static_cast<float> (u * gain);
+            };
+
+            for (auto i = from << shift; i < end; ++i)
+            {
+                const auto left = step (static_cast<double> (source[0][i]), poles[0]);
+
+                if constexpr (Channels == 2)
+                {
+                    const auto right = step (static_cast<double> (source[1][i]), poles[1]);
+                    destination[1][i] = right;
+                }
+
+                destination[0][i] = left;
+            }
+        }
+
+        for (size_t ch = 0; ch < Channels; ++ch)
+            m_ladders[ch] = { poles[ch].s0, poles[ch].s1, poles[ch].s2, poles[ch].s3 };
+    }
+
     void render (const ProcessContext& context) noexcept override
     {
         const auto mode = static_cast<int> (std::lround (param (0)));
@@ -1014,7 +1070,7 @@ private:
             m_appliedSlope = -1;
 
             if (chosen > 0)
-                (*m_oversamplers[static_cast<size_t> (chosen - 1)]).reset();
+                m_oversamplers[static_cast<size_t> (chosen - 1)].reset();
         }
 
         if (slope != m_appliedSlope)
@@ -1043,18 +1099,17 @@ private:
         // step oversamples its one channel (docs/design/mono-ports.md, MP6).
         std::array<const float*, 2> source { in[0], in[1] };
         std::array<float*, 2> destination { out[0], out[1] };
-        juce::dsp::Oversampling<float>* oversampler = nullptr;
+        Oversampler* oversampler = nullptr;
 
         if (shift > 0)
         {
-            oversampler = m_oversamplers[static_cast<size_t> (shift - 1)].get();
-            auto up =
-                oversampler->processSamplesUp (juce::dsp::AudioBlock<const float> (source.data(), channels, count));
+            oversampler = &m_oversamplers[static_cast<size_t> (shift - 1)];
+            const auto up = oversampler->up (source, channels, count);
 
             for (size_t ch = 0; ch < channels; ++ch)
             {
-                source[ch] = up.getChannelPointer (ch);
-                destination[ch] = up.getChannelPointer (ch);
+                source[ch] = up[ch];
+                destination[ch] = up[ch];
             }
         }
 
@@ -1079,7 +1134,14 @@ private:
                     m_ladderG = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
                     m_svfKey = key;
                 }
-                else if (key != m_svfKey)
+
+                if (ladder)
+                {
+                    m_ladderGains[static_cast<size_t> (s / coefficientInterval)] = m_ladderG;
+                    continue;
+                }
+
+                if (key != m_svfKey)
                 {
                     for (int st = 0; st < numStages; ++st)
                     {
@@ -1101,17 +1163,13 @@ private:
                 }
             }
 
+            if (ladder)
+                continue;
+
             for (size_t ch = 0; ch < channels; ++ch)
                 for (int i = s << shift; i < (s + 1) << shift; ++i)
                 {
                     auto x = source[ch][i];
-
-                    if (ladder)
-                    {
-                        destination[ch][i] = m_ladders[ch].process (static_cast<double> (x), m_ladderG, ladderK,
-                                                                    static_cast<double> (drive));
-                        continue;
-                    }
 
                     if (saturate)
                         x = std::tanh (x * drive);
@@ -1123,12 +1181,13 @@ private:
                 }
         }
 
+        if (ladder && channels == 2)
+            renderLadder<2> (source, destination, context.numSamples, shift, ladderK, static_cast<double> (drive));
+        else if (ladder)
+            renderLadder<1> (source, destination, context.numSamples, shift, ladderK, static_cast<double> (drive));
+
         if (oversampler != nullptr)
-        {
-            const std::array<float*, 2> outputs { out[0], out[1] };
-            juce::dsp::AudioBlock<float> down (outputs.data(), channels, count);
-            oversampler->processSamplesDown (down);
-        }
+            oversampler->down ({ out[0], out[1] }, channels, count);
 
         m_activeCutoff.store (cutoffSmoother.getCurrentValue(), std::memory_order_relaxed);
         m_activeResonance.store (static_cast<float> (resonance), std::memory_order_relaxed);
@@ -1244,7 +1303,8 @@ private:
     std::array<SvfCoefficients, maxStages> m_svfs {};
     SvfKey m_svfKey;
     std::array<std::array<SvfState, 2>, maxStages> m_states {}; // per stage, then channel
-    std::array<LadderState, 2> m_ladders {};                    // the Ladder mode's, per channel
+    std::array<std::array<double, 4>, 2> m_ladders {};          // the Ladder mode's one-poles, per channel
+    std::vector<double> m_ladderGains;                          // its g for each coefficientInterval of a block
     double m_ladderG = 0.0;                                     // its one-poles' g, with the coefficients
     std::atomic<float> m_activeCutoff { 1000.0f };
     std::atomic<float> m_activeResonance { 20.0f };
@@ -1252,10 +1312,10 @@ private:
     std::atomic<float> m_activeSlope { 0.0f };
     std::atomic<float> m_activeMode { 0.0f };
     std::atomic<bool> m_hasModulationInput { false };
-    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> m_oversamplers; // 2x and 4x
-    std::atomic<int> m_choice { 1 };                                               // as last compiled
-    std::atomic<bool> m_inLoop { false };                                          // see setInLoop()
-    int m_active = 1;                                                              // audio thread
+    std::array<Oversampler, 2> m_oversamplers { Oversampler (1), Oversampler (2) }; // 2x and 4x
+    std::atomic<int> m_choice { 1 };                                                // as last compiled
+    std::atomic<bool> m_inLoop { false };                                           // see setInLoop()
+    int m_active = 1;                                                               // audio thread
 };
 
 // ---------------------------------------------------------------------------------------------------------

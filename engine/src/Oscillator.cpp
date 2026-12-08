@@ -1,5 +1,6 @@
 #include "dawg/BuiltinNodes.h"
 #include "dawg/CompiledEngine.h"
+#include "dawg/HalfBand.h"
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
 #include "dawg/PolyBlep.h"
@@ -327,87 +328,6 @@ static_assert (laneCount == 4);
     return std::pow (10.0f, db / 20.0f);
 }
 
-// One halving of the sample rate: the polyphase IIR half-band low-pass JUCE's oversampler uses (two cascades of
-// first-order allpasses, one a sample behind the other), with its coefficients, but only its decimating half. The
-// oscillator renders straight into the high-rate buffer, so there is nothing to upsample, and it needs no latency
-// rounded to whole samples, which JUCE does with a further fractional delay.
-class HalfBand
-{
-public:
-    HalfBand (float transitionWidth, float stopbandDb)
-    {
-        const auto design = juce::dsp::FilterDesign<float>::designIIRLowpassHalfBandPolyphaseAllpassMethod (
-            transitionWidth, stopbandDb);
-
-        for (int i = 0; i < design.directPath.size(); ++i)
-            m_alphas.push_back (design.directPath.getObjectPointer (i)->coefficients[0]);
-
-        // The delayed path's first section is the delay itself.
-        for (int i = 1; i < design.delayedPath.size(); ++i)
-            m_alphas.push_back (design.delayedPath.getObjectPointer (i)->coefficients[0]);
-
-        m_direct = m_alphas.size() - m_alphas.size() / 2;
-
-        for (auto& state : m_states)
-            state.assign (m_alphas.size(), 0.0f);
-    }
-
-    void reset() noexcept
-    {
-        for (auto& state : m_states)
-            std::ranges::fill (state, 0.0f);
-
-        m_delays = {};
-    }
-
-    // Halves `count` * 2 samples of a channel to `count` in `to`, which may be `from` itself.
-    void decimate (const float* from, float* to, size_t count, size_t channel) noexcept
-    {
-        auto* state = m_states[channel].data();
-        const auto* alphas = m_alphas.data();
-        const auto stages = m_alphas.size();
-        auto delay = m_delays[channel];
-
-        for (size_t i = 0; i < count; ++i)
-        {
-            auto direct = from[2 * i];
-            auto delayed = from[2 * i + 1];
-
-            for (size_t n = 0; n < m_direct; ++n)
-            {
-                const auto output = alphas[n] * direct + state[n];
-                state[n] = direct - alphas[n] * output;
-                direct = output;
-            }
-
-            for (auto n = m_direct; n < stages; ++n)
-            {
-                const auto output = alphas[n] * delayed + state[n];
-                state[n] = delayed - alphas[n] * output;
-                delayed = output;
-            }
-
-            to[i] = (delay + direct) * 0.5f;
-            delay = delayed;
-        }
-
-        m_delays[channel] = delay;
-    }
-
-    // Gives the right channel the left's state: after a mono block, both carried the same signal.
-    void copyLeftToRight() noexcept
-    {
-        m_states[1] = m_states[0];
-        m_delays[1] = m_delays[0];
-    }
-
-private:
-    std::vector<float> m_alphas;
-    size_t m_direct = 0;
-    std::array<std::vector<float>, 2> m_states;
-    std::array<float, 2> m_delays {};
-};
-
 class OscillatorNode final : public Node
 {
 public:
@@ -698,24 +618,12 @@ public:
 
         if (high)
         {
-            for (size_t channel = 0; channel < (mono ? 1u : 2u); ++channel)
-            {
-                if (shift == 2)
-                {
-                    m_quartering.decimate (render[channel], render[channel], 2 * count, channel);
-                    m_halving.decimate (render[channel], out[channel], count, channel);
-                }
-                else
-                {
-                    m_halving.decimate (render[channel], out[channel], count, channel);
-                }
-            }
+            const auto channels = mono ? 1u : 2u;
 
-            if (mono)
-            {
-                m_halving.copyLeftToRight();
-                m_quartering.copyLeftToRight();
-            }
+            if (shift == 2)
+                m_quartering.decimate ({ render[0], render[1] }, render, 2 * count, channels);
+
+            m_halving.decimate ({ render[0], render[1] }, { out[0], out[1] }, count, channels);
         }
 
         if (mono)
