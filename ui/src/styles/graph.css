@@ -40,14 +40,15 @@
 .graph-edge.modulation path.react-flow__edge-path { stroke: var(--mod); stroke-dasharray: 2 3; }
 .graph-edge.loop-back path.react-flow__edge-path { stroke: var(--warn); stroke-dasharray: 7 4; }
 .graph-edge.selected path.react-flow__edge-path { stroke: var(--text); stroke-width: 2; }
-/* Modulation stays in the background until it's looked at, and whatever's out of focus quietens. */
+/* Modulation stays in the background until it's looked at, and whatever's out of focus quietens: enough to pick out the
+   focus, not so much that a large patch can't be read around it. */
 .graph-edge { transition: opacity 0.12s; }
-.graph-edge.modulation { opacity: 0.3; }
+.graph-edge.modulation { opacity: 0.5; }
 .graph-edge.modulation.focused, .graph-edge.modulation.selected, .graph-edge.modulation:hover { opacity: 1; }
-.graph-edge.faded { opacity: 0.15; }
+.graph-edge.faded { opacity: 0.35; }
 /* Every fifth grid point (graph-grid-and-cables.md, G2). */
 .graph-canvas .react-flow__background.graph-grid-major { background-color: transparent; --xy-background-pattern-color: color-mix(in srgb, var(--text-faint) 60%, var(--bg)); }
-.react-flow__node.faded { opacity: 0.45; transition: opacity 0.12s; }
+.react-flow__node.faded { opacity: 0.75; transition: opacity 0.12s; }
 /* Only the visible path: the wider, invisible one around it is what the pointer hits. */
 .react-flow__node.dragging { opacity: 0.5; }
 /* Editing a cable (graph-grid-and-cables.md, G6): a wide grab line along each stretch, and the bends as small handles on a hovered or
