@@ -95,6 +95,8 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
   const [problem, setProblem] = useState<string | null>(null);
   const [alignMenu, setAlignMenu] = useState<DOMRect | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
+  // The selection the canvas last reported (onSelectionChange).
+  const lastSelection = useRef<string | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
   // The way around what it would cross of each cable without bends of its own, for where the nodes are now.
   const [routes, setRoutes] = useState<Map<string, Point[]>>(new Map());
@@ -129,6 +131,17 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
     // selectedNode only seeds the selection when the track changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph, types, statuses, direction, inside]);
+
+  // A node selected elsewhere (a card in the device strip, the inspector) becomes the canvas's selection too. Otherwise
+  // the canvas keeps the one it had and reports it back on its next change, and the strip scrolls back to it.
+  useEffect(() => {
+    if (selectedNode?.trackId !== track.id) return;
+    const id = String(selectedNode.nodeId);
+    setNodes((current) => {
+      if (!current.some((n) => n.id === id) || current.every((n) => !!n.selected === (n.id === id))) return current;
+      return current.map((n) => (!!n.selected === (n.id === id) ? n : { ...n, selected: n.id === id }));
+    });
+  }, [selectedNode, track.id]);
 
   const [edges, setEdges] = useState<Edge[]>([]);
   // The cable a dragged node would be inserted into if dropped now.
@@ -743,6 +756,11 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onSelectionChange={({ nodes: chosen }) => {
+          // The canvas reports its selection again whenever its nodes change, the same one included: only a new one is
+          // passed on, so a node selected in the strip meanwhile isn't taken back.
+          const reported = chosen.map((n) => n.id).sort().join(' ');
+          if (reported === lastSelection.current) return;
+          lastSelection.current = reported;
           const only = chosen.length === 1 ? chosen[0] : null;
           ui.selectNode(only ? { trackId: track.id, nodeId: Number(only.id) } : null);
         }}
