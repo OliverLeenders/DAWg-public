@@ -484,8 +484,8 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
         {limiting && <span className="graph-node-limit" title="This loop is at its limit" />}
         {node.type === NODE_TYPES.voiceInstrument && (
           <>
-            <span className="graph-node-voices" title="Sounding voices">
-              {voices}
+            <span className="graph-node-voices" title="Voices: sounding now / the most it plays at once">
+              {voices}/{Math.round(node.params.voices ?? 0)}
             </span>
             <button
               className="graph-node-button nodrag"

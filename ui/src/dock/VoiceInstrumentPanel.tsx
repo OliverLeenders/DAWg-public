@@ -29,7 +29,7 @@ export function VoiceInstrumentPanel({ track, node, info }: PanelProps) {
           {choice('glideMode', 'Glides')}
         </Section>
         <Section label="Unison">
-          <div className="osc-fields">{field('unison', 'Voices')}</div>
+          <div className="osc-fields">{field('unison', 'Count')}</div>
           {knob('unisonDetune')}
           {knob('unisonSpread')}
         </Section>

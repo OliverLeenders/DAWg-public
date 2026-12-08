@@ -43,6 +43,7 @@ import { Button, Segmented, Toggle } from '../ui/controls';
 import { dotOffset, firstPort, firstPortOf, GRID, MAJOR, snapLayout, snapNode } from './grid';
 import { align, type AlignKind, type AlignNode } from './align';
 import { Menu } from '../ui/overlays';
+import { VoiceHeader, voiceInstrumentOf } from './VoiceHeader';
 
 // The node graph view (docs/design/phase8-node-graph.md): the selected track's graph, or the master track's,
 // on a React Flow canvas, in place of the arrangement's timeline beside the track headers. Every edit is a model command; the canvas only keeps node positions locally while
@@ -1110,6 +1111,11 @@ export function GraphView() {
   const sink = inside ? NODE_TYPES.componentOutput : voiceGraph ? NODE_TYPES.voiceOutput : NODE_TYPES.trackOutput;
   // From the track's graph down to the one shown.
   const path = track && owner ? [...(ownerChain(track, owner.id) ?? []), owner] : [];
+  // The Voice Instrument whose voices the header shows, with its parameters (from the graph it sits in).
+  const voiceInstrument = voiceInstrumentOf(path);
+  const voiceInfo = track && voiceInstrument
+    ? infoOf(track.id, voiceInstrument, types, statuses, path[path.indexOf(voiceInstrument) - 1]?.component)
+    : undefined;
 
   const unreachable = track && graph
     ? (() => {
@@ -1166,6 +1172,7 @@ export function GraphView() {
             )}
           </nav>
         )}
+        {track && voiceInstrument && voiceInfo && <VoiceHeader track={track} node={voiceInstrument} params={voiceInfo.params} />}
         {unreachable > 0 && (
           <span className="graph-warning" title="They make no sound until they are connected">
             <TriangleAlert size={12} />
