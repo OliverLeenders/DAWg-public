@@ -403,6 +403,12 @@ What follows:
   nothing on the other modes at 2×: the two channels' chains were already overlapping, so the second came almost free.
   Carrying mono through the voice graph when it compiles would save no more, and would need a recompile whenever
   Unison changes; it was left out, as was the same check in Comb and Formant.
+* **Newer instruction sets don't pay yet** (measured 2026-12-08). The engine builds for SSE2. Built with AVX (VEX
+  encoding, SSE4.1's rounding), the oscillator and the filters came out the same within the runs' noise (Comb about
+  14 % faster, Fold with Unison 8 at 4× about 10 %, the rest within 5 % either way). Fused multiply-adds in the
+  half-bands, which are chains of dependent multiply-adds, gained 5–10 % at best, also within the noise. AVX2's other
+  gain, eight unison copies in one register, would need JUCE's 8-wide `SIMDRegister` and the oscillator's lanes
+  reworked, and the engine compiled twice with a choice at run time; none of it was done.
 * **Unison copies with FM, Sync or shaping render four at a time** (SSE on Intel, NEON on ARM): the waveform, its
   polyBLEP, Phase distortion and Fold in float lanes, the phases still in double so they keep in step with the plain
   path's. Unison 8 with Fold at 4× went from about 950 to 420 ns a sample. Noise and the tables read one lane at a
