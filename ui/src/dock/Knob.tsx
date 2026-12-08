@@ -135,6 +135,10 @@ type SlotProps = { track: Track; node: GraphNode; param: ParamDescriptor; label?
 /** The class a slot gets when its parameter does nothing in the current mode (1.8). */
 const inactiveClass = (node: GraphNode, param: ParamDescriptor) => (paramActive(node, param.id) ? '' : 'inactive');
 
+/** Whether a slot is locked: a parameter that does nothing in the current mode is dimmed and can't be dragged, clicked,
+    typed into or focused until the mode uses it (docs/design/design-system.md, 6.1, 6). */
+const locked = (node: GraphNode, param: ParamDescriptor) => !paramActive(node, param.id);
+
 /** A knob for a number, or a stepper for a whole number with a few values. Memoised: a panel redrawing for its
     analysis 30 times a second leaves its knobs alone. */
 export const Knob = memo(function Knob(props: SlotProps) {
@@ -148,7 +152,7 @@ function StepperSlot({ track, node, param, label }: SlotProps) {
   const value = Math.round(edit.value);
   const step = (by: number) => edit.set(Math.min(param.max, Math.max(param.min, value + by)));
   return (
-    <div className={`knob ${inactiveClass(node, param)}`}>
+    <div className={`knob ${inactiveClass(node, param)}`} inert={locked(node, param)}>
       <div className="stepper-slot">
         <button className="stepper-button" aria-label={`${name}: lower`} title={`${name}: lower`} disabled={value <= param.min} onClick={() => step(-1)}>
           <Minus size={12} />
@@ -177,7 +181,7 @@ export function ParamField({ track, node, param, label }: SlotProps) {
   // A frequency names its nearest note, and takes one typed (DS17).
   const note = noteHint(param, edit.value);
   return (
-    <label className={`param-field ${inactiveClass(node, param)}`} title={note ? `${param.name}: ${note}` : param.name}>
+    <label className={`param-field ${inactiveClass(node, param)}`} inert={locked(node, param)} title={note ? `${param.name}: ${note}` : param.name}>
       <MidiLearnable target={{ trackId: track.id, nodeId: node.id, param: param.id }}>
         <span className="param-field-label">{name}</span>
       </MidiLearnable>
@@ -225,6 +229,7 @@ function RotaryKnob({ track, node, param, label }: SlotProps) {
   return (
     <div
       className={`knob ${link.classes} ${marks.classes} ${inactiveClass(node, param)}`}
+      inert={locked(node, param)}
       title={
         edit.linking
           ? marks.title
@@ -409,7 +414,7 @@ export function SlotToggle({
   const edit = useParam(track, node, param);
   const on = edit.value >= 0.5;
   return (
-    <div className={`knob ${inactiveClass(node, param)}`}>
+    <div className={`knob ${inactiveClass(node, param)}`} inert={locked(node, param)}>
       <Toggle
         className="slot-toggle"
         on={on}
@@ -446,7 +451,7 @@ export function ChoiceSlot({
   if (segmentable(param)) {
     const pictures = allHaveGlyphs(param.choices);
     return (
-      <div className={`knob segmented-knob ${inactiveClass(node, param)}`}>
+      <div className={`knob segmented-knob ${inactiveClass(node, param)}`} inert={locked(node, param)}>
         <div className="segmented-slot" role="radiogroup" aria-label={name}>
           {param.choices.map((choice, i) => (
             <button
@@ -471,7 +476,7 @@ export function ChoiceSlot({
     );
   }
   return (
-    <div className={`knob ${inactiveClass(node, param)}`}>
+    <div className={`knob ${inactiveClass(node, param)}`} inert={locked(node, param)}>
       <select
         className="choice-slot"
         value={Math.round(edit.value)}

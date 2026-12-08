@@ -205,6 +205,7 @@ export function FilterPanel({ track, node, info }: PanelProps) {
   };
   const mode = param('mode');
   const slope = info.params.find((p) => p.id === 'slope');
+  const slopeActive = paramActive({ ...node, params: { ...node.params, mode: value('mode') } }, 'slope');
   const oversampling = info.params.find((p) => p.id === 'oversampling');
 
   return (
@@ -231,8 +232,8 @@ export function FilterPanel({ track, node, info }: PanelProps) {
             ))}
           </div>
           {slope && (
-            // The Ladder mode is always 24 dB/oct, so its slope is dimmed (voice-instrument-roadmap.md, E1).
-            <label className={`field ${paramActive({ ...node, params: { ...node.params, mode: value('mode') } }, 'slope') ? '' : 'inactive'}`}>
+            // The Ladder mode is always 24 dB/oct, so its slope is dimmed and locked (voice-instrument-roadmap.md, E1).
+            <label className={`field ${slopeActive ? '' : 'inactive'}`} inert={!slopeActive}>
               <span>Slope</span>
               <select
                 value={Math.round(value('slope'))}

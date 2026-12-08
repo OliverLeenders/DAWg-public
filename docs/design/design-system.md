@@ -336,7 +336,7 @@ modes.
 | Pressed / on | DS11 |
 | Focus (keyboard) | 2 px `--accent` outline, 1 px offset (as now) |
 | Disabled | `opacity: var(--disabled)`, no hover, `cursor: default` |
-| Inactive (doesn't apply in this mode, review 1.8) | label and value in `--text-faint`, arc dimmed, still draggable (6.1, 6) |
+| Inactive (doesn't apply in this mode, review 1.8) | label and value in `--text-faint`, arc dimmed, locked: `inert`, so it can't be dragged, clicked, typed into or focused (6.1, 6) |
 | Modulated | `--signal-mod` ring on a knob's arc, `--mod-ink` value; a mapped macro adds a dot |
 | Automated | value in `--automation-read` colour while playing back; the parameter name underlined |
 | MIDI learn | `--warn` outline, steady (pulsing only without reduced motion) |
@@ -458,8 +458,9 @@ higher, as the dock's cards already are, with outlines only where lightness can'
 4. **Sidechain:** its own pink, `--signal-key`, moved further from `--mod` (DS2).
 5. **Mixer track colour:** stays at the bottom of the strip, by the name. The eye goes to the names and the faders
    first, so the colour belongs there (DS16).
-6. **Inactive controls:** dimmed but still draggable; hidden only where a mode puts another control in its place
-   (DS12).
+6. **Inactive controls:** dimmed and locked (`inert`) until the mode uses them; hidden only where a mode puts another
+   control in its place (DS12). Changed 2026-12-08: they were draggable at first, so a value could be set before
+   switching the mode, but a dimmed control that still moves read as broken.
 7. **Where things live:** `ui/src/tokens.css`, components in `ui/src/ui/`, `styles.css` split by area as each area
    migrates, plain global CSS, hand-formatted.
 8. **Piano keyboard:** grey, so notes are the brightest thing in the roll (DS13).
@@ -705,7 +706,7 @@ and 9 follow per view and can run in parallel sessions once 4 has landed, each t
   pixel again (its row is centred, the gain field 68 px wide).
 * **Loose ends:** the Monaco editor's theme reads the tokens (`--syntax-*` added for its token colours); the audio
   editor's canvas sits in a `.working-area`; the mixer's arm circle is the track header's (10 px, 2.5 px stroke); a
-  `ParamField` shows a frequency's note in its tooltip; inactive controls are dimmed but still draggable (answer 6);
+  `ParamField` shows a frequency's note in its tooltip; inactive controls are dimmed (and, since 2026-12-08, locked; answer 6);
   `Popover` and `Menu` take `anchor="end"` to open upwards from a point, used by the Sampler's mapping menu.
 * **Not checked in the app:** the Sampler's mapping menu opening upwards (the templates have no sample on a pad) and the
   graph's "not connected" chip.

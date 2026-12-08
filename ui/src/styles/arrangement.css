@@ -35,7 +35,7 @@
 /* A parameter as a labelled field (Knob.tsx, ParamField). */
 .param-field { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-dim); }
 .param-field.inactive { opacity: 0.4; }
-/* Dimmed, still draggable: a value can be set before switching the mode that uses it (design-system.md, 6.1, 6). */
+/* Dimmed and locked (inert) until the mode uses it (design-system.md, 6.1, 6). */
 /* The Oscillator's panel: its sections side by side, wrapping onto a second row. */
 .osc-panel { display: block; }
 .osc-panel .osc-sections { display: grid; grid-template-columns: repeat(3, max-content); gap: var(--space-5) var(--space-7); align-content: start; }
