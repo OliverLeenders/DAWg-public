@@ -23,6 +23,7 @@ import { actions, dispatch, newGestureId, reportError, useDawg } from '../store/
 import { ui, useUi } from '../store/uiStore';
 import { layout, useLayout } from '../store/layoutStore';
 import { focusOf } from './focus';
+import { keytrackSlot } from './keytrack';
 import { GraphNodeView, inputHandle, outputHandle, portOf, type GraphFlowNode } from './GraphNodeView';
 import { chipFacing, layoutGraph, type MeasuredNode, type Point, type Side } from './layout';
 import { facing, translate } from './cables';
@@ -963,7 +964,20 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
           }
 
           feedbackBefore.current = feedbackNodes(graph);
-          dispatch({ command: 'connectOrCloseLoop', args: { trackId: track.id, ...scope, ...cable, ...loopNodePosition(graph, cable) } });
+          const connect: Command = { command: 'connectOrCloseLoop', args: { trackId: track.id, ...scope, ...cable, ...loopNodePosition(graph, cable) } };
+          // Note Expression's Pitch into an empty slot plays the node at the note's pitch.
+          const keytrack = keytrackSlot(from, cable.fromPort, to, cable.toPort, to && infoOf(track.id, to, types, statuses, inside));
+          if (!keytrack) {
+            dispatch(connect);
+            return;
+          }
+          dispatch({
+            command: 'batch',
+            args: {
+              label: 'Connect',
+              commands: [connect, { command: 'setModulation', args: { trackId: track.id, ...scope, nodeId: cable.toNode, port: cable.toPort, ...keytrack, active: true } }],
+            },
+          });
         }}
         onBeforeDelete={async (removed) => {
           deleteSelection(removed);

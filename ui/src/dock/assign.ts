@@ -1,4 +1,5 @@
 import { NODE_TYPES, type GraphNode, type Track } from '../bridge/protocol';
+import { keytrackSlot } from '../graph/keytrack';
 import { infoOf } from '../graph/nodeInfo';
 import { findNode, graphOf, ownerOf } from '../graph/voice';
 import { dispatch, reportError, useDawg } from '../store/store';
@@ -39,13 +40,16 @@ export function assignSource(track: Track, source: DraggedSource, node: GraphNod
   }
 
   const scope = owner ? { voiceNodeId: owner.id } : {};
+  // Note Expression's Pitch on a Pitch knob plays the node at the note's pitch: full depth, as a cable to the slot gives.
+  const from = graph.nodes[String(source.nodeId)];
+  const keytracks = param === 'pitch' && keytrackSlot(from, source.port, { ...node, modulations: {} }, port, info)?.param === param;
   dispatch({
     command: 'batch',
     args: {
       label: 'Modulate',
       commands: [
         { command: 'connect', args: { trackId: track.id, ...scope, fromNode: source.nodeId, fromPort: source.port, toNode: node.id, toPort: port } },
-        { command: 'setModulation', args: { trackId: track.id, ...scope, nodeId: node.id, port, param, depth: DEFAULT_DEPTH } },
+        { command: 'setModulation', args: { trackId: track.id, ...scope, nodeId: node.id, port, param, depth: keytracks ? 1 : DEFAULT_DEPTH } },
       ],
     },
   });
