@@ -130,12 +130,14 @@ export function Popover({ onClose, at, anchor = 'start', className = '', style, 
 /** Which of a menu's submenus is open: one at a time, per level. */
 const OpenSubmenu = createContext<{ open: string | null; setOpen: (id: string | null) => void } | null>(null);
 
-/** A menu level's submenus: the one open closes when the pointer moves onto another item of the level. */
+/** A menu level's submenus: the one open closes when the pointer moves onto another item of the level. Only onto an
+    item: on its way to the submenu the pointer crosses the level's padding and, in a menu that scrolls, its scroll bar,
+    and those leave it open. */
 function useSubmenuLevel() {
   const [open, setOpen] = useState<string | null>(null);
   const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    const target = e.target as HTMLElement;
-    if (open !== null && target.closest('[role="menu"]') === e.currentTarget && !target.closest('.submenu')) setOpen(null);
+    const item = (e.target as HTMLElement).closest('button, input, [role="menuitem"]');
+    if (open !== null && item && item.closest('[role="menu"]') === e.currentTarget && !item.closest('.submenu')) setOpen(null);
   };
   return { value: { open, setOpen }, onPointerMove };
 }
