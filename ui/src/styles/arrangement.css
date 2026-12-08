@@ -46,6 +46,21 @@
 .osc-panel .osc-table.dropping { border-color: var(--accent); }
 .osc-panel .osc-table-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .osc-panel .osc-table-name.missing { color: var(--danger); }
+/* In a card, the sections take as many rows as its height has room for, so nothing is cut off at the dock's default
+   height (design-system.md, DS14): one row of eight, the Custom cycle or the Wavetable's source beside them, or two rows
+   of four; the card widens to fit (panelMinWidth.ts). A section is 89 px tall, rows 12 px apart. */
+@container (max-height: 199px) {
+  .osc-panel { display: flex; align-items: flex-start; gap: var(--space-7); }
+  .osc-panel .osc-sections { grid-template-columns: repeat(8, max-content); }
+  /* The cycle's presets on one line, a lower canvas and the hint on one line, as the LFO's panel has it. */
+  .osc-panel .osc-shape { margin-top: 0; flex: none; width: 340px; }
+  .osc-panel .osc-shape .lfo-shape-canvas { height: 64px; }
+  .osc-panel .osc-shape .lfo-shape-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .osc-panel .osc-table { margin-top: 0; flex: none; }
+}
+@container (min-height: 200px) and (max-height: 299px) {
+  .osc-panel .osc-sections { grid-template-columns: repeat(4, max-content); }
+}
 .global-switches .switch { width: 18px; height: var(--control-s); font-size: var(--text-xs); }
 .global-switches .switch:disabled { cursor: default; opacity: 0.55; }
 .global-switches .switch:disabled:hover { border-color: var(--border); color: var(--text-dim); }
