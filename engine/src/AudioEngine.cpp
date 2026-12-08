@@ -2129,9 +2129,10 @@ void AudioEngine::renderChunk (const CompiledEngine& engine, std::span<float* co
     //
     // On the pool, each track renders once the tracks that fill its buses have, and every bus and the master mix sum
     // their inputs in track order, so the result is identical to rendering one track at a time
-    // (docs/design/phase2-engine.md, 5.6).
-    const auto parallel =
-        m_parallelTracks.load() && m_workerPool != nullptr && m_workerPool->workers() > 0 && engine.tracks.size() > 1;
+    // (docs/design/phase2-engine.md, 5.6). A lone track runs there too when it has pieces for the other threads: a Voice
+    // Instrument's voices.
+    const auto parallel = m_parallelTracks.load() && m_workerPool != nullptr && m_workerPool->workers() > 0
+                          && (engine.tracks.size() > 1 || (engine.tracks.size() == 1 && engine.tracks[0].splitsWork));
     const auto taps = std::span<const std::array<float*, 2>> (tapChannels.data(), numTaps);
 
     if (parallel)

@@ -787,6 +787,12 @@ struct CompiledTrack
     std::vector<CompiledLink> links;
 
     /**
+        A node in the track hands pieces of its work to ProcessContext::parallel (a Voice Instrument, its voices): the
+        engine's threads run even when it is the only track.
+    */
+    bool splitsWork = false;
+
+    /**
         Groups and returns: the bus the members or sends are summed into, which feeds the track's chain; -1 for other
         tracks (docs/design/groups-and-sends.md, R6).
     */

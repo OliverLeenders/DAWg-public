@@ -373,34 +373,43 @@ TEST_CASE ("starting in the middle of a note chases it into a voice", "[voice][e
     CHECK_THAT (static_cast<double> (crossings) / 2.0 / 0.25, WithinAbs (440.0, 6.0));
 }
 
+namespace
+{
+// Adds a second track playing `notes` through a Voice Instrument with the default voice graph.
+[[nodiscard]] Project addSecondTrack (Project project, const std::vector<juce::var>& notes)
+{
+    project = apply (project, "addTrack", { { "name", "B" } });
+    const auto other = project.tracks.back()->id;
+    project = apply (project, "addClip", { { "trackId", other }, { "start", 0 }, { "length", 4 * ticksPerBeat } });
+    const auto otherClip = project.findTrack (other)->clips.back()->id;
+
+    for (const auto& note : notes)
+        project = apply (project, "addNotes", { { "clipId", otherClip }, { "notes", list ({ note }) } });
+
+    const auto synth = nodeOfType (project.findTrack (other)->graph, nodetype::mpeSynth).id;
+    return apply (project, "convertToVoiceGraph", { { "trackId", other }, { "nodeId", synth } });
+}
+} // namespace
+
 TEST_CASE ("voices rendering at once play exactly what they play one after another", "[voice][engine]")
 {
-    // More notes than voices on two Voice Instrument tracks, so the pool runs both at once: voices start mid-block, are
-    // stolen and fade, and end after their release, each on whichever thread takes it.
+    // More notes than voices on one Voice Instrument track, then on two: voices start mid-block, are stolen and fade,
+    // and end after their release, each on whichever thread takes it.
     std::vector<juce::var> notes;
     notes.reserve (24);
 
     for (int i = 0; i < 24; ++i)
         notes.push_back (noteArgs (i * ticksPerBeat / 6, (i % 3 + 1) * ticksPerBeat / 2, 40 + (i * 7) % 36));
 
-    const auto renderWith = [&notes] (bool parallel)
+    const auto renderWith = [&notes] (bool parallel, bool twoTracks)
     {
         VoiceRig rig ({});
 
         for (const auto& note : notes)
             rig.project = apply (rig.project, "addNotes", { { "clipId", rig.clipId }, { "notes", list ({ note }) } });
 
-        rig.project = apply (rig.project, "addTrack", { { "name", "B" } });
-        const auto other = rig.project.tracks.back()->id;
-        rig.project =
-            apply (rig.project, "addClip", { { "trackId", other }, { "start", 0 }, { "length", 4 * ticksPerBeat } });
-        const auto otherClip = rig.project.findTrack (other)->clips.back()->id;
-
-        for (const auto& note : notes)
-            rig.project = apply (rig.project, "addNotes", { { "clipId", otherClip }, { "notes", list ({ note }) } });
-
-        const auto synth = nodeOfType (rig.project.findTrack (other)->graph, nodetype::mpeSynth).id;
-        rig.project = apply (rig.project, "convertToVoiceGraph", { { "trackId", other }, { "nodeId", synth } });
+        if (twoTracks)
+            rig.project = addSecondTrack (rig.project, notes);
 
         rig.engine.setParallelTracks (parallel);
         rig.start();
@@ -430,12 +439,16 @@ TEST_CASE ("voices rendering at once play exactly what they play one after anoth
         return std::pair { left, right };
     };
 
-    const auto [serialLeft, serialRight] = renderWith (false);
-    const auto [parallelLeft, parallelRight] = renderWith (true);
+    for (const auto twoTracks : { false, true })
+    {
+        INFO ((twoTracks ? "two tracks" : "one track"));
+        const auto [serialLeft, serialRight] = renderWith (false, twoTracks);
+        const auto [parallelLeft, parallelRight] = renderWith (true, twoTracks);
 
-    CHECK (peak (serialLeft, 0, serialLeft.size()) > 0.01f);
-    CHECK (serialLeft == parallelLeft);
-    CHECK (serialRight == parallelRight);
+        CHECK (peak (serialLeft, 0, serialLeft.size()) > 0.01f);
+        CHECK (serialLeft == parallelLeft);
+        CHECK (serialRight == parallelRight);
+    }
 }
 
 TEST_CASE ("a track running ahead of the playhead starts a looped note once", "[voice][engine][loop]")

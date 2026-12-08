@@ -347,19 +347,25 @@ A share of one core; runs vary by about 10–20 %.
 **Effects, one voice:** Filter Low-pass 12 at 77 ns/sample (100 swept), Ladder at 170 (swept or not), Comb at 32 (47
 swept), Formant at 39 (52 swept).
 
-**Patches, held notes:**
+**Patches, held notes** (share of one core; the last column is the share of real time with the voices on every core
+of a 16-thread machine, where the engine's pool has 8 threads besides the audio thread):
 
-| Patch | 16 voices | 32 voices |
-|---|---|---|
-| Default voice graph (sine, ADSR, gain) | 5 % | 8–9 % (16–23 % before the voice-graph work) |
-| Saw, Unison 8, Ladder with the ADSR on its cutoff | 25 % | 51 % (59–76 % before) |
-| FM pair (a sine modulator, 2×) | 14 % | 28 % (46–49 % before the decimator) |
-| Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 56–65 % | 125–129 % (170–175 % before the lanes) |
+| Patch | 16 voices | 32 voices | 32 voices, every core |
+|---|---|---|---|
+| Default voice graph (sine, ADSR, gain) | 4–5 % | 8–9 % (16–23 % before the voice-graph work) | 2–3 % |
+| Saw, Unison 8, Ladder with the ADSR on its cutoff | 24–26 % | 49–54 % (59–76 % before) | 11–12 % |
+| FM pair (a sine modulator, 2×) | 12–14 % | 24–28 % (46–49 % before the decimator) | 5–6 % |
+| Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 55–65 % | 117–129 % (170–175 % before the lanes) | 24 % |
 
 What follows:
 
 * **32 voices is the right maximum** (open question 2). Cost grows in step with the voice count, and a rich patch
   already takes most of a core at 16 voices; only a plain patch could afford more.
+* **The voices render on every core.** A Voice Instrument hands its playing voices to the engine's threads
+  (`ProcessContext::parallel`), but the threads only ran with more than one track, so a project of one Voice
+  Instrument rendered them all on the audio thread. A track with a Voice Instrument now runs on the threads even
+  alone (`CompiledTrack::splitsWork`), and the heaviest patch at 32 voices takes about a quarter of real time instead
+  of more than all of it. The voices are summed in slot order either way, so the result is the same to the bit.
 * **Unison and oversampling multiply:** every copy is rendered at the oversampled rate, so Unison 8 at 4× costs about
   32 plain copies. A heavy patch's voice count is mostly set by these two.
 * **A plain oscillator was slow for what it did:** 40–60 ns a sample for one sine. Without FM, Feedback, Sync or

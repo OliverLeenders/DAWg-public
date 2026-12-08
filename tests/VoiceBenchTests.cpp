@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <functional>
 #include <limits>
+#include <thread>
 #include <vector>
 
 // What the voice instrument costs (docs/design/voice-instrument-roadmap.md, open question 2): one Oscillator in each of
@@ -281,9 +282,11 @@ struct PatchRig
         return static_cast<int> (node->meters()["voices"]);
     }
 
-    // The time 4 s of output take to render, as a share of real time, after half a second to settle.
-    [[nodiscard]] double realTimeShare()
+    // The time 4 s of output take to render, as a share of real time, after half a second to settle: on one core, or
+    // with the voices spread over the engine's threads.
+    [[nodiscard]] double realTimeShare (bool everyCore = false)
     {
+        engine.setParallelTracks (everyCore);
         engine.setEngine (compiler.compile (project, spec));
         engine.play();
         wavetable::Builder::shared().waitIdle();
@@ -415,23 +418,26 @@ TEST_CASE ("Oscillator: cost per sample of each mode", "[.voice-bench]")
 
 TEST_CASE ("Voice Instrument: cost of a few patches at 16 and 32 voices", "[.voice-bench]")
 {
-    std::printf ("\nVoice Instrument patches, held notes, 512-sample blocks at 48 kHz (share of one core):\n");
+    std::printf ("\nVoice Instrument patches, held notes, 512-sample blocks at 48 kHz (share of one core; the last "
+                 "column is the share of real time with the voices on every core, %u threads):\n",
+                 std::thread::hardware_concurrency());
 
     for (const auto& patch : patches())
     {
-        double shares[2] {};
+        double shares[3] {};
 
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 3; ++i)
         {
             const auto count = i == 0 ? 16 : static_cast<int> (VoiceAllocator::maxVoices);
             PatchRig rig (count);
             patch.build (rig);
-            shares[i] = rig.realTimeShare();
+            shares[i] = rig.realTimeShare (i == 2);
             CHECK (rig.activeVoices() == count);
         }
 
-        std::printf ("  %-48s 16 voices %6.2f %%   32 voices %6.2f %%   per voice %5.3f %%\n", patch.name,
-                     shares[0] * 100.0, shares[1] * 100.0, shares[1] * 100.0 / VoiceAllocator::maxVoices);
+        std::printf ("  %-48s 16 voices %6.2f %%   32 voices %6.2f %%   per voice %5.3f %%   every core %6.2f %%\n",
+                     patch.name, shares[0] * 100.0, shares[1] * 100.0, shares[1] * 100.0 / VoiceAllocator::maxVoices,
+                     shares[2] * 100.0);
     }
 }
 

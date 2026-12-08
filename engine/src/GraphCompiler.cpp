@@ -1551,6 +1551,8 @@ private:
         compiled.steps.push_back (std::move (result));
     }
 
+    compiled.splitsWork =
+        std::ranges::any_of (plan.steps, [] (const PlannedStep& step) { return step.voice != nullptr; });
     return compiled;
 }
 
