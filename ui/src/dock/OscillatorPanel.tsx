@@ -39,7 +39,7 @@ export function OscillatorPanel({ track, node, info }: PanelProps) {
   const waveform = Math.round(node.params.waveform ?? WAVEFORMS.saw);
 
   return (
-    <div className={`device-panel osc-panel ${waveform === WAVEFORMS.wavetable ? 'with-table' : ''}`}>
+    <div className={`device-panel osc-panel dense-controls ${waveform === WAVEFORMS.wavetable ? 'with-table' : ''}`}>
       <div className="osc-main">
         <ChoiceSlot track={track} node={node} param={param('waveform')} />
         <div className="osc-view">

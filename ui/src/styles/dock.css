@@ -346,6 +346,24 @@
 input.stepper-value { width: 34px; }
 /* A control that does nothing in the current mode (1.8). */
 .knob.inactive { opacity: 0.4; }
+/* Dense controls (the Oscillator's panel, the sources' editors in the modulation column): knobs, menus, switches and
+   fields 24 px high that name themselves, a knob showing its value (to type into) while pointed at, so twice as many
+   fit in the same room. */
+:is(.dense-controls, .mod-editor > .device-panel) .panel-section { gap: var(--space-2); }
+:is(.dense-controls, .mod-editor > .device-panel) .panel-section-items { gap: 0 2px; align-items: flex-end; }
+:is(.dense-controls, .mod-editor > .device-panel) .knob { width: 44px; }
+:is(.dense-controls, .mod-editor > .device-panel) .knob svg { width: 24px; height: 24px; }
+:is(.dense-controls, .mod-editor > .device-panel) .knob-label { max-width: 44px; line-height: 14px; }
+:is(.dense-controls, .mod-editor > .device-panel) .midi-learnable:not(.contents) { line-height: 14px; }
+:is(.dense-controls, .mod-editor > .device-panel) .knob-value-text { display: none; font-size: var(--text-xs); line-height: 14px; }
+:is(.dense-controls, .mod-editor > .device-panel) .knob:is(:hover, :focus-within):has(.knob-value-text) .knob-label { display: none; }
+:is(.dense-controls, .mod-editor > .device-panel) .knob:is(:hover, :focus-within) .knob-value-text { display: block; }
+:is(.dense-controls, .mod-editor > .device-panel) .knob.segmented-knob { width: auto; }
+:is(.dense-controls, .mod-editor > .device-panel) :is(.segmented-slot, .stepper-slot, .slot-toggle, .choice-slot) { height: 24px; }
+:is(.dense-controls, .mod-editor > .device-panel) .slot-toggle { min-width: 36px; padding: 0 var(--space-3); }
+:is(.dense-controls, .mod-editor > .device-panel) .param-field { gap: 0; padding: 0 2px; }
+:is(.dense-controls, .mod-editor > .device-panel) .drag-number.number-box { min-width: 40px; height: 24px; }
+:is(.dense-controls, .mod-editor > .device-panel) input.drag-number.editing.number-box { width: 40px; height: 24px; }
 .field.inactive { opacity: 0.4; }
 /* Dimmed and locked (inert) until the mode uses it (design-system.md, 6.1, 6). */
 

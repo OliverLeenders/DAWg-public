@@ -77,23 +77,7 @@
 .osc-panel .osc-table .choice-slot { height: 22px; max-width: 96px; }
 .osc-panel .osc-table-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); }
 .osc-panel .osc-table-name.missing { color: var(--danger); }
-/* Small knobs that name themselves, showing their value (to type into) while pointed at. */
 .osc-panel .osc-sections { flex: none; display: grid; grid-template-columns: repeat(3, max-content); gap: var(--space-4) var(--space-6); align-content: start; }
-.osc-sections .panel-section { gap: var(--space-2); }
-.osc-sections .panel-section-items { gap: 0 2px; align-items: flex-end; }
-.osc-panel .knob { width: 44px; }
-.osc-panel .knob svg { width: 24px; height: 24px; }
-.osc-panel .knob-label { max-width: 44px; line-height: 14px; }
-.osc-panel .midi-learnable:not(.contents) { line-height: 14px; }
-.osc-panel .knob-value-text { display: none; font-size: var(--text-xs); line-height: 14px; }
-.osc-panel .knob:is(:hover, :focus-within):has(.knob-value-text) .knob-label { display: none; }
-.osc-panel .knob:is(:hover, :focus-within) .knob-value-text { display: block; }
-.osc-panel .knob.segmented-knob { width: auto; }
-.osc-panel .segmented-slot, .osc-sections .slot-toggle { height: 24px; }
-.osc-sections .slot-toggle { min-width: 36px; padding: 0 var(--space-3); }
-.osc-sections .param-field { gap: 0; padding: 0 2px; }
-.osc-sections .drag-number.number-box { min-width: 40px; height: 24px; }
-.osc-sections input.drag-number.editing.number-box { width: 40px; height: 24px; }
 /* Two sections to a row once the dock is tall enough for three rows: Pitch and Unison, FM and Output, Phase and
    Random. */
 @container (min-height: 200px) {
