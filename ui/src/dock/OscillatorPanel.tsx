@@ -99,8 +99,8 @@ const STACKED_FRAMES = 10;
 // A wavetable's frames in perspective, the first in front and the last at the back: a frame at depth z (0..1) is the
 // front frame shrunk towards the vanishing point by 1 / (1 + DEPTH z), so later frames recede up and to the right.
 // The front frame's cycle spans FRONT_LEFT..FRONT_RIGHT across, around FRONT_ZERO with FRONT_HEIGHT either side.
-const DEPTH = 0.6;
-const VANISH = { x: 136, y: -30 };
+const DEPTH = 0.3;
+const VANISH = { x: 176, y: -90 };
 const FRONT_LEFT = 4;
 const FRONT_RIGHT = 72;
 const FRONT_ZERO = 66;
