@@ -94,10 +94,28 @@ export function OscillatorPanel({ track, node, info }: PanelProps) {
 
 // The picture's cycle is this many points across, and a wavetable shows this many of its frames.
 const POINTS = 160;
-const STACKED_FRAMES = 12;
-// A wavetable's frames step back up and to the right by this share of the picture each.
-const STACK_X = 0.012;
-const STACK_Y = 0.028;
+const STACKED_FRAMES = 10;
+
+// A wavetable's frames in perspective, the first in front and the last at the back: a frame at depth z (0..1) is the
+// front frame shrunk towards the vanishing point by 1 / (1 + DEPTH z), so later frames recede up and to the right.
+// The front frame's cycle spans FRONT_LEFT..FRONT_RIGHT across, around FRONT_ZERO with FRONT_HEIGHT either side.
+const DEPTH = 0.6;
+const VANISH = { x: 136, y: -30 };
+const FRONT_LEFT = 4;
+const FRONT_RIGHT = 72;
+const FRONT_ZERO = 66;
+const FRONT_HEIGHT = 27;
+
+/** Where phase t (0..1) at value v (-1..1) of the frame at depth z lands in the picture (0..100 both ways). */
+function project(t: number, v: number, z: number) {
+  const scale = 1 / (1 + DEPTH * z);
+  const x = FRONT_LEFT + t * (FRONT_RIGHT - FRONT_LEFT);
+  const y = FRONT_ZERO - v * FRONT_HEIGHT;
+  return { x: VANISH.x + (x - VANISH.x) * scale, y: VANISH.y + (y - VANISH.y) * scale };
+}
+
+const pathOf = (points: Array<{ x: number; y: number }>) =>
+  points.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('');
 
 /** One cycle of the oscillator's wave, or a wavetable's frames, which a drag across sets the width or Position of. */
 function OscillatorWave({ track, node, info }: PanelProps) {
@@ -113,15 +131,14 @@ function OscillatorWave({ track, node, info }: PanelProps) {
   // The values being dragged show at once, before the engine has them.
   const shown = { ...shape, pulseWidth: width.value, position: position.value };
   const wavetable = shown.waveform === WAVEFORMS.wavetable;
-  const fit = wavetable ? 1 - STACK_Y * STACKED_FRAMES : 1;
-  const toPath = (values: number[], dx = 0, dy = 0) =>
-    values
-      .map((v, i) => {
-        const x = 4 + dx * 100 + (i / (values.length - 1)) * (92 - (wavetable ? STACK_X * STACKED_FRAMES * 100 : 0));
-        const y = 50 + (dy * 100 + ((wavetable ? STACK_Y * STACKED_FRAMES * 100 : 0) / 2)) - v * 42 * fit;
-        return `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`;
-      })
-      .join('');
+  // A plain cycle fills the picture; a wavetable's frame stands at its depth in the stack.
+  const toPath = (values: number[], z?: number) =>
+    pathOf(
+      values.map((v, i) => {
+        const t = i / (values.length - 1);
+        return z === undefined ? { x: 4 + t * 92, y: 50 - v * 42 } : project(t, v, z);
+      }),
+    );
   const cycle = (frame?: number) => {
     const values = waveCycle(shown, POINTS, frame);
     // A cycle closes on its first value, as it plays on.
@@ -129,7 +146,8 @@ function OscillatorWave({ track, node, info }: PanelProps) {
   };
   const playing = frameAt(shown.position);
   // The frame played sits in the stack where its Position puts it.
-  const depth = wavetable ? (playing / (BUILTIN_FRAMES - 1)) * STACKED_FRAMES : 0;
+  const depth = playing / (BUILTIN_FRAMES - 1);
+  const rail = (t: number) => pathOf([project(t, 0, 0), project(t, 0, 1)]);
   const label = fileTable
     ? 'File wavetable'
     : target
@@ -169,19 +187,24 @@ function OscillatorWave({ track, node, info }: PanelProps) {
       onDoubleClick={() => target?.edit.set(target.param.default)}
     >
       <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-        {!fileTable && <line x1={0} x2={100} y1={wavetable ? 50 + (STACK_Y * STACKED_FRAMES * 100) / 2 : 50} y2={wavetable ? 50 + (STACK_Y * STACKED_FRAMES * 100) / 2 : 50} className="osc-wave-zero" />}
-        {wavetable &&
-          !fileTable &&
-          Array.from({ length: STACKED_FRAMES + 1 }, (_, i) => STACKED_FRAMES - i).map((step) => (
-            <path
-              key={step}
-              d={toPath(cycle(Math.round((step / STACKED_FRAMES) * (BUILTIN_FRAMES - 1))), step * STACK_X, -step * STACK_Y)}
-              className="osc-wave-frame"
-            />
-          ))}
-        {!fileTable && <path d={toPath(cycle(wavetable ? playing : undefined), depth * STACK_X, -depth * STACK_Y)} className="osc-wave-line" />}
+        {!fileTable && !wavetable && <line x1={0} x2={100} y1={50} y2={50} className="osc-wave-zero" />}
+        {wavetable && !fileTable && (
+          <>
+            {/* The floor the frames stand on: the zero line of the first and last frames, and the rails between. */}
+            <path d={`${toPath([0, 0], 0)}${toPath([0, 0], 1)}${rail(0)}${rail(1)}`} className="osc-wave-zero" />
+            {Array.from({ length: STACKED_FRAMES + 1 }, (_, i) => (STACKED_FRAMES - i) / STACKED_FRAMES).map((z) => (
+              <path
+                key={z}
+                d={toPath(cycle(Math.round(z * (BUILTIN_FRAMES - 1))), z)}
+                className="osc-wave-frame"
+                style={{ strokeOpacity: 0.32 - 0.22 * z }}
+              />
+            ))}
+          </>
+        )}
+        {!fileTable && <path d={toPath(cycle(wavetable ? playing : undefined), wavetable ? depth : undefined)} className="osc-wave-line" />}
       </svg>
-      <span className="osc-wave-label">{label}</span>
+      <span className={`osc-wave-label ${wavetable && !fileTable ? 'left' : ''}`}>{label}</span>
     </div>
   );
 }

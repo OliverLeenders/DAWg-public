@@ -58,8 +58,10 @@
 .osc-wave svg { display: block; width: 100%; height: 100%; }
 .osc-wave-zero { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
 .osc-wave-line { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.osc-wave-frame { fill: none; stroke: var(--accent); stroke-width: 1; stroke-opacity: 0.16; vector-effect: non-scaling-stroke; }
+.osc-wave-frame { fill: none; stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .osc-wave-label { position: absolute; top: 2px; right: var(--space-2); font-family: var(--mono); font-size: var(--text-xs); color: var(--text-dim); pointer-events: none; }
+/* Over a wavetable's front frame, clear of the frames rising to the top right. */
+.osc-wave-label.left { right: auto; left: var(--space-2); }
 /* The Custom cycle's editor takes the picture's place: its presets over a canvas that fills the rest. */
 .osc-panel .osc-shape { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; }
 .osc-panel .osc-shape .lfo-shape { flex: 1; min-width: 0; margin-top: 0; min-height: 0; grid-template-rows: auto minmax(24px, 1fr) auto; gap: 2px; }
