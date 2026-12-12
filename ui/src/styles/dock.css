@@ -470,6 +470,23 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 }
 .waveshaper-panel .panel-main { flex: 1 1 auto; min-width: 120px; }
 .waveshaper-panel .panel-sections { flex: none; }
+/* Comb and Formant (VoiceFilterPanels.tsx): the response's picture, with the mode or the vowels over it, beside the
+   controls in a column. The picture takes the card's spare width. */
+.response-panel { gap: var(--space-6); }
+.response-main { flex: 1 1 auto; min-width: 150px; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.response-main > .segmented-knob { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--space-3); width: auto; }
+.response-main > .segmented-knob .segmented-slot { margin: 0; }
+.response-vowels { flex: none; align-self: flex-start; }
+.response-vowels .segment { min-width: 24px; }
+.response-display { flex: 1 1 0; min-height: 40px; position: relative; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; cursor: move; touch-action: none; }
+.response-display svg { display: block; width: 100%; height: 100%; }
+.response-grid { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.response-zero { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.response-marker { stroke: var(--accent); stroke-width: 1; stroke-opacity: 0.35; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
+.response-fill { fill: var(--accent); fill-opacity: 0.12; stroke: none; }
+.response-curve { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.response-label { position: absolute; top: 2px; left: var(--space-2); font-family: var(--mono); font-size: var(--text-xs); color: var(--text-dim); pointer-events: none; }
+.response-sections { flex: none; gap: var(--space-3); }
 .waveshaper-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .waveshaper-shape { height: 22px; max-width: 100%; font-size: var(--text-xs); padding: 0 var(--space-1); }
 .waveshaper-plot { position: relative; flex: 1 1 0; min-height: 0; }
