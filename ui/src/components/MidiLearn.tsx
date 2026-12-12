@@ -2,12 +2,11 @@ import { ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { AutomationTarget, Track } from '../bridge/protocol';
 import { showAutomation } from '../arrangement/AutomationHeaders';
-import { mapToMacro, mappable } from '../dock/assign';
+import { mapToMacro } from '../dock/assign';
 import { endName, linkDriving, linksFrom, removeLinks } from '../dock/links';
 import { modulationUi } from '../dock/modulationStore';
+import { droppable, useSourceDrop } from '../dock/sourceDrop';
 import { MACRO_COUNT, macroName, macrosOf } from '../dock/macros';
-import { infoOf } from '../graph/nodeInfo';
-import { findNode } from '../graph/voice';
 import { actions, dispatch, useDawg } from '../store/store';
 import { Menu } from '../ui/overlays';
 
@@ -24,15 +23,8 @@ export interface MidiTarget {
 const same = (a: MidiTarget | null, b: MidiTarget) =>
   a !== null && a.trackId === b.trackId && a.nodeId === b.nodeId && a.param === b.param;
 
-/** The track a target is on, and whether its parameter can be mapped to a macro (macros-and-modulation-column.md, MC9). */
-function macroTarget(target: MidiTarget): Track | null {
-  const s = useDawg.getState();
-  const track = s.project?.master?.id === target.trackId ? s.project.master : s.project?.tracks[String(target.trackId)];
-  const node = track && target.nodeId !== 0 ? findNode(track, target.nodeId) : undefined;
-  if (!track || !node) return null;
-  const param = infoOf(track.id, node, s.nodeTypes, s.nodes)?.params.find((p) => p.id === target.param);
-  return param && mappable(node, param.modulatable) ? track : null;
-}
+/** The track a target is on, when its parameter can be mapped to a macro (macros-and-modulation-column.md, MC9). */
+const macroTarget = (target: MidiTarget): Track | null => droppable(target)?.track ?? null;
 
 /** `contents`: the wrapper takes no room of its own, for a control (a knob's dial) rather than a label. */
 export function MidiLearnable({ target, children, contents }: { target: MidiTarget; children: ReactNode; contents?: boolean }) {
@@ -43,10 +35,13 @@ export function MidiLearnable({ target, children, contents }: { target: MidiTarg
   const project = useDawg((s) => s.project);
   const driving = target.nodeId !== 0 ? linkDriving(project, target) : undefined;
   const drives = target.nodeId !== 0 ? linksFrom(project, target) : [];
+  // A modulation source dropped on the parameter, unless the control around it takes the drop itself (a knob).
+  const drop = useSourceDrop(target, true);
 
   return (
     <span
-      className={`midi-learnable ${contents ? 'contents' : ''} ${learning ? 'midi-learning' : ''} ${mapping ? 'midi-mapped' : ''}`}
+      className={`midi-learnable ${contents ? 'contents' : ''} ${learning ? 'midi-learning' : ''} ${mapping ? 'midi-mapped' : ''} ${drop.over ? 'mod-drop' : ''}`}
+      {...drop.handlers}
       title={mapping ? `MIDI: CC ${mapping.controller}, channel ${mapping.channel}${mapping.device ? ` (${mapping.device})` : ''}` : undefined}
       onContextMenu={(e) => {
         e.preventDefault();

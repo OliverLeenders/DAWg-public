@@ -14,6 +14,7 @@ import { dispatch, newGestureId } from '../store/store';
 import { sourceDrag, useModulationUi } from './modulationStore';
 import { useLinkMarks } from './useLinkMarks';
 import { useParam } from './useParam';
+import { MOD_DROP_ATTRIBUTE, useSourceDrop } from './sourceDrop';
 import { paramTaper } from '../graph/params';
 import { Toggle } from '../ui/controls';
 
@@ -71,7 +72,7 @@ export function useModulationLink(track: Track, node: GraphNode, param: ParamDes
   const depthLink =
     (open !== undefined ? links.find((l) => drivenBy(l, { trackId: track.id, nodeId: open }, macrosOf(track))) : undefined) ??
     links[links.length - 1];
-  return { swing, classes, drop, depthLink };
+  return { swing, classes, drop, depthLink, accepts };
 }
 
 /** The pixels of Alt-drag that move a modulation's depth by a knob's whole travel, as turning the knob does. */
@@ -180,8 +181,16 @@ export function ParamField({ track, node, param, label }: SlotProps) {
   const whole = param.kind !== 'continuous';
   // A frequency names its nearest note, and takes one typed (DS17).
   const note = noteHint(param, edit.value);
+  // A modulation source dropped anywhere on the field, its number box included.
+  const drop = useSourceDrop({ trackId: track.id, nodeId: node.id, param: param.id });
   return (
-    <label className={`param-field ${inactiveClass(node, param)}`} inert={locked(node, param)} title={note ? `${param.name}: ${note}` : param.name}>
+    <label
+      className={`param-field ${inactiveClass(node, param)} ${drop.over ? 'mod-drop' : ''}`}
+      inert={locked(node, param)}
+      title={note ? `${param.name}: ${note}` : param.name}
+      {...{ [MOD_DROP_ATTRIBUTE]: '' }}
+      {...drop.handlers}
+    >
       <MidiLearnable target={{ trackId: track.id, nodeId: node.id, param: param.id }}>
         <span className="param-field-label">{name}</span>
       </MidiLearnable>
@@ -238,6 +247,7 @@ function RotaryKnob({ track, node, param, label }: SlotProps) {
             : `Drag to change (Shift: fine), double-click to reset${link.depthLink ? '; Alt+drag: modulation depth' : ''}${marks.title ? `\n${marks.title}` : ''}`
       }
       {...link.drop}
+      {...(link.accepts ? { [MOD_DROP_ATTRIBUTE]: '' } : {})}
       {...marks.events}
     >
       <MidiLearnable target={{ trackId: track.id, nodeId: node.id, param: param.id }} contents>

@@ -275,7 +275,7 @@
 .knob-swing path { fill: none; stroke: var(--mod); stroke-width: 1.5; stroke-linecap: round; }
 .knob-swing circle { fill: var(--mod-point); }
 .knob.mod-driven { background: color-mix(in srgb, var(--mod) 22%, transparent); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--mod); }
-.knob.mod-drop { background: color-mix(in srgb, var(--mod) 35%, transparent); border-radius: var(--radius); }
+.knob.mod-drop, .param-field.mod-drop, .midi-learnable.mod-drop { background: color-mix(in srgb, var(--mod) 35%, transparent); border-radius: var(--radius); }
 .knob.mod-mapping svg { cursor: crosshair; }
 .knob.mod-mapping .knob-track { stroke: color-mix(in srgb, var(--mod) 55%, var(--border-strong)); }
 .midi-learnable.contents { display: contents !important; }
