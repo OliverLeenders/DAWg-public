@@ -1176,7 +1176,9 @@ export function GraphView() {
         {unreachable > 0 && (
           <span className="graph-warning" title="They make no sound until they are connected">
             <TriangleAlert size={12} />
-            {unreachable} not connected to {inside ? 'its Output' : voiceGraph ? 'Voice Output' : 'the output'}
+            <span className="graph-warning-text">
+              {unreachable} not connected to {inside ? 'its Output' : voiceGraph ? 'Voice Output' : 'the output'}
+            </span>
           </span>
         )}
         <span className="spacer" />
