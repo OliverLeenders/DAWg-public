@@ -45,23 +45,23 @@
 .osc-main { flex: none; width: 248px; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
 .osc-view { flex: 1 1 0; min-height: 0; display: flex; gap: var(--space-2); }
 /* The Position slider beside the wave (ParamSlider.tsx), in the panel and on the Oscillator's node. */
-.param-slider { flex: none; display: flex; min-height: 0; }
-.param-slider-track {
+.upright-slider { flex: none; display: flex; min-height: 0; }
+.upright-slider-track {
   position: relative; flex: 1; width: 8px; display: flex; align-items: flex-end; overflow: hidden; border-radius: var(--radius-s);
   background: var(--bg); border: 1px solid var(--border); cursor: ns-resize; touch-action: none;
 }
-.param-slider.panel .param-slider-track { width: 12px; }
+.upright-slider.wide .upright-slider-track { width: 12px; }
 /* A picture with an upright slider beside it (LimiterPanel.tsx, ClipperPanel.tsx). */
 .panel-plot { flex: 1; min-height: 0; display: flex; gap: var(--space-2); }
 .panel-plot .panel-canvas { min-width: 0; height: auto; }
-.param-slider-fill { width: 100%; background: var(--slider-colour, var(--accent)); border-top: 2px solid var(--text); opacity: 0.85; }
-.param-slider:hover .param-slider-fill { opacity: 1; }
-.param-slider-swing { position: absolute; left: 0; right: 0; background: var(--mod); opacity: 0.35; pointer-events: none; }
-.param-slider-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--mod); pointer-events: none; }
-.param-slider.disabled { opacity: 0.35; }
-.param-slider.disabled .param-slider-track { cursor: default; }
-.param-slider.mod-drop .param-slider-track, .param-slider.mod-driven .param-slider-track { border-color: var(--mod); }
-.param-slider.mod-mapping .param-slider-track { border-color: var(--mod); border-style: dashed; }
+.upright-slider-fill { width: 100%; background: var(--slider-colour, var(--accent)); border-top: 2px solid var(--text); opacity: 0.85; }
+.upright-slider:hover .upright-slider-fill { opacity: 1; }
+.upright-slider-swing { position: absolute; left: 0; right: 0; background: var(--mod); opacity: 0.35; pointer-events: none; }
+.upright-slider-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--mod); pointer-events: none; }
+.upright-slider.disabled { opacity: 0.35; }
+.upright-slider.disabled .upright-slider-track { cursor: default; }
+.upright-slider.mod-drop .upright-slider-track, .upright-slider.mod-driven .upright-slider-track { border-color: var(--mod); }
+.upright-slider.mod-mapping .upright-slider-track { border-color: var(--mod); border-style: dashed; }
 .osc-wave { flex: 1 1 0; min-width: 0; min-height: 0; position: relative; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .osc-wave.draggable { cursor: ew-resize; touch-action: none; }
 .osc-wave svg, .osc-wave-landscape { display: block; width: 100%; height: 100%; }

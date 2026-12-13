@@ -65,7 +65,7 @@ export function LimiterPanel({ track, node, info }: PanelProps) {
       <div className="panel-main">
         <div className="panel-plot">
           <canvas ref={canvas.ref} className="panel-canvas" />
-          <ParamSlider track={track} node={node} param={param('ceiling')} className="panel" />
+          <ParamSlider track={track} node={node} param={param('ceiling')} className="wide" />
         </div>
         <div className="panel-readout">
           <span>Reduction {reduction.toFixed(1)} dB</span>

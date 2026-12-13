@@ -149,7 +149,7 @@ export function ClipperPanel({ track, node, info }: PanelProps) {
               track={track}
               node={node}
               param={param('ceiling')}
-              className="panel"
+              className="wide"
               style={{ left: side + METER_WIDTH + 2 * METER_GAP, height: side }}
             />
           )}

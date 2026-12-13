@@ -59,7 +59,7 @@ export function OscillatorPanel({ track, node, info }: PanelProps) {
           ) : (
             <OscillatorWave track={track} node={node} info={info} />
           )}
-          <PositionSlider track={track} node={node} param={param('position')} className="panel" />
+          <PositionSlider track={track} node={node} param={param('position')} className="wide" />
         </div>
       </div>
       <div className="panel-sections osc-sections">

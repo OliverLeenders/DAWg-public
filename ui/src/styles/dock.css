@@ -481,7 +481,7 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .clipper-panel .panel-main { flex: 1 1 auto; min-width: 120px; }
 .clipper-plot { position: relative; flex: 1 1 0; min-height: 0; display: flex; }
 .clipper-panel .panel-canvas { flex: 1 1 0; width: 100%; border: none; }
-.clipper-plot .param-slider { position: absolute; top: 0; }
+.clipper-plot .upright-slider { position: absolute; top: 0; }
 .clipper-panel .panel-sections { flex: none; }
 .clipper-panel .segmented { align-self: flex-start; }
 /* Bit Crusher panel: the graph (transfer curve and scope) beside two rows of sections (Bits and Rate over Output and

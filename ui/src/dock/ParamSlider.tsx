@@ -8,6 +8,7 @@ import { dispatch, newGestureId } from '../store/store';
 import { useModulationLink } from './Knob';
 import type { SlotLink } from './macros';
 import { snapPosition, TABLES } from './oscillatorWave';
+import { MOD_DROP_ATTRIBUTE } from './sourceDrop';
 import { useLinkMarks } from './useLinkMarks';
 import { useParam } from './useParam';
 
@@ -70,7 +71,7 @@ export function ParamSlider({ track, node, param, className, style, snap, locked
 
   return (
     <div
-      className={`param-slider nodrag nowheel ${applies ? '' : 'disabled'} ${link.classes} ${marks.classes} ${className ?? ''}`}
+      className={`upright-slider nodrag nowheel ${applies ? '' : 'disabled'} ${link.classes} ${marks.classes} ${className ?? ''}`}
       inert={!applies}
       style={style}
       role="slider"
@@ -89,11 +90,12 @@ export function ParamSlider({ track, node, param, className, style, snap, locked
               }${marks.title ? `\n${marks.title}` : ''}`
       }
       {...link.drop}
+      {...(link.accepts ? { [MOD_DROP_ATTRIBUTE]: '' } : {})}
       {...marks.events}
     >
       <MidiLearnable target={{ trackId: track.id, nodeId: node.id, param: param.id }} contents>
         <div
-          className="param-slider-track"
+          className="upright-slider-track"
           onPointerDown={(e) => {
             e.stopPropagation();
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -127,14 +129,14 @@ export function ParamSlider({ track, node, param, className, style, snap, locked
           onLostPointerCapture={end}
           onDoubleClick={() => edit.set(param.default)}
         >
-          <span className="param-slider-fill" style={{ height: `${share * 100}%` }} />
+          <span className="upright-slider-fill" style={{ height: `${share * 100}%` }} />
           {swing && (
             <span
-              className="param-slider-swing"
+              className="upright-slider-swing"
               style={{ bottom: `${Math.min(swing.low, swing.high) * 100}%`, height: `${Math.abs(swing.high - swing.low) * 100}%` }}
             />
           )}
-          {swing?.now !== undefined && <span className="param-slider-now" style={{ bottom: `${swing.now * 100}%` }} />}
+          {swing?.now !== undefined && <span className="upright-slider-now" style={{ bottom: `${swing.now * 100}%` }} />}
         </div>
       </MidiLearnable>
     </div>
