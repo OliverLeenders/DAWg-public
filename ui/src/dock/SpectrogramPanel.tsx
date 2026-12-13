@@ -18,6 +18,7 @@ import {
   lineAt,
   loudest,
   markName,
+  marksThatFit,
   paletteFor,
   pixelRows,
   readout,
@@ -171,8 +172,9 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
       // Frequency marks along the left, faint lines across.
       ctx.font = font(theme, 'xs');
       ctx.textBaseline = 'middle';
-      for (const f of frequencyMarks(low, high)) {
-        const y = Math.round(height - ((hzToRow(f, ROWS, low, high) + 0.5) / ROWS) * height) + 0.5;
+      const markY = (f: number) => Math.round(height - ((hzToRow(f, ROWS, low, high) + 0.5) / ROWS) * height) + 0.5;
+      for (const f of marksThatFit(frequencyMarks(low, high), markY, 14)) {
+        const y = markY(f);
         ctx.strokeStyle = alpha(LIGHT, 0.12);
         ctx.beginPath();
         ctx.moveTo(28, y);
@@ -339,10 +341,15 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
         </div>
       </div>
       <div className="spectrogram-sections">
+        <Section label="View">
+          <ChoiceSlot track={track} node={node} param={param('view')} menu />
+          {!waveformView && <ChoiceSlot track={track} node={node} param={param('colours')} menu />}
+          <Knob track={track} node={node} param={param('speed')} />
+        </Section>
         {!waveformView && (
           <Section label="Analysis">
-            <ChoiceSlot track={track} node={node} param={param('method')} />
-            <ChoiceSlot track={track} node={node} param={param('fftSize')} />
+            <ChoiceSlot track={track} node={node} param={param('method')} menu />
+            <ChoiceSlot track={track} node={node} param={param('fftSize')} menu />
             <SlotToggle
               track={track}
               node={node}
@@ -350,14 +357,9 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
               label="Multi-res"
               hint="above the dashed mark, a window a quarter as long: sharper in time"
             />
-            <ChoiceSlot track={track} node={node} param={param('cleanup')} />
+            <ChoiceSlot track={track} node={node} param={param('cleanup')} menu />
           </Section>
         )}
-        <Section label="View">
-          <ChoiceSlot track={track} node={node} param={param('view')} />
-          {!waveformView && <ChoiceSlot track={track} node={node} param={param('colours')} />}
-          <Knob track={track} node={node} param={param('speed')} />
-        </Section>
         {!waveformView && (
           <Section label="Range">
             <Knob track={track} node={node} param={param('low')} />

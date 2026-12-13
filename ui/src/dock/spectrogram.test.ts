@@ -14,6 +14,7 @@ import {
   frequencyMarks,
   hzToRow,
   lineAt,
+  marksThatFit,
   loudest,
   noteOf,
   pixelRows,
@@ -148,5 +149,15 @@ describe('the spectrogram panel', () => {
     expect(stft.offset).toBeCloseTo(0, 9);
     expect(stft.db).toBe(-20);
     expect(lineAt(-30, -20, -24, false).offset).toBeGreaterThan(0);
+  });
+
+  it('names only the frequency marks that fit, decades first', () => {
+    const marks = frequencyMarks(20, 20000);
+    const y = (f: number) => 400 - (Math.log(f / 20) / Math.log(1000)) * 400;
+    expect(marksThatFit(marks, y, 14)).toEqual(marks); // tall: every mark
+    const short = (f: number) => 100 - (Math.log(f / 20) / Math.log(1000)) * 100;
+    const kept = marksThatFit(marks, short, 14);
+    for (const decade of [100, 1000, 10000]) expect(kept).toContain(decade);
+    for (let i = 1; i < kept.length; i++) expect(short(kept[i - 1]) - short(kept[i])).toBeGreaterThanOrEqual(14);
   });
 });

@@ -449,16 +449,19 @@ export function ChoiceSlot({
   node,
   param,
   label,
+  menu = false,
 }: {
   track: Track;
   node: GraphNode;
   param: ParamDescriptor;
   label?: string;
+  /** Always a menu, even where the choices would fit as segments: for a panel that keeps its controls narrow. */
+  menu?: boolean;
 }) {
   const edit = useParam(track, node, param);
   const name = label ?? param.name;
   const chosen = Math.round(edit.value);
-  if (segmentable(param)) {
+  if (!menu && segmentable(param)) {
     const pictures = allHaveGlyphs(param.choices);
     return (
       <div className={`knob segmented-knob ${inactiveClass(node, param)}`} inert={locked(node, param)}>

@@ -122,7 +122,12 @@ app's tokens (design-system.md): the display well's dark (`--lcd`) rising to the
 the Ceiling reaches and nothing passes, so the picture sits in the app's palette and never goes white. It grows
 lighter all the way, so it reads as level the way a perceptual map does. **Magma** and **Viridis** are the perceptually uniform
 maps from matplotlib (Viridis also for any colour vision), with more hues to tell close levels apart; **Grey** runs
-black to white. The choice is a parameter of the node, saved with the project, though it never changes the analysis. The panel subscribes to the analysis store so that
+black to white. The choice is a parameter of the node, saved with the project, though it never changes the analysis.
+
+The controls sit in one narrow column beside the picture, so the picture gets the card's width: View (View, Colours,
+Speed) on top, where it stays when the waveform view hides the rest, then Analysis and Range. Every choice is a menu,
+never a row of segments, to keep the column narrow. A dock too short for the column folds it into two columns, and a
+shorter one into a single row. The frequency marks name only what fits, decades first, then fives, then twos. The panel subscribes to the analysis store so that
 it sees every frame, not only those a render happens to see.
 
 **(S10) The hover read-out snaps onto the line.** Under the pointer the panel finds the loudest grid row within the

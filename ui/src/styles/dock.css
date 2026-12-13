@@ -463,12 +463,15 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
   font-family: var(--mono); font-size: var(--text-s); color: var(--text); white-space: nowrap;
 }
 .spectrogram-tooltip-title { font-weight: 600; color: var(--accent-ink); }
-.spectrogram-sections { flex: none; display: grid; grid-template-columns: auto auto; gap: var(--space-5) var(--space-7); align-content: start; }
+/* The controls stack in one narrow column beside the picture, which takes the rest of the width. A dock too short
+   for the stack folds it into two columns, and one shorter still into a single row. */
+.spectrogram-sections { flex: none; display: grid; grid-auto-flow: row; gap: var(--space-4); align-content: start; }
 .spectrogram-sections > .panel-section { min-width: max-content; }
-.spectrogram-sections > .panel-section:first-child:not(:only-child) { grid-column: 1 / -1; }
+@container (height < 300px) {
+  .spectrogram-sections { grid-template-columns: auto auto; gap: var(--space-4) var(--space-6); }
+}
 @container (height < 176px) {
   .spectrogram-sections { grid-template-columns: none; grid-auto-flow: column; }
-  .spectrogram-sections > .panel-section:first-child:not(:only-child) { grid-column: auto; }
 }
 .waveshaper-panel .panel-main { flex: 1 1 auto; min-width: 120px; }
 .waveshaper-panel .panel-sections { flex: none; }

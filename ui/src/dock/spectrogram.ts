@@ -236,4 +236,16 @@ export function frequencyMarks(low: number, high: number): number[] {
   return marks;
 }
 
+/**
+ * The marks that fit: each kept only if no kept mark lies within `gap` pixels of it, decades first, then fives,
+ * then twos, so a short picture names 100, 1k and 10k rather than a pile of overlapping labels. In frequency order.
+ */
+export function marksThatFit(marks: number[], y: (f: number) => number, gap: number): number[] {
+  const rank = (f: number) => [1, 5, 2].indexOf(Math.round(f / Math.pow(10, Math.floor(Math.log10(f) + 1e-9))));
+  const kept: number[] = [];
+  for (const f of [...marks].sort((a, b) => rank(a) - rank(b) || a - b))
+    if (kept.every((k) => Math.abs(y(k) - y(f)) >= gap)) kept.push(f);
+  return kept.sort((a, b) => a - b);
+}
+
 export const markName = (f: number) => (f >= 1000 ? `${f / 1000}k` : String(f));
