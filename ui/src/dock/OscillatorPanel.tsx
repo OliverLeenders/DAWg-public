@@ -10,7 +10,7 @@ import { IconButton } from '../ui/controls';
 import { ChoiceSlot, Knob, ParamField, SlotToggle } from './Knob';
 import type { PanelProps } from './panels';
 import { basicShapeAt, snapPosition, TABLES, waveShapeOf } from './oscillatorWave';
-import { PositionSlider } from './PositionSlider';
+import { PositionSlider } from './ParamSlider';
 import { Section } from './Section';
 import { useParam } from './useParam';
 import { WaveCycle } from './WaveCycle';
@@ -28,7 +28,8 @@ import { WavetableLandscape } from './WavetableLandscape';
 // Position along the other, the value as height, so the crossfade between frames shapes the surface; each frame is as
 // the engine shapes it, Fold and Phase distortion included, and the cycle the Position plays is a line across it; a
 // click shows that cycle alone (2D). Dragging across it sets the Position, as the upright slider beside it does
-// (PositionSlider.tsx), and on Basic shapes snaps to the four pure shapes. The drawn cycle's picture is its curve in the LFO's curve editor.
+// (ParamSlider.tsx), and on Basic shapes snaps to the four pure shapes. The drawn cycle's picture is its curve in the
+// LFO's curve editor.
 //
 // The controls in sections by what they do: Pitch a knob, since it's what gets modulated, its coarse and fine offsets
 // fields to type or drag; the unison voices with their detune and spread; FM amount and Feedback (C2), which set how far

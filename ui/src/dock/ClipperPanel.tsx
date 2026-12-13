@@ -1,8 +1,10 @@
 import { useLayoutEffect } from 'react';
 import { font, readTheme } from '../canvas/theme';
 import { useCanvas } from '../canvas/useCanvas';
+import { formatParam } from '../graph/params';
 import { useNodeAnalysis, useNodeDrag, useResponse } from './analysis';
 import { Knob } from './Knob';
+import { ParamSlider } from './ParamSlider';
 import { Section } from './Section';
 import { outputRange } from './SaturatorPanel';
 import type { PanelProps } from './panels';
@@ -10,13 +12,19 @@ import { drawLevelDot, shaperDot } from './panelDraw';
 
 // The clipper's panel (docs/design/clipper.md, C10): the static transfer curve, output over input from -1 to 1 (before
 // Drive, so Drive moves the knee inwards), with the ceiling as dashed lines; beside it a meter of how far the input
-// goes above the ceiling, and a dot for the input level on the curve, as on the compressor. Oversampling is a
-// segmented control above, as on the saturator.
+// goes above the ceiling, and a dot for the input level on the curve, as on the compressor; the ceiling itself is an
+// upright slider beside them, its value in the readout below. Oversampling is a segmented control above, as on the
+// saturator.
 
 /** The meter's range: how far above the ceiling it shows, in dB. */
 export const METER_RANGE_DB = 12;
 const METER_WIDTH = 10;
 const METER_GAP = 6;
+/** The room kept right of the meter for the Ceiling slider. */
+const SLIDER_ROOM = 12 + METER_GAP;
+
+/** The plot's side: a square as tall as the canvas, or narrower if the canvas is, with the meter and slider beside it. */
+const plotSide = (width: number, height: number) => Math.max(0, Math.min(width - METER_WIDTH - METER_GAP - SLIDER_ROOM, height));
 
 export function ClipperPanel({ track, node, info }: PanelProps) {
   const canvas = useCanvas();
@@ -29,12 +37,13 @@ export function ClipperPanel({ track, node, info }: PanelProps) {
   const params = Object.fromEntries(info.params.map((p) => [p.id, value(p.id)]));
   const curve = useResponse(node.type, params);
   const ceiling = ceilingLevel(value('ceiling'), value('output'));
+  const side = plotSide(canvas.size.width, canvas.size.height);
 
   useLayoutEffect(() => {
     const ctx = canvas.context();
-    if (!ctx || canvas.size.width < 16 + METER_WIDTH + METER_GAP || canvas.size.height < 16) return;
+    if (!ctx || canvas.size.width < 16 + METER_WIDTH + METER_GAP + SLIDER_ROOM || canvas.size.height < 16) return;
     const theme = readTheme();
-    const s = Math.min(canvas.size.width - METER_WIDTH - METER_GAP, canvas.size.height);
+    const s = plotSide(canvas.size.width, canvas.size.height);
     const range = Math.max(1, curve ? outputRange(curve.y) : 1);
     const toX = (x: number) => ((x + 1) / 2) * s;
     const toY = (y: number) => s - ((y / range + 1) / 2) * s;
@@ -133,14 +142,26 @@ export function ClipperPanel({ track, node, info }: PanelProps) {
             </button>
           ))}
         </div>
-        <canvas ref={canvas.ref} className="panel-canvas" />
-        <div className="panel-readout" title="How far the driven input goes above the ceiling">
-          <span>{overReadout(over)}</span>
+        <div className="clipper-plot">
+          <canvas ref={canvas.ref} className="panel-canvas" />
+          {side > 0 && (
+            <ParamSlider
+              track={track}
+              node={node}
+              param={param('ceiling')}
+              className="panel"
+              style={{ left: side + METER_WIDTH + 2 * METER_GAP, height: side }}
+            />
+          )}
+        </div>
+        <div className="panel-readout">
+          <span title="How far the driven input goes above the ceiling">{overReadout(over)}</span>
+          <span>Ceiling {formatParam(param('ceiling'), value('ceiling'))}</span>
         </div>
       </div>
       <div className="panel-sections">
         <Section label="Clip">
-          {['drive', 'ceiling', 'knee'].map((id) => (
+          {['drive', 'knee'].map((id) => (
             <Knob key={id} track={track} node={node} param={param(id)} />
           ))}
         </Section>

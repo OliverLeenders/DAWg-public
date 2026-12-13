@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import type { GraphNode, NodeTypeInfo, Track } from '../bridge/protocol';
 import { TABLES, waveShapeOf } from '../dock/oscillatorWave';
-import { PositionSlider } from '../dock/PositionSlider';
+import { PositionSlider } from '../dock/ParamSlider';
 import { useParam } from '../dock/useParam';
 import { WaveCycle } from '../dock/WaveCycle';
 import { WavetableLandscape } from '../dock/WavetableLandscape';
@@ -44,7 +44,8 @@ export function OscillatorTableChip({ trackId, node, info }: { trackId: number; 
   );
 }
 
-/** The wave, and Position on a slider to its right (PositionSlider.tsx). A click on the wave switches between the cycle it plays (2D) and its table as a landscape (3D). */
+/** The wave, and Position on a slider to its right (ParamSlider.tsx). A click on the wave switches between the cycle
+    it plays (2D) and its table as a landscape (3D). */
 export function OscillatorStrip({ track, node, info }: { track: Track; node: GraphNode; info: NodeTypeInfo }) {
   const positionParam = info.params.find((p) => p.id === 'position')!;
   const position = useParam(track, node, positionParam);
