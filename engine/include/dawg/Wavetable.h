@@ -5,6 +5,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -97,7 +98,53 @@ struct Table
 [[nodiscard]] int levelFor (double step, double sampleRate) noexcept;
 
 /**
-    Reads a table: the frame at a position between frames, at a phase, linearly interpolated both ways.
+    The cycles a read at one level and position mixes: one frame, or two with the share of the second. Worked out once
+    while the level and position hold, so a read per sample only interpolates.
+*/
+struct Frames
+{
+    const float* from = nullptr; ///< frameLength + 1 samples; null reads silence
+    const float* to = nullptr;   ///< the next frame's, or null when the position is on `from`'s
+    float mix = 0.0f;            ///< the share of `to`
+};
+
+/**
+    Returns the cycles a table's read at a level and position mixes.
+
+    @param table     The table.
+    @param level     The level (levelFor()).
+    @param position  0 (the first frame) to 1 (the last). On a frame, within a ten-thousandth of one, only that frame.
+    @note  Never allocates; safe on the audio thread.
+*/
+[[nodiscard]] Frames framesAt (const Table& table, int level, double position) noexcept;
+
+/**
+    Reads frames at a phase, linearly interpolated.
+
+    @param frames  framesAt()'s.
+    @param phase   0 to 1.
+    @note  Safe on the audio thread.
+*/
+[[nodiscard]] inline float read (const Frames& frames, double phase) noexcept
+{
+    if (frames.from == nullptr)
+        return 0.0f;
+
+    const auto x = phase * frameLength;
+    const auto i = std::clamp (static_cast<int> (x), 0, frameLength - 1);
+    const auto t = static_cast<float> (x - static_cast<double> (i));
+    const auto a = frames.from[i] + t * (frames.from[i + 1] - frames.from[i]);
+
+    if (frames.to == nullptr)
+        return a;
+
+    const auto b = frames.to[i] + t * (frames.to[i + 1] - frames.to[i]);
+    return a + frames.mix * (b - a);
+}
+
+/**
+    Reads a table: the frame at a position between frames, at a phase, linearly interpolated both ways. A position on a
+    frame, within a ten-thousandth of one, reads that frame alone.
 
     @param table     The table.
     @param level     The level (levelFor()).
@@ -119,11 +166,21 @@ enum class Kind
 };
 
 /**
-    The built-in tables, in the oscillator's Table choice order: Basic (sine, triangle, saw and square, morphing),
-    Pulse width (50 % to 2 %), Harmonics (a saw's harmonics added one by one) and Sync (a saw hard-synced at one to eight
-    times the frequency).
+    The built-in tables, in the oscillator's Table choice order: Basic shapes (sine, triangle, saw and square, morphing,
+    the pure shapes at frames 0, 21, 42 and 63), Pulse width (50 % to 2 %), Harmonics (a saw's harmonics added one by one)
+    and Sync (a saw hard-synced at one to eight times the frequency). Each has 64 frames.
 */
-inline constexpr std::array<const char*, 4> builtinNames { "Basic", "Pulse width", "Harmonics", "Sync" };
+inline constexpr std::array<const char*, 4> builtinNames { "Basic shapes", "Pulse width", "Harmonics", "Sync" };
+
+/**
+    Returns a built-in table, built on the first call and kept as long as the program runs, so the audio thread may hold
+    it by pointer.
+
+    @param index  The index into builtinNames (clamped).
+    @return       The table; never null.
+    @note  Any thread but the audio thread: the first call for a table builds it.
+*/
+[[nodiscard]] const Table* builtinTable (int index);
 
 /**
     What a node asks the builder for. Equal recipes share one table.

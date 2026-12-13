@@ -261,6 +261,23 @@ and a port, which need no migration: a missing parameter takes its default.
    so a sine leans towards a saw; the polyBLEP corrections follow the bent read point, as they do under FM. Either one
    in use makes the copies render at least at 2×, as FM and Sync do. The panel has them in a **Shape** section.
 
+8. **(C8) One wavetable oscillator** (2026-12-13). The Oscillator had four ways of making sound behind one Waveform
+   choice (polyBLEP shapes with a Pulse width, three noises, the drawn cycle, the wavetable), and its panel dimmed
+   what each didn't use. As in Serum and Vital, it now always plays a table. **Table** lists the built-ins (**Basic
+   shapes**, whose frames 0, 21, 42 and 63 are the pure sine, triangle, saw and square; Pulse width; Harmonics; Sync)
+   and **Drawn**; a loaded file plays instead. **Position** defaults to 66.7 %, the saw, and the panel snaps a dragged
+   Position to the four pure shapes. Waveform and Pulse width are gone (the Pulse width table covers PWM), and noise
+   is its own node, **Noise** (`dawg.noise`: White, Pink or Brown, Level, Stereo, Seed, New per play). The built-in
+   tables are built once, on the first oscillator that asks, and kept, so an oscillator plays from its first block;
+   the drawn cycle and files still go through the builder. Projects before format 18 keep their sound: a shape opens
+   on Basic shapes at its frame, a pulse on the Pulse width table at its width (slots on the width move to the
+   Position), a drawn cycle on Drawn, and a noise oscillator becomes a Noise node of its colour, keeping its level,
+   seed and the slots and cables those use. *Measured:* what folds back below 18 kHz is −76 to −119 dB, against −38 dB with
+   polyBLEP; what folds above 18 kHz is left, as A7 chose. Each copy works out
+   the frames it reads only when its level or the Position changes, so the plain path is faster than polyBLEP was;
+   with FM, Sync or shaping the copies' phases still move in the lanes, but the table is read one copy at a time,
+   which leaves Unison 8 with Fold at 4× about 25 % dearer (section 7).
+
 ### Phase D: voice handling (on A6)
 
 1. **(D1) Voice count and stealing** in the Voice Instrument's inspector and panel. **S** after A6.
@@ -322,27 +339,30 @@ and a port, which need no migration: a missing parameter takes its default.
 | A5 | Depth modulation by a Multiply utility, not by slot depth as a target | Agreed (no work) |
 | A6 | Voice count, modes, stealing, glide and unison in the Voice Instrument; allocator capacity 32 | Built |
 | A7 | Curve and wavetable waveforms as band-limited mipmaps built off the audio thread | Built |
-| A8 | Oversampled oscillator rendering for FM, sync and folding; plain waveforms stay at 1× | Built |
+| A8 | Oversampled oscillator rendering for FM, sync and folding; plain tables stay at 1× | Built |
 
 ## 7. What it costs (measured 2026-12-07)
 
 `dawg_tests "[.voice-bench]"` (tests/VoiceBenchTests.cpp), Release, on an i7-10875H at 48 kHz in 512-sample blocks.
 A share of one core; runs vary by about 10–20 %.
 
-**One Oscillator, one voice** (after the plain path, the decimator and the lanes below):
+**One Oscillator, one voice** (after the plain path, the decimator and the lanes below, and since C8 a table):
 
 | Setting | ns/sample | Share of a core |
 |---|---|---|
-| Saw, Pulse, Triangle | 15–19 | 0.07–0.09 % |
-| Sine, Wavetable | 25–27 | 0.12–0.13 % |
-| Noise | 38–49 | 0.18–0.24 % |
-| Saw, Unison 4 / 8 | 38 / 70 | 0.18 / 0.34 % |
-| Saw at 2× / 4× | 25 / 52 | 0.12 / 0.25 % |
-| Sync or Phase distortion (2×) | 62–70 | 0.3–0.34 % |
-| FM, Feedback or Fold (2×) | 92–110 | 0.44–0.53 % |
-| Sine, FM at 4× | 160–180 | 0.78–0.87 % |
-| Sine with FM, or Saw with Sync, Unison 4 (2×) | 105–140 | 0.5–0.67 % |
-| Saw, Unison 8, Fold, 4× | 400–440 (940–1070 before the lanes) | 1.9–2.1 % |
+| Basic shapes on a pure shape (sine, triangle, saw, square) | 11–12 (17–25 with polyBLEP) | 0.05–0.06 % |
+| Between two frames (Basic shapes at 80 %, Pulse width) | 13–14 | 0.06 % |
+| Saw, Unison 4 / 8 | 27–30 / 48–49 (32 / 63) | 0.13–0.14 / 0.23 % |
+| Saw at 2× / 4× | 20 / 33–34 (24 / 43) | 0.09 / 0.16 % |
+| Sync or Phase distortion (2×) | 58–74 (59–70) | 0.28–0.35 % |
+| FM or Feedback (2×) | 58–61 (88–89) | 0.28–0.29 % |
+| Saw, Fold (2×) | 110 (101) | 0.53 % |
+| Sine, FM at 4× | 115–118 (169) | 0.55–0.57 % |
+| Sine with FM, or Saw with Sync, Unison 4 (2×) | 89–99 (88–101) | 0.43–0.47 % |
+| Saw, Unison 8, Fold, 4× | 467–482 (367 with polyBLEP; 940–1070 before the lanes) | 2.2–2.3 % |
+
+Noise, now its own node, is not in this list (C8). The numbers in brackets were measured on the same machine on
+2026-12-13, just before C8.
 
 **Effects, one voice, stereo:** the Filter at 2× (its default), Low-pass 12 at 46 ns/sample (49 swept; 77–100 before
 the half-bands below) and Ladder at 100–110 (170 before), 11 and 41 at 1×, Ladder at 4× 190 (340); Comb at 32 (47
@@ -353,10 +373,10 @@ of a 16-thread machine, where the engine's pool has 8 threads besides the audio 
 
 | Patch | 16 voices | 32 voices | 32 voices, every core |
 |---|---|---|---|
-| Default voice graph (sine, ADSR, gain) | 4–5 % | 8–9 % (16–23 % before the voice-graph work) | 2–3 % |
-| Saw, Unison 8, Ladder with the ADSR on its cutoff | 18 % | 36–37 % (49–54 % before the Ladder work, 59–76 % before that) | 8 % |
-| FM pair (a sine modulator, 2×) | 12–14 % | 24–28 % (46–49 % before the decimator) | 5–6 % |
-| Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 55–65 % | 117–129 % (170–175 % before the lanes) | 24 % |
+| Default voice graph (sine, ADSR, gain) | 3 % | 6 % (7 % just before C8; 16–23 % before the voice-graph work) | 1–2 % |
+| Saw, Unison 8, Ladder with the ADSR on its cutoff | 14 % | 29 % (31 % just before C8; 49–54 % before the Ladder work) | 6 % |
+| FM pair (a sine modulator, 2×) | 8 % | 16 % (21 % just before C8; 46–49 % before the decimator) | 4 % |
+| Wavetable at 4×, Unison 4, Fold, Phase distortion, Comb, Formant | 33 % | 66 % (102 % just before C8; 170–175 % before the lanes) | 14 % |
 
 What follows:
 
@@ -410,7 +430,8 @@ What follows:
   gain, eight unison copies in one register, would need JUCE's 8-wide `SIMDRegister` and the oscillator's lanes
   reworked, and the engine compiled twice with a choice at run time; none of it was done.
 * **Unison copies with FM, Sync or shaping render four at a time** (SSE on Intel, NEON on ARM): the waveform, its
-  polyBLEP, Phase distortion and Fold in float lanes, the phases still in double so they keep in step with the plain
+  polyBLEP, Phase distortion and Fold in float lanes (since C8 the table is read one lane at a time; gathering the
+  samples for the lanes and interpolating there measured no faster), the phases still in double so they keep in step with the plain
   path's. Unison 8 with Fold at 4× went from about 950 to 420 ns a sample. Noise and the tables read one lane at a
   time; a Sync restart, one copy at a time; a single copy keeps a scalar route, as it would fill one lane of four.
   The lanes play within 7e-6 of the double path, except for the first few dozen samples of a copy with Phase

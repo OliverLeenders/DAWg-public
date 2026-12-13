@@ -972,8 +972,8 @@ TEST_CASE ("a reset node sounds like a freshly prepared one", "[modulation][dsp]
         { nodetype::expander, { { "ratio", 4.0f }, { "range", -60.0f }, { "release", 30.0f } } },
         { nodetype::gain, { { "gainDb", -12.0f } } },
         { nodetype::utility, { { "gain", -6.0f }, { "pan", 50.0f }, { "width", 0.0f } } },
-        { nodetype::oscillator, { { "waveform", 3.0f }, { "phase", 90.0f }, { "unison", 3.0f } } },
-        { nodetype::oscillator, { { "waveform", 4.0f } } },
+        { nodetype::oscillator, { { "position", 100.0f }, { "phase", 90.0f }, { "unison", 3.0f } } },
+        { nodetype::noise, { { "colour", 1.0f } } },
     };
 
     for (const auto& [type, params] : cases)
@@ -1229,7 +1229,7 @@ TEST_CASE ("Note Expression drives an oscillator's pitch at 100 % depth", "[modu
     connect ("connect", expression, 0, oscillator, 2); // after FM and Sync
     connect ("connect", oscillator, 0, eq, 0);
     project = apply (project, "setNodeParam",
-                     { { "trackId", trackId }, { "nodeId", oscillator }, { "param", "waveform" }, { "value", 0.0 } });
+                     { { "trackId", trackId }, { "nodeId", oscillator }, { "param", "position" }, { "value", 0.0 } });
     project = apply (
         project, "setModulation",
         { { "trackId", trackId }, { "nodeId", oscillator }, { "port", 2 }, { "param", "pitch" }, { "depth", 1.0 } });

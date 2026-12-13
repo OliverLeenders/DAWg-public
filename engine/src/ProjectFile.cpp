@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -1180,6 +1181,219 @@ void takesToLanes (juce::DynamicObject& track, juce::DynamicObject& clips, juce:
     return result;
 }
 
+// Version 17's oscillator chose among waveforms; version 18's always plays a table (docs/design/voice-instrument-
+// roadmap.md, C8). These are version 17's waveform choices, saw the default.
+enum class Version17Waveform
+{
+    sine,
+    triangle,
+    saw,
+    pulse,
+    noise,
+    custom,
+    wavetable,
+    pink,
+    brown,
+};
+
+// Version 18's tables, as the oscillator's Table choice lists them.
+constexpr double basicShapesTable = 0.0;
+constexpr double pulseWidthTable = 1.0;
+constexpr double drawnTable = 4.0;
+
+// The Pulse width table's frames run from a square (0 %) to a 2 % pulse (100 %): a pulse w % wide is at
+// (50 - w) / 0.48 %, and one w % wide sounds as one 100 - w % wide does.
+constexpr double pulseWidthPerPosition = 0.48;
+
+// The Noise node's parameters, which a version 17 noise oscillator keeps.
+constexpr std::array<const char*, 3> noiseKeeps { "level", "seed", "newPerPlay" };
+
+// The oscillator's FM and Sync inputs, before its modulation inputs; the Noise node has only the modulation inputs.
+constexpr int version17OscillatorAudioInputs = 2;
+
+[[nodiscard]] double paramOr (const juce::DynamicObject& params, const char* id, double fallback)
+{
+    return params.hasProperty (id) ? static_cast<double> (params.getProperty (id)) : fallback;
+}
+
+// A version 17 noise oscillator becomes a Noise node of its colour, mono unless its unison copies spread it. Its
+// slots on the Noise node's parameters move to the same modulation inputs, and the rest go, with the cables into
+// its FM and Sync inputs and into the inputs of slots that went.
+void version17NoiseToNode (juce::DynamicObject& node, juce::DynamicObject& params, Version17Waveform waveform,
+                           const juce::var& connections)
+{
+    const auto id = static_cast<juce::int64> (node.getProperty ("id"));
+    auto noise = newObject();
+    noise->setProperty ("colour", waveform == Version17Waveform::pink    ? 1.0
+                                  : waveform == Version17Waveform::brown ? 2.0
+                                                                         : 0.0);
+    noise->setProperty ("stereo", paramOr (params, "unison", 1.0) > 1.0 ? 1.0 : 0.0);
+
+    for (const auto* keep : noiseKeeps)
+        if (params.hasProperty (keep))
+            noise->setProperty (keep, params.getProperty (keep));
+
+    node.setProperty ("type", nodetype::noise);
+    node.setProperty ("params", juce::var (noise.get()));
+
+    std::map<int, int> ports; // a version 17 modulation input to the Noise node's
+
+    if (const auto* slots = node.getProperty ("modulations").getDynamicObject())
+    {
+        auto moved = newObject();
+
+        for (const auto& slot : slots->getProperties())
+        {
+            const auto param = slot.value["param"].toString();
+
+            if (std::ranges::none_of (noiseKeeps, [&] (const char* keep) { return param == keep; }))
+                continue;
+
+            const auto port = slot.name.toString().getIntValue();
+            ports[port] = port - version17OscillatorAudioInputs;
+            moved->setProperty (juce::String (ports[port]), slot.value);
+        }
+
+        node.setProperty ("modulations", juce::var (moved.get()));
+    }
+
+    auto* cables = connections.getDynamicObject();
+
+    if (cables == nullptr)
+        return;
+
+    std::vector<juce::Identifier> gone;
+
+    for (const auto& cable : cables->getProperties())
+    {
+        if (static_cast<juce::int64> (cable.value["toNode"]) != id)
+            continue;
+
+        if (const auto port = ports.find (static_cast<int> (cable.value["toPort"])); port != ports.end())
+            cable.value.getDynamicObject()->setProperty ("toPort", port->second);
+        else
+            gone.push_back (cable.name);
+    }
+
+    for (const auto& name : gone)
+        cables->removeProperty (name);
+}
+
+// Moves a version 17 oscillator to version 18: a shape plays from Basic shapes, a pulse from the Pulse width table, a
+// drawn cycle from Drawn and a wavetable from its table, at the Position it had (0 by default then); noise becomes a
+// Noise node (version17NoiseToNode). Slots on the pulse width move to the Position, which sweeps the same widths.
+void migrateVersion17Oscillator (juce::DynamicObject& node, const juce::var& connections)
+{
+    if (! node.getProperty ("params").isObject())
+        node.setProperty ("params", juce::var (newObject().get()));
+
+    auto& params = *node.getProperty ("params").getDynamicObject();
+    const auto waveform = static_cast<Version17Waveform> (std::clamp (
+        static_cast<int> (paramOr (params, "waveform", 2.0)), 0, static_cast<int> (Version17Waveform::brown)));
+
+    if (waveform == Version17Waveform::noise || waveform == Version17Waveform::pink
+        || waveform == Version17Waveform::brown)
+    {
+        version17NoiseToNode (node, params, waveform, connections);
+        return;
+    }
+
+    const auto width = paramOr (params, "pulseWidth", 50.0);
+    const auto narrowing = width > 50.0 ? 1.0 : -1.0; // which way a wider pulse moves the Position
+
+    switch (waveform)
+    {
+        case Version17Waveform::sine:
+        case Version17Waveform::triangle:
+        case Version17Waveform::saw:
+            params.setProperty ("table", basicShapesTable);
+            params.setProperty ("position", 100.0 * static_cast<double> (waveform) / 3.0);
+            break;
+        case Version17Waveform::pulse:
+            params.setProperty ("table", pulseWidthTable);
+            params.setProperty (
+                "position", std::clamp ((50.0 - std::min (width, 100.0 - width)) / pulseWidthPerPosition, 0.0, 100.0));
+            break;
+        case Version17Waveform::custom:
+            params.setProperty ("table", drawnTable);
+            break;
+        default: // the wavetable, whose Table and Position were already its own
+            params.setProperty ("position", paramOr (params, "position", 0.0));
+            break;
+    }
+
+    params.removeProperty ("waveform");
+    params.removeProperty ("pulseWidth");
+
+    if (auto* slots = node.getProperty ("modulations").getDynamicObject())
+    {
+        std::vector<juce::Identifier> gone;
+
+        for (const auto& slot : slots->getProperties())
+        {
+            auto* fields = slot.value.getDynamicObject();
+            const auto param = fields != nullptr ? fields->getProperty ("param").toString() : juce::String();
+
+            if (param == "waveform" || (param == "pulseWidth" && waveform != Version17Waveform::pulse))
+                gone.push_back (slot.name);
+            else if (param == "pulseWidth")
+            {
+                // The width's range is 98 %, the Position's 100 %, and a 1 % wider pulse is 1 / 0.48 % of Position.
+                const auto depth = static_cast<double> (fields->getProperty ("depth"));
+                fields->setProperty ("param", "position");
+                fields->setProperty ("depth", std::clamp (narrowing * depth * 0.98 / pulseWidthPerPosition, -1.0, 1.0));
+            }
+        }
+
+        for (const auto& name : gone)
+            slots->removeProperty (name);
+    }
+}
+
+// Moves the oscillators of a graph, and of the voice graphs and components in it, to version 18.
+void migrateVersion17Graph (const juce::var& graph)
+{
+    if (const auto* nodes = graph["nodes"].getDynamicObject())
+    {
+        for (const auto& property : nodes->getProperties())
+        {
+            auto* node = property.value.getDynamicObject();
+
+            if (node == nullptr)
+                continue;
+
+            if (node->getProperty ("type").toString() == nodetype::oscillator)
+                migrateVersion17Oscillator (*node, graph["connections"]);
+
+            if (node->hasProperty ("voice"))
+                migrateVersion17Graph (node->getProperty ("voice"));
+
+            if (node->hasProperty ("component"))
+                migrateVersion17Graph (node->getProperty ("component")["graph"]);
+        }
+    }
+}
+
+// Version 17 -> 18: the oscillator plays only tables, and noise is a node of its own (migrateVersion17Oscillator).
+[[nodiscard]] juce::var migrate17To18 (const juce::var& json)
+{
+    const auto model = json["project"].clone();
+
+    if (const auto* object = model.getDynamicObject())
+    {
+        if (const auto* tracks = object->getProperty ("tracks").getDynamicObject())
+            for (const auto& property : tracks->getProperties())
+                migrateVersion17Graph (property.value["graph"]);
+
+        migrateVersion17Graph (object->getProperty ("master")["graph"]);
+    }
+
+    auto result = json.clone();
+    result.getDynamicObject()->setProperty ("version", 18);
+    result.getDynamicObject()->setProperty ("project", model);
+    return result;
+}
+
 [[nodiscard]] TempoMap tempoMapFromVar (const juce::var& points, const juce::var& signatures)
 {
     if (points.getArray() == nullptr || points.getArray()->isEmpty())
@@ -1251,6 +1465,9 @@ juce::var migrate (const juce::var& json)
 
     if (static_cast<int> (result["version"]) == 16)
         result = migrate16To17 (result);
+
+    if (static_cast<int> (result["version"]) == 17)
+        result = migrate17To18 (result);
 
     return result;
 }

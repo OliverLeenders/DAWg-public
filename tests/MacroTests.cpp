@@ -476,7 +476,7 @@ struct VoiceRig
                            .id;
         project =
             apply (project, "setNodeParam",
-                   { { "trackId", trackId }, { "nodeId", oscillatorId }, { "param", "waveform" }, { "value", 0.0 } });
+                   { { "trackId", trackId }, { "nodeId", oscillatorId }, { "param", "position" }, { "value", 0.0 } });
     }
 
     [[nodiscard]] double frequency (int numSamples)

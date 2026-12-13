@@ -25,14 +25,15 @@ import {
 } from './waveshaper';
 import { drawLevelDot, MIN_DOT_LEVEL, shaperDot } from './panelDraw';
 import type { PanelProps } from './panels';
-import { Button, Segmented } from '../ui/controls';
+import { Segmented } from '../ui/controls';
 
 // The waveshaper's panel (docs/design/waveshaper.md, S12): the Shape and the oversampling above a square plot, the
 // knobs in their own column beside it. The plot shows the static transfer curve, output over input from -1 to 1
 // before Drive; with the Drawn shape it shows the drawn curve over the shaper's input instead, with the range a
 // full-scale input reaches marked, and is its editor: in the symmetric mode only the positive quadrant, filling the
 // plot. The plot is the largest square its box holds, so nothing overlaps it at any card width or dock height. A dot
-// marks the input level on the curve, as on the compressor.
+// marks the input level on the curve, as on the compressor. Under a drawn curve, its symmetry and a menu of ready-made
+// curves share one row, so the plot keeps its height on a short dock.
 
 export function WaveshaperPanel({ track, node, info }: PanelProps) {
   const canvas = useCanvas();
@@ -145,6 +146,8 @@ export function WaveshaperPanel({ track, node, info }: PanelProps) {
     edit.end();
   };
 
+  const presets: Record<string, CurvePoint[]> = symmetric ? SYMMETRIC_PRESETS : ASYMMETRIC_PRESETS;
+
   return (
     <div className="device-panel waveshaper-panel">
       <div className="panel-main">
@@ -180,27 +183,35 @@ export function WaveshaperPanel({ track, node, info }: PanelProps) {
               onChange={(i) => symmetric !== (i === 0) && dispatch(switchSymmetry(i === 0))}
               options={[
                 { value: 0, label: 'Symmetric', title: 'draw the positive half, mirrored for negative inputs' },
-                { value: 1, label: 'Asymmetric', title: 'draw both halves' },
+                { value: 1, label: 'Asymmetric', title: 'draw the whole curve' },
               ]}
             />
-            {Object.entries(symmetric ? SYMMETRIC_PRESETS : ASYMMETRIC_PRESETS).map(([name, preset]) => (
-              <Button
-                key={name}
-                title={`Draw the ${name} curve`}
-                onClick={() =>
-                  dispatch({
-                    command: 'setModulationShape',
-                    args: {
-                      trackId: track.id,
-                      nodeId: node.id,
-                      points: (symmetric ? mirrored(preset) : preset).map((p) => [...p] as CurvePoint),
-                    },
-                  })
-                }
-              >
-                {name}
-              </Button>
-            ))}
+            <select
+              className="waveshaper-shape waveshaper-curves"
+              title="Draw a ready-made curve"
+              value=""
+              onChange={(e) => {
+                const preset = presets[e.target.value];
+                if (!preset) return;
+                dispatch({
+                  command: 'setModulationShape',
+                  args: {
+                    trackId: track.id,
+                    nodeId: node.id,
+                    points: (symmetric ? mirrored(preset) : preset).map((p) => [...p] as CurvePoint),
+                  },
+                });
+              }}
+            >
+              <option value="" disabled>
+                Curve
+              </option>
+              {Object.keys(presets).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
           </div>
         )}
       </div>

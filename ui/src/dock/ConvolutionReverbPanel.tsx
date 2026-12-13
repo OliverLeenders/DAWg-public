@@ -168,7 +168,7 @@ export function ConvolutionReverbPanel({ track, node, info }: PanelProps) {
   };
 
   return (
-    <div className="device-panel convolution-panel">
+    <div className="device-panel convolution-panel dense-controls">
       <div className={`panel-main convolution-main ${dropping ? 'dropping' : ''}`} {...drop} title="Drop a sound here to use it as the impulse response">
         <div className="convolution-header">
           <span className={`convolution-name ${missing ? 'missing' : ''}`} title={file?.path ?? name}>

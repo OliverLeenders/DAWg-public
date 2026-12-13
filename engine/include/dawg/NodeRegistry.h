@@ -245,10 +245,15 @@ inline constexpr const char* envelopeFollower = "dawg.envelopeFollower";
 inline constexpr const char* macros = "dawg.macros";
 
 /**
-    A band-limited oscillator with unison; its pitch is a modulation target (docs/design/phase12-voice-scope.md, V3,
+    A wavetable oscillator with unison; its pitch is a modulation target (docs/design/phase12-voice-scope.md, V3,
     V14).
 */
 inline constexpr const char* oscillator = "dawg.oscillator";
+
+/**
+    White, pink or brown noise, mono or a different noise on each side (docs/design/voice-instrument-roadmap.md, C1).
+*/
+inline constexpr const char* noise = "dawg.noise";
 
 /**
     Multiplies two audio inputs and mixes the product with the first (docs/design/voice-instrument-roadmap.md, C4).

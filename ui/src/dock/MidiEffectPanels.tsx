@@ -4,14 +4,18 @@ import { tempoMapOf } from '../time/tempoMap';
 import { CHORD_NOTE_PARAMS, CUSTOM_SHAPE, chordNotes, toggledNotes } from '../music/chords';
 import { SCALES, inScale } from '../music/scales';
 import { isBlackKey, pitchName } from '../pianoroll/geometry';
+import { swungLine } from '../time/swing';
 import { dispatch, useDawg } from '../store/store';
 import { useNodeAnalysis } from './analysis';
+import { arpSteps, arpStepsShown, type ArpStep } from './arpPattern';
 import { ParamSlot } from './Knob';
 import type { PanelProps } from './panels';
+import { usePlaneDrag } from './planeDrag';
 import { Section } from './Section';
+import { useParam } from './useParam';
 
 // The MIDI effects' panels (docs/design/midi-effects.md, section 7): knobs and choices in sections beside a small
-// keyboard (Chord, Scale Lock) or the arpeggio's keys (Arpeggiator), which fill the space the controls leave.
+// keyboard (Chord, Scale Lock) or the arpeggio's pattern (Arpeggiator), which fill the space the controls leave.
 
 type Params = (id: string) => ParamDescriptor;
 
@@ -68,38 +72,90 @@ export function MiniKeyboard({
 // ---------------------------------------------------------------------------------------------------------
 
 export function ArpeggiatorPanel(props: PanelProps) {
-  const analysis = useNodeAnalysis(props.track.id, props.node.id);
+  const { track, node } = props;
+  const param = paramsOf(props);
+  const analysis = useNodeAnalysis(track.id, node.id);
   const meters = analysis?.meters as { keys?: number[]; step?: number } | null | undefined;
-  const keys = meters?.keys ?? [];
-  const step = meters?.step ?? -1;
+  const held = meters?.keys ?? [];
+  const gate = useParam(track, node, param('gate'));
+  const octaves = useParam(track, node, param('octaves'));
+  const handlers = usePlaneDrag(
+    { edit: gate, param: param('gate'), across: 200 },
+    { edit: octaves, param: param('octaves'), across: 4, whole: true },
+  );
+
+  const mode = Math.round(valueOf(node, param('mode')));
+  const octaveCount = Math.round(octaves.value);
+  const keys = held.length > 0 ? held : EXAMPLE_KEYS;
+  const steps = arpSteps(keys, mode, octaveCount, arpStepsShown(mode, keys.length, octaveCount));
+  const playing = held.length > 0 ? (meters?.step ?? -1) : -1;
+  const names = keys.map((k) => pitchName(k)).join(' ');
 
   return (
-    <div className="device-panel midi-effect-panel">
+    <div className="device-panel midi-effect-panel arp-panel dense-controls">
       <div className="panel-main midi-effect-main">
-        <div className="arp-keys" title="The held keys in the order the arpeggio plays them">
-          {keys.length === 0 ? (
-            <span className="arp-empty">Hold some keys</span>
-          ) : (
-            keys.map((pitch, i) => (
-              <span key={i} className={`arp-key ${step < 0 || step === i ? 'lit' : ''}`}>
-                {pitchName(pitch)}
-              </span>
-            ))
-          )}
+        <div
+          className="arp-pattern"
+          title="The pattern from the held keys (or C E G until some are held): drag across for the gate, up and down for the octaves (Shift: fine), double-click to reset"
+          {...handlers}
+        >
+          <ArpPicture steps={steps} gate={gate.value / 100} swing={valueOf(node, param('swing')) / 100} playing={playing} example={held.length === 0} />
+          <span className="arp-pattern-label">{held.length > 0 ? names : `Hold some keys · e.g. ${names}`}</span>
         </div>
       </div>
-      <div className="panel-sections midi-effect-sections">
+      <div className="panel-sections midi-effect-sections arp-sections">
         <Section label="Pattern">
           <Controls props={props} ids={['rate', 'mode', 'octaves']} />
-        </Section>
-        <Section label="Feel">
-          <Controls props={props} ids={['gate', 'swing', 'velocity', 'fixedVelocity']} labels={{ fixedVelocity: 'Fixed' }} />
         </Section>
         <Section label="Hold">
           <Controls props={props} ids={['latch', 'retrigger']} />
         </Section>
+        <Section label="Feel">
+          <Controls props={props} ids={['gate', 'swing', 'velocity', 'fixedVelocity']} labels={{ fixedVelocity: 'Fixed' }} />
+        </Section>
       </div>
     </div>
+  );
+}
+
+/** The picture's top, in %, kept for its label. */
+const LABEL = 14;
+
+/** The keys the picture shows until some are held: C major from C4. */
+const EXAMPLE_KEYS = [60, 64, 67];
+
+/**
+ * The steps as a little piano roll: time across (each step on the swung grid, a note as long as the gate, which past
+ * 100 % runs into the next step), pitch up. The notes of the key playing now are lit.
+ */
+function ArpPicture({ steps, gate, swing, playing, example }: { steps: ArpStep[]; gate: number; swing: number; playing: number; example: boolean }) {
+  const all = steps.flatMap((s) => s.pitches);
+  const low = Math.min(...all);
+  const high = Math.max(...all);
+  // At least an octave's rows, so a few keys don't make tall bars, under the label's line (the top LABEL %).
+  const rows = Math.max(13, high - low + 1);
+  const row = (100 - LABEL) / rows;
+  const top = LABEL + ((rows - (high - low + 1)) / 2) * row;
+  const width = 100 / steps.length;
+  const at = (i: number) => swungLine(i, 1, swing) * width;
+  return (
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className={example ? 'example' : ''}>
+      {steps.map((_, i) => (
+        <line key={i} x1={i * width} x2={i * width} y1={0} y2={100} className={`arp-grid ${i % 4 === 0 ? 'beat' : ''}`} />
+      ))}
+      {steps.flatMap((step, i) =>
+        step.pitches.map((pitch, j) => (
+          <rect
+            key={`${i}-${j}`}
+            x={at(i)}
+            y={top + (high - pitch) * row + row * 0.1}
+            width={Math.max(0.4, Math.min(100 - at(i), gate * width))}
+            height={row * 0.8}
+            className={`arp-note ${playing >= 0 && step.key === playing ? 'lit' : ''}`}
+          />
+        )),
+      )}
+    </svg>
   );
 }
 

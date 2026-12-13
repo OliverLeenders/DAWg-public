@@ -124,7 +124,7 @@ function ModulationEffectPanel({ track, node, info }: PanelProps) {
   const knobs = (ids: string[]) => ids.map((id) => <Knob key={id} track={track} node={node} param={param(id)} />);
 
   return (
-    <div className="device-panel modfx-panel">
+    <div className="device-panel modfx-panel dense-controls">
       <div className="panel-main">
         <div className="modfx-header">
           <div className="segmented toggles">

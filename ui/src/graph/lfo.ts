@@ -2,7 +2,7 @@ import { NODE_TYPES, type GraphNode } from '../bridge/protocol';
 import { drumParamApplies } from '../dock/drumSynth';
 
 // The parameters that apply right now. The LFO's (docs/design/modulation.md, M4): a free-running LFO has a rate in
-// ms, a tempo-synced one a cycle as a note length. The oscillator's depend on its waveform, unison and phase mode.
+// ms, a tempo-synced one a cycle as a note length. The oscillator's depend on its table, unison and phase mode.
 // The inspector and the dock show the same ones.
 
 /** Whether an LFO is tempo-synced. */
@@ -31,11 +31,12 @@ export function paramActive(node: GraphNode, paramId: string) {
   // A seed picks the random values unless they're new on every play; the Sampler's only for random takes (A3).
   if (
     node.type === NODE_TYPES.oscillator ||
+    node.type === NODE_TYPES.noise ||
     node.type === NODE_TYPES.random ||
     node.type === NODE_TYPES.sampler ||
     node.type === NODE_TYPES.sampleVoice
   ) {
-    const random = node.type === NODE_TYPES.oscillator || node.type === NODE_TYPES.random || (node.params.takes ?? 0) >= 0.5;
+    const random = node.type === NODE_TYPES.oscillator || node.type === NODE_TYPES.noise || node.type === NODE_TYPES.random || (node.params.takes ?? 0) >= 0.5;
     if (paramId === 'seed') return random && (node.params.newPerPlay ?? 0) < 0.5;
     if (paramId === 'newPerPlay') return random;
   }
@@ -78,18 +79,16 @@ export function paramActive(node: GraphNode, paramId: string) {
 const LADDER_MODE = 4;
 const COMB_FEEDBACK = 1;
 
-// The oscillator's pulse width applies to the pulse wave, detune and spread to unison, the phase and random phase
-// unless it runs free (docs/design/phase12-voice-scope.md, V14). The wavetable's Position applies to it, its built-in
-// Table without a file and its Frame size with one (docs/design/voice-instrument-roadmap.md, A7).
-const PULSE_WAVEFORM = 3;
-const WAVETABLE_WAVEFORM = 6;
+// The oscillator's Position applies to a table of several frames (not the one drawn cycle), its Table without a file
+// and its Frame size with one (docs/design/voice-instrument-roadmap.md, A7); detune and spread to unison, the phase and
+// random phase unless it runs free (docs/design/phase12-voice-scope.md, V14).
+const DRAWN_TABLE = 4;
 
 function oscillatorParamApplies(node: GraphNode, paramId: string) {
-  const wavetable = Math.round(node.params.waveform ?? 2) === WAVETABLE_WAVEFORM;
-  if (paramId === 'position') return wavetable;
-  if (paramId === 'table') return wavetable && !node.fileId;
-  if (paramId === 'frameSize') return wavetable && !!node.fileId;
-  if (paramId === 'pulseWidth') return Math.round(node.params.waveform ?? 2) === PULSE_WAVEFORM;
+  const drawn = !node.fileId && Math.round(node.params.table ?? 0) === DRAWN_TABLE;
+  if (paramId === 'position') return !drawn;
+  if (paramId === 'table') return !node.fileId;
+  if (paramId === 'frameSize') return !!node.fileId;
   if (paramId === 'detune' || paramId === 'spread') return Math.round(node.params.unison ?? 1) > 1;
   if (paramId === 'phase' || paramId === 'randomPhase') return (node.params.free ?? 0) < 0.5;
   return true;

@@ -17,7 +17,7 @@ export function VoiceInstrumentPanel({ track, node, info }: PanelProps) {
   const choice = (id: string, label?: string) => <ChoiceSlot track={track} node={node} param={param(id)} label={label} />;
 
   return (
-    <div className="device-panel voice-panel">
+    <div className="device-panel voice-panel dense-controls">
       <div className="panel-sections">
         <Section label="Voices">
           <div className="osc-fields">{field('voices', 'Voices')}</div>

@@ -51,6 +51,7 @@ export function glyphFor(name: string): ReactNode {
     case 'Pulse':
       return <Glyph d={PULSE} />;
     case 'Noise':
+    case 'White':
       return <Glyph d={NOISE} />;
     case 'Pink':
       return <Glyph d={PINK} />;

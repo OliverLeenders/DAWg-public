@@ -156,7 +156,7 @@ const pluckedString: Patch = {
           [
             voiceNode(INPUT, NODE_TYPES.voiceInput, 0, 0),
             voiceNode(EXPRESSION, NODE_TYPES.noteExpression, 1, -1),
-            voiceNode(NOISE, NODE_TYPES.oscillator, 1, 0, { waveform: 4, level: 0 }),
+            voiceNode(NOISE, NODE_TYPES.noise, 1, 0, { level: 0, stereo: 0 }),
             voiceNode(ENVELOPE, NODE_TYPES.adsr, 1, 1, { attackMs: 0, decayMs: 6, sustain: 0, releaseMs: 0 }),
             voiceNode(BURST, NODE_TYPES.gain, 2, 0, { amplitude: 0 }, { 1: { param: 'amplitude', depth: 0.5, active: true } }),
             voiceNode(MIX, NODE_TYPES.mix, 3, 0),
@@ -273,10 +273,10 @@ const twoOperatorFm: Patch = {
           [
             voiceNode(FM_INPUT, NODE_TYPES.voiceInput, 0, 0),
             voiceNode(FM_EXPRESSION, NODE_TYPES.noteExpression, 1, -1),
-            voiceNode(MODULATOR, NODE_TYPES.oscillator, 2, -1, { waveform: 0, level: 0 }, { [PITCH_SLOT]: { param: 'pitch', depth: 1, active: true } }),
+            voiceNode(MODULATOR, NODE_TYPES.oscillator, 2, -1, { position: 0, level: 0 }, { [PITCH_SLOT]: { param: 'pitch', depth: 1, active: true } }),
             voiceNode(INDEX_ENVELOPE, NODE_TYPES.adsr, 2, 1, { attackMs: 2, decayMs: 600, sustain: 20, releaseMs: 300 }),
             voiceNode(AMP_ENVELOPE, NODE_TYPES.adsr, 3, 1, { attackMs: 2, decayMs: 1200, sustain: 40, releaseMs: 400 }),
-            voiceNode(CARRIER, NODE_TYPES.oscillator, 3, 0, { waveform: 0, level: 0, fmAmount: 0 }, {
+            voiceNode(CARRIER, NODE_TYPES.oscillator, 3, 0, { position: 0, level: 0, fmAmount: 0 }, {
               [PITCH_SLOT]: { param: 'pitch', depth: 1, active: true },
               [AMOUNT_SLOT]: { param: 'fmAmount', depth: 0.3, active: true },
             }),

@@ -1,13 +1,16 @@
 import { useLayoutEffect, useRef } from 'react';
 import { font, readTheme } from '../canvas/theme';
 import { useCanvas } from '../canvas/useCanvas';
+import { formatParam } from '../graph/params';
 import { useNodeAnalysis } from './analysis';
 import { Knob } from './Knob';
+import { ParamSlider } from './ParamSlider';
 import { Section } from './Section';
 import type { PanelProps } from './panels';
 
 // The limiter's panel (docs/design/sampler-midi-delay-limiter.md, section 2): the gain reduction hanging from the top,
-// scrolling right to left, with the gain and the ceiling and release as knobs.
+// scrolling right to left, with the ceiling as an upright slider beside it (its 0 to -24 dB on the same scale as the
+// reduction's 0 to 24) and its value in the readout below, and the gain and release as knobs.
 
 const RANGE_DB = 24; // of gain reduction, top to bottom
 const HISTORY = 240; // frames kept
@@ -60,14 +63,18 @@ export function LimiterPanel({ track, node, info }: PanelProps) {
   return (
     <div className="device-panel limiter-panel">
       <div className="panel-main">
-        <canvas ref={canvas.ref} className="panel-canvas" />
+        <div className="panel-plot">
+          <canvas ref={canvas.ref} className="panel-canvas" />
+          <ParamSlider track={track} node={node} param={param('ceiling')} className="wide" />
+        </div>
         <div className="panel-readout">
           <span>Reduction {reduction.toFixed(1)} dB</span>
+          <span>Ceiling {formatParam(param('ceiling'), node.params.ceiling ?? param('ceiling').default)}</span>
         </div>
       </div>
       <div className="panel-sections">
         <Section label="Limiter">
-          {['gain', 'ceiling', 'release'].map((id) => (
+          {['gain', 'release'].map((id) => (
             <Knob key={id} track={track} node={node} param={param(id)} />
           ))}
         </Section>

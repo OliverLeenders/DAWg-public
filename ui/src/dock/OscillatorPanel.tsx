@@ -1,89 +1,160 @@
 import { FolderOpen, RotateCcw, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import * as bridge from '../bridge/bridge';
 import { PATHS_MIME } from '../arrangement/importAudio';
 import { LfoShapeEditor } from '../graph/LfoShapeEditor';
+import { formatParam } from '../graph/params';
+import { layout, useLayout } from '../store/layoutStore';
 import { dispatch, projectActions, reportError, useDawg } from '../store/store';
 import { IconButton } from '../ui/controls';
 import { ChoiceSlot, Knob, ParamField, SlotToggle } from './Knob';
 import type { PanelProps } from './panels';
+import { basicShapeAt, snapPosition, TABLES, waveShapeOf } from './oscillatorWave';
+import { PositionSlider } from './ParamSlider';
 import { Section } from './Section';
+import { useParam } from './useParam';
+import { WaveCycle } from './WaveCycle';
+import { WavetableLandscape } from './WavetableLandscape';
 
-// The Oscillator's panel (docs/design/phase12-voice-scope.md): its controls in sections by what they do, as the other
-// devices have them. The waveform as pictures; Pitch a knob, since it's what gets modulated, and its coarse and fine
-// offsets fields to type or drag; the level and the Quality (2x or 4x oversampling, A8); the unison voices with their
-// detune and spread; the start phase. What doesn't apply (pulse width off the pulse wave, Position off the wavetable,
-// detune and spread with one voice, the phase when it runs free) is dimmed in place, so nothing moves when the mode
-// changes. The random phases and the noise come from the seed, the same for a note on every play unless they're new per
-// play (docs/design/voice-instrument-roadmap.md, A3). FM amount and Feedback (C2) set how far the FM input and the
-// oscillator's own output move its phase; the FM and Sync inputs themselves are cabled in the graph (C2, C3). Fold
-// and Phase distortion (C7) shape the wave: a sine wavefolder, and a bent phase that leans a sine towards a saw.
+// The Oscillator's panel (docs/design/phase12-voice-scope.md), dense the way a synth's oscillator is: a picture of the
+// wave it plays on the left, its controls in small knobs and fields beside it.
 //
-// Under the sections, the Custom waveform's cycle in the LFO's curve editor, or the Wavetable's table: a built-in, or a
-// file loaded or dropped from the sound explorer, cut into frames of its frame size (A7).
-
-const CUSTOM = 5;
-const WAVETABLE = 6;
+// The oscillator always plays a wavetable, as Serum's and Vital's do: a built-in one (Basic shapes, morphing from sine
+// through triangle and saw to square, Pulse width, Harmonics, Sync), the drawn cycle, or a file loaded or dropped from
+// the sound explorer, cut into frames of its frame size (A7). Its source is the row above the picture. Noise is a node of
+// its own (NoisePanel.tsx).
+//
+// The picture (OscillatorWave) shows a built-in table as a landscape (WavetableLandscape.tsx): phase along one side,
+// Position along the other, the value as height, so the crossfade between frames shapes the surface; each frame is as
+// the engine shapes it, Fold and Phase distortion included, and the cycle the Position plays is a line across it; a
+// click shows that cycle alone (2D). Dragging across it sets the Position, as the upright slider beside it does
+// (ParamSlider.tsx), and on Basic shapes snaps to the four pure shapes. The drawn cycle's picture is its curve in the
+// LFO's curve editor.
+//
+// The controls in sections by what they do: Pitch a knob, since it's what gets modulated, its coarse and fine offsets
+// fields to type or drag; the unison voices with their detune and spread; FM amount and Feedback (C2), which set how far
+// the FM input and the oscillator's own output move its phase (the FM and Sync inputs themselves are cabled in the
+// graph, C2, C3); Fold and Phase distortion (C7); the level and the Quality (2x or 4x oversampling, A8); the start
+// phase; the seed of the random phases, the same for a note on every play unless they're new per play
+// (docs/design/voice-instrument-roadmap.md, A3). What doesn't apply (Position on the one drawn cycle, the frame size
+// without a file, detune and spread with one voice, the phase when it runs free) is dimmed and locked in place, so
+// nothing moves when the source changes. The knobs are small and name themselves, showing their value while pointed at.
 
 export function OscillatorPanel({ track, node, info }: PanelProps) {
   const param = (id: string) => info.params.find((p) => p.id === id)!;
   const knob = (id: string, label?: string) => <Knob track={track} node={node} param={param(id)} label={label} />;
   const field = (id: string, label?: string) => <ParamField track={track} node={node} param={param(id)} label={label} />;
-  const waveform = Math.round(node.params.waveform ?? 2);
+  const toggle = (id: string, label: string) => <SlotToggle track={track} node={node} param={param(id)} label={label} />;
+  const drawn = !node.fileId && Math.round(node.params.table ?? TABLES.basic) === TABLES.drawn;
 
   return (
-    <div className="device-panel osc-panel">
+    <div className="device-panel osc-panel dense-controls">
+      <div className="osc-main">
+        <WavetableSource track={track} node={node} info={info} />
+        <div className="osc-view">
+          {drawn ? (
+            <div className="osc-shape">
+              <LfoShapeEditor track={track} node={node} polarity={false} />
+            </div>
+          ) : (
+            <OscillatorWave track={track} node={node} info={info} />
+          )}
+          <PositionSlider track={track} node={node} param={param('position')} className="wide" />
+        </div>
+      </div>
       <div className="panel-sections osc-sections">
-        <Section label="Wave">
-          <ChoiceSlot track={track} node={node} param={param('waveform')} />
-          {knob('pulseWidth', 'Width')}
-          {knob('position')}
-        </Section>
         <Section label="Pitch">
           {knob('pitch')}
-          <div className="osc-fields">
-            {field('coarse')}
-            {field('fine')}
-          </div>
+          {field('coarse')}
+          {field('fine')}
+        </Section>
+        <Section label="Unison">
+          {field('unison', 'Voices')}
+          {knob('detune')}
+          {knob('spread')}
         </Section>
         <Section label="Output">
           {knob('level')}
           <ChoiceSlot track={track} node={node} param={param('quality')} />
         </Section>
-        <Section label="FM">
-          {knob('fmAmount', 'Amount')}
+        <Section label="FM · Shape">
+          {knob('fmAmount', 'FM')}
           {knob('feedback')}
-        </Section>
-        <Section label="Shape">
           {knob('fold')}
-          {knob('phaseDistortion', 'Phase dist.')}
-        </Section>
-        <Section label="Unison">
-          <div className="osc-fields">{field('unison', 'Voices')}</div>
-          {knob('detune')}
-          {knob('spread')}
+          {knob('phaseDistortion', 'Distort')}
         </Section>
         <Section label="Phase">
           {knob('phase', 'Start')}
           {knob('randomPhase', 'Random')}
-          <SlotToggle track={track} node={node} param={param('free')} label="Free" />
+          {toggle('free', 'Free')}
         </Section>
         <Section label="Random">
-          <div className="osc-fields">{field('seed')}</div>
-          <SlotToggle track={track} node={node} param={param('newPerPlay')} label="New per play" />
+          {field('seed')}
+          {toggle('newPerPlay', 'New')}
         </Section>
       </div>
-      {waveform === CUSTOM && (
-        <div className="osc-shape">
-          <LfoShapeEditor track={track} node={node} polarity={false} />
-        </div>
-      )}
-      {waveform === WAVETABLE && <WavetableSource track={track} node={node} info={info} />}
     </div>
   );
 }
 
-/** The wavetable's source: a built-in table, or a file with its frame size, which a dropped sound replaces. */
+/** A built-in table as a landscape with the cycle its Position plays across it (3D), or that cycle alone (2D): a drag
+    across sets the Position, and a click switches between the two. */
+function OscillatorWave({ track, node, info }: PanelProps) {
+  const param = (id: string) => info.params.find((p) => p.id === id)!;
+  const shape = waveShapeOf(node.params);
+  const positionParam = param('position');
+  const position = useParam(track, node, positionParam);
+  const fileTable = !!node.fileId;
+  const drag = useRef<{ x: number; value: number; fine: boolean; last: number; moved: boolean } | null>(null);
+  const landscape = useLayout((s) => s.oscillatorPanel3d);
+  // The value being dragged shows at once, before the engine has it.
+  const shown = { ...shape, position: position.value };
+  const pure = shown.table === TABLES.basic ? basicShapeAt(shown.position) : undefined;
+  const label = fileTable
+    ? `File wavetable · ${formatParam(positionParam, shown.position)}`
+    : (pure?.name ?? `${positionParam.name} ${formatParam(positionParam, shown.position)}`);
+  const end = (released: boolean) => {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    position.end();
+    // A press let go where it was is a click.
+    if (released && !d.moved) layout.toggleOscillator3d('oscillatorPanel3d');
+  };
+
+  return (
+    <div
+      className="osc-wave draggable"
+      title={`Drag across to change the Position (Shift: fine); click for ${landscape ? 'the cycle it plays (2D)' : 'its table as a landscape (3D)'}`}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x: e.clientX, value: position.value, fine: e.shiftKey, last: position.value, moved: false };
+        position.begin();
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        if (!d.moved && Math.abs(e.clientX - d.x) < 3) return;
+        d.moved = true;
+        if (e.shiftKey !== d.fine) Object.assign(d, { x: e.clientX, value: d.last, fine: e.shiftKey });
+        const span = e.currentTarget.getBoundingClientRect().width * (d.fine ? 10 : 1);
+        const { min, max } = positionParam;
+        const next = Math.min(max, Math.max(min, d.value + ((e.clientX - d.x) / Math.max(1, span)) * (max - min)));
+        d.last = next;
+        position.drag(fileTable ? next : snapPosition(shown.table, next));
+      }}
+      onPointerUp={() => end(true)}
+      onPointerCancel={() => end(false)}
+      onLostPointerCapture={() => end(false)}
+    >
+      {!fileTable && (landscape ? <WavetableLandscape shape={shown} /> : <WaveCycle node={node} position={shown.position} className="osc-wave-cycle" />)}
+      <span className={`osc-wave-label ${fileTable ? '' : 'left'}`}>{label}</span>
+    </div>
+  );
+}
+
+/** The wavetable's source: a built-in table or the drawn cycle, or a file with its frame size, which a dropped sound
+    replaces. */
 function WavetableSource({ track, node, info }: PanelProps) {
   const param = (id: string) => info.params.find((p) => p.id === id)!;
   const files = useDawg((s) => s.project?.audioFiles);
@@ -129,13 +200,13 @@ function WavetableSource({ track, node, info }: PanelProps) {
       </IconButton>
       {fileId !== 0 && (
         <IconButton
-          title="Back to the built-in tables"
+          title="Back to the built-in tables and the drawn cycle"
           onClick={() => dispatch({ command: 'setNodeFile', args: { ...target, fileId: 0 } })}
         >
           <RotateCcw size={12} />
         </IconButton>
       )}
-      <ChoiceSlot track={track} node={node} param={param('frameSize')} />
+      <ChoiceSlot track={track} node={node} param={param('frameSize')} label="Frame" />
     </div>
   );
 }

@@ -36,31 +36,75 @@
 .param-field { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-dim); }
 .param-field.inactive { opacity: 0.4; }
 /* Dimmed and locked (inert) until the mode uses it (design-system.md, 6.1, 6). */
-/* The Oscillator's panel: its sections side by side, wrapping onto a second row. */
-.osc-panel { display: block; }
-.osc-panel .osc-sections { display: grid; grid-template-columns: repeat(3, max-content); gap: var(--space-5) var(--space-7); align-content: start; }
+/* The Oscillator's panel (OscillatorPanel.tsx): its wavetable's source over the picture of its frames, with the Position
+   knob beside it, the other controls small in sections, three to a row in a low dock and two in a taller one
+   (design-system.md, DS14); the card widens to fit (panelMinWidth.ts). */
+.osc-panel { gap: var(--space-6); }
+/* Number fields side by side in a section (the Voice Instrument's and the modulation utilities' panels too). */
 .osc-fields { display: flex; gap: var(--space-4); align-items: flex-start; }
-.osc-panel .osc-shape { margin-top: var(--space-5); }
-.osc-panel .osc-shape .lfo-shape-canvas { height: 96px; }
-.osc-panel .osc-table { margin-top: var(--space-5); display: flex; gap: var(--space-4); align-items: center; padding: var(--space-2); border: 1px dashed transparent; border-radius: var(--radius); }
+.osc-main { flex: none; width: 248px; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.osc-view { flex: 1 1 0; min-height: 0; display: flex; gap: var(--space-2); }
+/* The Position slider beside the wave (ParamSlider.tsx), in the panel and on the Oscillator's node. */
+.upright-slider { flex: none; display: flex; min-height: 0; }
+.upright-slider-track {
+  position: relative; flex: 1; width: 8px; display: flex; align-items: flex-end; overflow: hidden; border-radius: var(--radius-s);
+  background: var(--bg); border: 1px solid var(--border); cursor: ns-resize; touch-action: none;
+}
+.upright-slider.wide .upright-slider-track { width: 12px; }
+/* A picture with an upright slider beside it (LimiterPanel.tsx, ClipperPanel.tsx). */
+.panel-plot { flex: 1; min-height: 0; display: flex; gap: var(--space-2); }
+.panel-plot .panel-canvas { min-width: 0; height: auto; }
+.upright-slider-fill { width: 100%; background: var(--slider-colour, var(--accent)); border-top: 2px solid var(--text); opacity: 0.85; }
+.upright-slider:hover .upright-slider-fill { opacity: 1; }
+.upright-slider-swing { position: absolute; left: 0; right: 0; background: var(--mod); opacity: 0.35; pointer-events: none; }
+.upright-slider-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--mod); pointer-events: none; }
+.upright-slider.disabled { opacity: 0.35; }
+.upright-slider.disabled .upright-slider-track { cursor: default; }
+.upright-slider.mod-drop .upright-slider-track, .upright-slider.mod-driven .upright-slider-track { border-color: var(--mod); }
+.upright-slider.mod-mapping .upright-slider-track { border-color: var(--mod); border-style: dashed; }
+.osc-wave { flex: 1 1 0; min-width: 0; min-height: 0; position: relative; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.osc-wave.draggable { cursor: ew-resize; touch-action: none; }
+.osc-wave svg, .osc-wave-landscape { display: block; width: 100%; height: 100%; }
+/* The cycle alone (WaveCycle.tsx), in the panel and on the Oscillator's node. */
+.wave-cycle-zero { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.wave-cycle-line { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.wave-cycle-file { font-size: 9px; fill: var(--text-dim); text-anchor: middle; }
+.osc-wave svg.osc-wave-cycle { height: calc(100% - 26px); margin: 18px 0 8px; }
+.osc-wave-zero { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.osc-wave-line { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.osc-wave-frame { fill: none; stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.osc-wave-label { position: absolute; top: 2px; right: var(--space-2); font-family: var(--mono); font-size: var(--text-xs); color: var(--text-dim); pointer-events: none; }
+/* Over the front frame, clear of the frames rising to the top right. */
+.osc-wave-label.left { right: auto; left: var(--space-2); }
+/* The drawn cycle's editor takes the picture's place: its presets over a canvas that fills the rest. */
+.osc-panel .osc-shape { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; }
+.osc-panel .osc-shape .lfo-shape { flex: 1; min-width: 0; margin-top: 0; min-height: 0; grid-template-rows: auto minmax(24px, 1fr) auto; gap: 2px; }
+.osc-panel .osc-shape .lfo-shape-header > span { display: none; }
+.osc-panel .osc-shape .lfo-presets { flex-wrap: nowrap; gap: 2px; }
+.osc-panel .osc-shape .lfo-presets button { padding: 0 var(--space-2); }
+.osc-panel .osc-shape .lfo-shape-canvas { height: 100%; }
+.osc-panel .osc-shape .lfo-shape-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The wavetable's source in one row over the picture: its menus with their names beside them. */
+.osc-panel .osc-table { display: flex; gap: var(--space-2); align-items: center; padding: 1px; border: 1px dashed transparent; border-radius: var(--radius); }
 .osc-panel .osc-table.dropping { border-color: var(--accent); }
-.osc-panel .osc-table-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.osc-panel .osc-table .knob { flex-direction: row-reverse; gap: var(--space-2); width: auto; min-width: 0; }
+.osc-panel .osc-table .choice-slot { height: 22px; max-width: 96px; }
+.osc-panel .osc-table-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); }
 .osc-panel .osc-table-name.missing { color: var(--danger); }
-/* In a card, the sections take as many rows as its height has room for, so nothing is cut off at the dock's default
-   height (design-system.md, DS14): one row of eight, the Custom cycle or the Wavetable's source beside them, or two rows
-   of four; the card widens to fit (panelMinWidth.ts). A section is 89 px tall, rows 12 px apart. */
-@container (max-height: 199px) {
-  .osc-panel { display: flex; align-items: flex-start; gap: var(--space-7); }
-  .osc-panel .osc-sections { grid-template-columns: repeat(8, max-content); }
-  /* The cycle's presets on one line, a lower canvas and the hint on one line, as the LFO's panel has it. */
-  .osc-panel .osc-shape { margin-top: 0; flex: none; width: 340px; }
-  .osc-panel .osc-shape .lfo-shape-canvas { height: 64px; }
-  .osc-panel .osc-shape .lfo-shape-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .osc-panel .osc-table { margin-top: 0; flex: none; }
+.osc-panel .osc-sections { flex: none; display: grid; grid-template-columns: repeat(3, max-content); gap: var(--space-4) var(--space-6); align-content: start; }
+/* Two sections to a row once the dock is tall enough for three rows: Pitch and Unison, FM and Output, Phase and
+   Random. */
+@container (min-height: 200px) {
+  .osc-panel .osc-sections { grid-template-columns: repeat(2, max-content); }
+  .osc-sections > :nth-child(3) { order: 1; }
+  .osc-sections > :nth-child(4) { order: 0; }
+  .osc-sections > :nth-child(n + 5) { order: 2; }
 }
-@container (min-height: 200px) and (max-height: 299px) {
-  .osc-panel .osc-sections { grid-template-columns: repeat(4, max-content); }
+@container (min-height: 300px) {
+  .osc-main { width: 272px; }
 }
+/* Noise's panel (NoisePanel.tsx): its two sections side by side, low enough for the shortest dock. */
+.noise-panel .panel-sections { flex-direction: row; gap: var(--space-6); }
 .global-switches .switch { width: 18px; height: var(--control-s); font-size: var(--text-xs); }
 .global-switches .switch:disabled { cursor: default; opacity: 0.55; }
 .global-switches .switch:disabled:hover { border-color: var(--border); color: var(--text-dim); }

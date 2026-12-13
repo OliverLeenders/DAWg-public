@@ -99,6 +99,21 @@
 .graph-handle.modulation { background: var(--mod); border-radius: 50%; }
 .graph-port.modulation { color: var(--mod-ink); }
 .graph-port.any { opacity: 0.7; font-style: italic; }
+/* An Oscillator's controls on its node (OscillatorStrip.tsx): the cycle with Position on a slider at its right, then
+   Pitch and Level. */
+.osc-node { display: grid; gap: var(--space-1); padding: var(--space-3) 10px var(--space-2); border-bottom: 1px solid var(--border); }
+.osc-node-strip { display: grid; grid-template-columns: 1fr 8px; gap: var(--space-2); height: 36px; margin-bottom: var(--space-1); }
+.osc-node-strip.landscape { height: 76px; }
+.osc-node-strip .upright-slider { --slider-colour: var(--category); }
+.osc-node-wave { --accent: var(--category); min-width: 0; overflow: hidden; background: var(--bg); border-radius: var(--radius-s); cursor: pointer; }
+.osc-node-wave > * { display: block; width: 100%; height: 100%; }
+.osc-node-wave .wave-cycle-line { stroke: var(--category); }
+.osc-node-chip {
+  flex: none; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-s); font-size: var(--text-xs);
+  line-height: 14px; color: var(--category); background: color-mix(in srgb, var(--category) 16%, transparent); cursor: pointer;
+}
+button.osc-node-chip:hover { border-color: var(--category); }
+span.osc-node-chip { cursor: default; }
 .graph-exposed-list { display: grid; gap: var(--space-1); padding: var(--space-2) 10px var(--space-3); border-top: 1px solid var(--border); }
 .graph-exposed { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-4); color: var(--text-dim); font-size: var(--text-xs); }
 .graph-exposed span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

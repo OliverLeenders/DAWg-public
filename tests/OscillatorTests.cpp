@@ -30,9 +30,12 @@ struct Oscillator
             REQUIRE (index >= 0);
             node->params().set (static_cast<size_t> (index), value);
         }
+
+        configure();
     }
 
-    // Hands the node its model state, as a compilation does, and waits for the table it asks for (A7).
+    // Hands the node its model state, as a compilation does, and waits for the table it asks for (A7). A built-in table
+    // needs no wait, but this is also what applies a change of Table.
     void configure (const Curve& shape = {}, std::shared_ptr<const AudioSource> file = nullptr) const
     {
         GraphNode model;
@@ -198,6 +201,11 @@ struct Oscillator
     return std::sqrt (sum / static_cast<double> (samples.size()));
 }
 
+[[nodiscard]] double dbToGainForTest (float db)
+{
+    return std::pow (10.0, static_cast<double> (db) / 20.0);
+}
+
 // The pitch, relative to C4, of a frequency.
 [[nodiscard]] float pitchOf (double frequency)
 {
@@ -210,32 +218,35 @@ TEST_CASE ("the oscillator plays its pitch, tuning and a modulated pitch", "[osc
     constexpr int second = static_cast<int> (sampleRate);
     const auto middleC = 440.0 * std::exp2 (-9.0 / 12.0);
 
-    Oscillator plain ({ { "waveform", 0.0f } });
+    Oscillator plain ({ { "position", 0.0f } });
     CHECK_THAT (frequencyOf (plain.render (second).left()), WithinAbs (middleC, 1.0));
 
-    Oscillator tuned ({ { "waveform", 0.0f }, { "coarse", 12.0f }, { "fine", 50.0f } });
+    Oscillator tuned ({ { "position", 0.0f }, { "coarse", 12.0f }, { "fine", 50.0f } });
     CHECK_THAT (frequencyOf (tuned.render (second).left()), WithinAbs (middleC * 2.0 * std::exp2 (0.5 / 12.0), 1.0));
 
     // The modulated pitch replaces the parameter: 9 semitones above C4 is A4.
-    Oscillator modulated ({ { "waveform", 0.0f }, { "pitch", -24.0f } });
+    Oscillator modulated ({ { "position", 0.0f }, { "pitch", -24.0f } });
     CHECK_THAT (frequencyOf (modulated.render (second, 9.0f).left()), WithinAbs (440.0, 1.0));
 }
 
-TEST_CASE ("the oscillator's waveforms are band-limited", "[oscillator][dsp]")
+TEST_CASE ("the oscillator's tables are band-limited", "[oscillator][dsp][wavetable]")
 {
     // The fundamental on a whole bin of a 4800-sample window, so the harmonics fall on whole bins and their aliases
-    // between them: 430 Hz and 1730 Hz. The limits measure all alias energy against all harmonic energy. A naive saw
-    // has -13 dB at 1730 Hz; polyBLEP measured -35 dB (saw) to -73 dB (triangle) at 430 Hz and -28 dB to -55 dB at
+    // between them: 430 Hz and 1730 Hz. The table levels keep what folds back above 18 kHz (A7), so only what lands
+    // below counts. A naive saw has -13 dB at 1730 Hz, all of it counted; polyBLEP, which the oscillator once played,
+    // left -38 dB below 18 kHz. The tables measured -76 dB (Sync) to -115 dB (triangle) at 430 Hz and -93 to -119 dB at
     // 1730 Hz.
     constexpr size_t length = 4800;
     const std::vector<std::pair<const char*, std::vector<std::pair<const char*, float>>>> cases {
-        { "triangle", { { "waveform", 1.0f } } },
-        { "saw", { { "waveform", 2.0f } } },
-        { "square", { { "waveform", 3.0f } } },
-        { "pulse 25 %", { { "waveform", 3.0f }, { "pulseWidth", 25.0f } } },
+        { "triangle", { { "position", 100.0f / 3.0f } } },
+        { "saw", { { "position", 200.0f / 3.0f } } },
+        { "square", { { "position", 100.0f } } },
+        { "between saw and square", { { "position", 80.0f } } },
+        { "pulse 25 %", { { "table", 1.0f }, { "position", 100.0f * 33.0f / 63.0f } } },
+        { "sync", { { "table", 3.0f }, { "position", 60.0f } } },
     };
 
-    for (const auto& [bin, limit] : { std::pair<size_t, double> { 43, -32.0 }, { 173, -25.0 } })
+    for (const size_t bin : { 43U, 173U })
     {
         const auto pitch = pitchOf (sampleRate * static_cast<double> (bin) / static_cast<double> (length));
 
@@ -244,15 +255,37 @@ TEST_CASE ("the oscillator's waveforms are band-limited", "[oscillator][dsp]")
             Oscillator oscillator ({});
 
             for (const auto& [id, value] : settings)
-                oscillator.node->params().set (static_cast<size_t> (oscillator.node->descriptor().indexOfParam (id)),
-                                               value);
+                oscillator.set (id, value);
 
+            oscillator.configure();
             const auto out = oscillator.render (static_cast<int> (length), pitch);
-            const auto db = aliasingDb (out.left(), length, bin);
-            INFO (name << " at bin " << bin << ": aliasing " << db << " dB");
-            CHECK (db < limit);
+            const auto db = aliasingDb (out.left(), length, bin, 18000 * length / static_cast<size_t> (sampleRate));
+            INFO (name << " at bin " << bin << ": aliasing below 18 kHz " << db << " dB");
+            CHECK (db < -70.0);
         }
     }
+}
+
+TEST_CASE ("a new oscillator plays a saw at once", "[oscillator][dsp][wavetable]")
+{
+    // The built-in tables are built once and kept: a node configured plays on its first block, without waiting for the
+    // builder. Basic shapes at its default Position is the saw.
+    auto node = NodeRegistry::builtin().create (nodetype::oscillator);
+    REQUIRE (node != nullptr);
+    node->prepare ({ sampleRate, 4800 });
+    GraphNode model;
+    model.type = nodetype::oscillator;
+    node->configure (model);
+
+    StereoBuffer out (4800);
+    std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0], out.channels()[1] } };
+    ProcessContext context;
+    context.numSamples = 4800;
+    context.audioOutputs = outputs;
+    node->process (context);
+
+    // A saw at -12 dB: 1/sqrt(3) of a quarter.
+    CHECK_THAT (rms (out.left()), WithinAbs (dbToGainForTest (-12.0f) / std::sqrt (3.0), 0.01));
 }
 
 TEST_CASE ("unison copies are detuned and spread across the stereo field", "[oscillator][dsp]")
@@ -261,33 +294,16 @@ TEST_CASE ("unison copies are detuned and spread across the stereo field", "[osc
     const auto middleC = 440.0 * std::exp2 (-9.0 / 12.0);
 
     // Two copies, 100 cents apart, panned hard left and right: each side plays one.
-    Oscillator wide ({ { "waveform", 0.0f }, { "unison", 2.0f }, { "detune", 100.0f }, { "spread", 100.0f } });
+    Oscillator wide ({ { "position", 0.0f }, { "unison", 2.0f }, { "detune", 100.0f }, { "spread", 100.0f } });
     const auto out = wide.render (second);
     CHECK_THAT (frequencyOf (out.left()), WithinAbs (middleC * std::exp2 (-0.5 / 12.0), 1.0));
     CHECK_THAT (frequencyOf (out.right()), WithinAbs (middleC * std::exp2 (0.5 / 12.0), 1.0));
 
     // Without spread both sides are the same mix, at the level of one copy (equal power).
-    Oscillator centred ({ { "waveform", 0.0f }, { "unison", 4.0f }, { "spread", 0.0f }, { "level", 0.0f } });
+    Oscillator centred ({ { "position", 0.0f }, { "unison", 4.0f }, { "spread", 0.0f }, { "level", 0.0f } });
     const auto mono = centred.render (second);
     CHECK (mono.left() == mono.right());
     CHECK_THAT (rms (mono.left()), WithinAbs (std::sqrt (0.5), 0.15));
-}
-
-TEST_CASE ("the oscillator's noise is white and within range", "[oscillator][dsp]")
-{
-    Oscillator noise ({ { "waveform", 4.0f }, { "level", 0.0f } });
-    const auto out = noise.render (48000).left();
-    const auto [low, high] = std::ranges::minmax (out);
-    double mean = 0.0;
-
-    for (const auto value : out)
-        mean += static_cast<double> (value);
-
-    mean /= static_cast<double> (out.size());
-    CHECK (low >= -1.0f);
-    CHECK (high <= 1.0f);
-    CHECK_THAT (mean, WithinAbs (0.0, 0.02));
-    CHECK_THAT (rms (out), WithinAbs (1.0 / std::sqrt (3.0), 0.02)); // uniform in -1..1
 }
 
 TEST_CASE ("random phase starts each note's unison copies at new phases, the same on every play", "[oscillator]")
@@ -295,7 +311,7 @@ TEST_CASE ("random phase starts each note's unison copies at new phases, the sam
     // Starts are the first block and each reset (a new note in a voice slot). Notes 1, 2, 3 play in turn.
     const auto starts = [] (float randomPhase, std::initializer_list<std::pair<const char*, float>> more = {})
     {
-        Oscillator osc ({ { "waveform", 0.0f }, { "unison", 4.0f }, { "randomPhase", randomPhase } });
+        Oscillator osc ({ { "position", 0.0f }, { "unison", 4.0f }, { "randomPhase", randomPhase } });
 
         for (const auto& [id, value] : more)
             osc.node->params().set (static_cast<size_t> (osc.node->descriptor().indexOfParam (id)), value);
@@ -333,33 +349,33 @@ TEST_CASE ("random phase starts each note's unison copies at new phases, the sam
     CHECK (starts (100.0f, { { "newPerPlay", 1.0f } }) != starts (100.0f, { { "newPerPlay", 1.0f } }));
 
     // Two oscillator nodes don't share a sequence either.
-    const Oscillator first ({ { "waveform", 0.0f }, { "randomPhase", 100.0f } });
-    const Oscillator second ({ { "waveform", 0.0f }, { "randomPhase", 100.0f } });
+    const Oscillator first ({ { "position", 0.0f }, { "randomPhase", 100.0f } });
+    const Oscillator second ({ { "position", 0.0f }, { "randomPhase", 100.0f } });
     first.node->setRandomIdentity (1);
     second.node->setRandomIdentity (2);
     CHECK (first.render (64).left() != second.render (64).left());
 }
 
-TEST_CASE ("a custom waveform plays its drawn cycle, band-limited", "[oscillator][dsp][wavetable]")
+TEST_CASE ("the drawn cycle plays band-limited", "[oscillator][dsp][wavetable]")
 {
     constexpr int second = static_cast<int> (sampleRate);
     const auto middleC = 440.0 * std::exp2 (-9.0 / 12.0);
 
     // No curve is a sine, like the LFO's.
-    Oscillator sine ({ { "waveform", 5.0f }, { "level", 0.0f } });
+    Oscillator sine ({ { "table", 4.0f }, { "level", 0.0f } });
     sine.configure();
     const auto plain = sine.render (second);
     CHECK_THAT (frequencyOf (plain.left()), WithinAbs (middleC, 1.0));
     CHECK_THAT (rms (plain.left()), WithinAbs (std::sqrt (0.5), 0.01));
 
     // A drawn ramp is a saw: what folds back below 18 kHz stays well under the harmonics, at both test pitches of
-    // the classic waveforms (A7's levels leave the folds above 18 kHz).
+    // the built-in tables (A7's levels leave the folds above 18 kHz).
     constexpr size_t length = 4800;
     const Curve ramp { { 0, -1.0 }, { modulationShapeTicks - 1, 1.0 }, { modulationShapeTicks, -1.0 } };
 
     for (const size_t bin : { 43U, 173U })
     {
-        Oscillator saw ({ { "waveform", 5.0f } });
+        Oscillator saw ({ { "table", 4.0f } });
         saw.configure (ramp);
         const auto pitch = pitchOf (sampleRate * static_cast<double> (bin) / static_cast<double> (length));
         const auto out = saw.render (static_cast<int> (length), pitch);
@@ -374,13 +390,13 @@ TEST_CASE ("a wavetable morphs between its frames with Position", "[oscillator][
     constexpr int second = static_cast<int> (sampleRate);
     const auto middleC = 440.0 * std::exp2 (-9.0 / 12.0);
 
-    // Basic: a sine at the start, a square at the end, louder.
-    Oscillator start ({ { "waveform", 6.0f }, { "table", 0.0f }, { "position", 0.0f } });
+    // Basic shapes: a sine at the start, a square at the end, louder.
+    Oscillator start ({ { "table", 0.0f }, { "position", 0.0f } });
     start.configure();
     const auto sine = start.render (second);
     CHECK_THAT (frequencyOf (sine.left()), WithinAbs (middleC, 1.0));
 
-    Oscillator end ({ { "waveform", 6.0f }, { "table", 0.0f }, { "position", 100.0f } });
+    Oscillator end ({ { "table", 0.0f }, { "position", 100.0f } });
     end.configure();
     const auto square = end.render (second);
     CHECK_THAT (frequencyOf (square.left()), WithinAbs (middleC, 1.0));
@@ -397,7 +413,7 @@ TEST_CASE ("a wavetable morphs between its frames with Position", "[oscillator][
         buffer.setSample (0, i + wavetable::frameLength, -value);
     }
 
-    Oscillator file ({ { "waveform", 6.0f }, { "position", 50.0f }, { "level", 0.0f } });
+    Oscillator file ({ { "position", 50.0f }, { "level", 0.0f } });
     file.configure ({}, AudioSource::fromBuffer (std::move (buffer), sampleRate));
     CHECK (rms (file.render (second).left()) < 1.0e-4);
 
@@ -405,10 +421,11 @@ TEST_CASE ("a wavetable morphs between its frames with Position", "[oscillator][
     CHECK_THAT (rms (file.render (second).left()), WithinAbs (std::sqrt (0.5), 0.01));
 }
 
-TEST_CASE ("Quality oversamples the oscillator, cutting what aliasing polyBLEP leaves", "[oscillator][dsp]")
+TEST_CASE ("Quality oversamples the oscillator, cutting what aliasing folding adds", "[oscillator][dsp]")
 {
-    // The saw at 1730 Hz, as in the band-limiting test, counting what folds back below 18 kHz: polyBLEP alone measured
-    // -38 dB there, 2x -59 dB and 4x -78 dB.
+    // The tables leave nothing to fold back below 18 kHz, but Fold adds harmonics past Nyquist: it runs at 2x at
+    // least, and Quality 4x runs it at 4x. A saw at 1730 Hz, folded, as in the band-limiting test: measured -24 dB at
+    // 2x and -30 dB at 4x.
     constexpr size_t length = 4800;
     constexpr size_t bin = 173;
     const auto pitch = pitchOf (sampleRate * static_cast<double> (bin) / static_cast<double> (length));
@@ -416,7 +433,7 @@ TEST_CASE ("Quality oversamples the oscillator, cutting what aliasing polyBLEP l
 
     for (size_t quality = 0; quality < measured.size(); ++quality)
     {
-        Oscillator saw ({ { "waveform", 2.0f }, { "quality", static_cast<float> (quality) } });
+        Oscillator saw ({ { "fold", 30.0f }, { "quality", static_cast<float> (quality) } });
 
         // Past the half-band filters' settling.
         std::ignore = saw.render (static_cast<int> (length), pitch);
@@ -437,25 +454,8 @@ TEST_CASE ("Quality oversamples the oscillator, cutting what aliasing polyBLEP l
     }
 
     INFO ("1x " << measured[0] << " dB, 2x " << measured[1] << " dB, 4x " << measured[2] << " dB");
-    CHECK (measured[1] < measured[0] - 15.0);
-    CHECK (measured[2] < measured[1] - 12.0);
-}
-
-TEST_CASE ("pink and brown noise fall 3 and 6 dB an octave", "[oscillator][dsp]")
-{
-    // From the octave above 300 Hz to the one above 4800 Hz, four octaves up.
-    const auto fall = [] (float waveform)
-    {
-        Oscillator noise ({ { "waveform", waveform }, { "level", 0.0f } });
-        const auto out = noise.render (48000).left();
-        CHECK (std::ranges::all_of (out, [] (float x) { return std::abs (x) <= 1.5f; }));
-        CHECK (rms (out) > 0.1);
-        return octavePowerDb (out, 300.0) - octavePowerDb (out, 4800.0);
-    };
-
-    CHECK_THAT (fall (4.0f), WithinAbs (0.0, 1.5));  // white
-    CHECK_THAT (fall (7.0f), WithinAbs (12.0, 2.0)); // pink
-    CHECK_THAT (fall (8.0f), WithinAbs (24.0, 3.0)); // brown
+    CHECK (measured[0] == measured[1]); // folding runs at 2x at least
+    CHECK (measured[2] < measured[1] - 5.0);
 }
 
 TEST_CASE ("FM moves the phase linearly, so the pitch holds and sidebands appear", "[oscillator][dsp][fm]")
@@ -464,7 +464,7 @@ TEST_CASE ("FM moves the phase linearly, so the pitch holds and sidebands appear
     const auto carrier = [] (float amount, std::vector<float> fm)
     {
         Oscillator osc (
-            { { "waveform", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (440.0) }, { "fmAmount", amount } });
+            { { "position", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (440.0) }, { "fmAmount", amount } });
         return osc.renderWith (count, std::move (fm), {}).left();
     };
 
@@ -485,8 +485,8 @@ TEST_CASE ("FM moves the phase linearly, so the pitch holds and sidebands appear
 TEST_CASE ("Feedback adds harmonics to a sine without moving its pitch", "[oscillator][dsp][fm]")
 {
     constexpr int count = 24000;
-    Oscillator plain ({ { "waveform", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (440.0) } });
-    Oscillator fed ({ { "waveform", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (440.0) }, { "feedback", 50.0f } });
+    Oscillator plain ({ { "position", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (440.0) } });
+    Oscillator fed ({ { "position", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (440.0) }, { "feedback", 50.0f } });
     const auto clean = plain.render (count).left();
     const auto rich = fed.render (count).left();
     CHECK (powerAt (rich, 880.0) > 100.0 * powerAt (clean, 880.0));
@@ -497,7 +497,7 @@ TEST_CASE ("Sync restarts the oscillator at each rising zero crossing", "[oscill
 {
     // A 700 Hz saw synced to 480 Hz (a period of exactly 100 samples) repeats every 100 samples.
     constexpr int count = 9600;
-    Oscillator slave ({ { "waveform", 2.0f }, { "level", 0.0f }, { "pitch", pitchOf (700.0) } });
+    Oscillator slave ({ { "level", 0.0f }, { "pitch", pitchOf (700.0) } });
     const auto synced = slave.renderWith (count, {}, sine (480.0, count)).left();
     float largest = 0.0f;
 
@@ -508,7 +508,7 @@ TEST_CASE ("Sync restarts the oscillator at each rising zero crossing", "[oscill
     CHECK (largest < 1.0e-2f);
 
     // Not synced, it doesn't.
-    Oscillator free ({ { "waveform", 2.0f }, { "level", 0.0f }, { "pitch", pitchOf (700.0) } });
+    Oscillator free ({ { "level", 0.0f }, { "pitch", pitchOf (700.0) } });
     const auto unsynced = free.render (count).left();
     CHECK (std::abs (unsynced[5000] - unsynced[5100]) > 0.05f);
 }
@@ -519,7 +519,7 @@ TEST_CASE ("Fold and Phase distortion add harmonics to a sine without moving its
     constexpr int count = 24000;
     const auto shaped = [] (const char* id, float amount)
     {
-        Oscillator osc ({ { "waveform", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (480.0) }, { id, amount } });
+        Oscillator osc ({ { "position", 0.0f }, { "level", 0.0f }, { "pitch", pitchOf (480.0) }, { id, amount } });
         return osc.render (count).left();
     };
     const auto periodic = [] (const std::vector<float>& out)
@@ -557,11 +557,10 @@ TEST_CASE ("a plain oscillator plays what the full path plays", "[oscillator][ds
 {
     // Without FM, Feedback, Sync or shaping, the copies render in a loop of their own. A Sync input that never rises
     // through zero sends them down the full path instead, which then plays the same, both at 2x.
-    for (const auto waveform : { 0.0f, 1.0f, 2.0f, 3.0f, 6.0f })
+    for (const auto table : { 0.0f, 1.0f, 2.0f, 3.0f })
     {
         const std::initializer_list<std::pair<const char*, float>> settings {
-            { "waveform", waveform }, { "pitch", 9.0f },       { "unison", 3.0f },
-            { "quality", 1.0f },      { "pulseWidth", 30.0f }, { "position", 40.0f }
+            { "table", table }, { "pitch", 9.0f }, { "unison", 3.0f }, { "quality", 1.0f }, { "position", 40.0f }
         };
         const Oscillator plain (settings);
         const Oscillator full (settings);
@@ -575,10 +574,84 @@ TEST_CASE ("a plain oscillator plays what the full path plays", "[oscillator][ds
         for (size_t n = 0; n < a.size(); ++n)
             difference = std::max (difference, std::abs (a[n] - b[n]));
 
-        INFO ("waveform " << waveform);
+        INFO ("table " << table);
         CHECK (rms (a) > 0.05);
         CHECK (difference < 1.0e-5f);
     }
+}
+
+// A Noise node with some parameters set, rendered in one block (C1).
+[[nodiscard]] StereoBuffer renderNoise (std::initializer_list<std::pair<const char*, float>> settings, int numSamples,
+                                        juce::uint64 identity = 0)
+{
+    auto node = NodeRegistry::builtin().create (nodetype::noise);
+    REQUIRE (node != nullptr);
+    node->prepare ({ sampleRate, numSamples });
+
+    for (const auto& [id, value] : settings)
+    {
+        const auto index = node->descriptor().indexOfParam (id);
+        REQUIRE (index >= 0);
+        node->params().set (static_cast<size_t> (index), value);
+    }
+
+    node->setRandomIdentity (identity);
+    StereoBuffer out (numSamples);
+    std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0], out.channels()[1] } };
+    ProcessContext context;
+    context.numSamples = numSamples;
+    context.audioOutputs = outputs;
+    node->process (context);
+    return out;
+}
+
+TEST_CASE ("Noise is white and within range, stereo or the same on both sides", "[noise][dsp]")
+{
+    const auto out = renderNoise ({ { "level", 0.0f } }, 48000);
+    const auto left = out.left();
+    const auto [low, high] = std::ranges::minmax (left);
+    double mean = 0.0;
+
+    for (const auto value : left)
+        mean += static_cast<double> (value);
+
+    mean /= static_cast<double> (left.size());
+    CHECK (low >= -1.0f);
+    CHECK (high <= 1.0f);
+    CHECK_THAT (mean, WithinAbs (0.0, 0.02));
+    CHECK_THAT (rms (left), WithinAbs (1.0 / std::sqrt (3.0), 0.02)); // uniform in -1..1
+    CHECK (out.left() != out.right());
+
+    const auto mono = renderNoise ({ { "level", 0.0f }, { "stereo", 0.0f } }, 4800);
+    CHECK (mono.left() == mono.right());
+
+    // At its level: -12 dB is a quarter.
+    CHECK_THAT (rms (renderNoise ({}, 48000).left()), WithinAbs (0.25 / std::sqrt (3.0), 0.01));
+}
+
+TEST_CASE ("Noise is the same on every play, until its seed changes or it is new per play", "[noise]")
+{
+    CHECK (renderNoise ({}, 256, 5).left() == renderNoise ({}, 256, 5).left());
+    CHECK (renderNoise ({}, 256, 5).left() != renderNoise ({}, 256, 6).left());
+    CHECK (renderNoise ({ { "seed", 3.0f } }, 256, 5).left() != renderNoise ({}, 256, 5).left());
+    CHECK (renderNoise ({ { "newPerPlay", 1.0f } }, 256, 5).left()
+           != renderNoise ({ { "newPerPlay", 1.0f } }, 256, 5).left());
+}
+
+TEST_CASE ("pink and brown noise fall 3 and 6 dB an octave", "[noise][dsp]")
+{
+    // From the octave above 300 Hz to the one above 4800 Hz, four octaves up.
+    const auto fall = [] (float colour)
+    {
+        const auto out = renderNoise ({ { "colour", colour }, { "level", 0.0f } }, 48000).left();
+        CHECK (std::ranges::all_of (out, [] (float x) { return std::abs (x) <= 1.5f; }));
+        CHECK (rms (out) > 0.1);
+        return octavePowerDb (out, 300.0) - octavePowerDb (out, 4800.0);
+    };
+
+    CHECK_THAT (fall (0.0f), WithinAbs (0.0, 1.5));  // white
+    CHECK_THAT (fall (1.0f), WithinAbs (12.0, 2.0)); // pink
+    CHECK_THAT (fall (2.0f), WithinAbs (24.0, 3.0)); // brown
 }
 
 TEST_CASE ("Ring Mod multiplies its inputs and mixes the product with A", "[oscillator][ringmod]")

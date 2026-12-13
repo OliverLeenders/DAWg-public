@@ -209,15 +209,15 @@ base detection (M5) works per voice: no voice reads another's writes as an edit.
 ## 5. Nodes
 
 **(V14) The oscillator.** Sine; saw and pulse band-limited with polyBLEP, triangle with polyBLAMP; white noise. Pink
-and brown noise, FM and Sync inputs, FM amount and Feedback came later (voice-instrument-roadmap.md, C1–C3).
+and brown noise, FM and Sync inputs, FM amount and Feedback came later (voice-instrument-roadmap.md, C1–C3). Since C8
+it plays only wavetables, the basic shapes among them, and noise is a node of its own.
 
 | Parameter | Range | Notes |
 |---|---|---|
-| Waveform | sine, triangle, saw, pulse, noise, custom, wavetable, pink, brown | choice; custom and wavetable from voice-instrument-roadmap.md, A7, pink and brown from C1 |
+| Table | Basic shapes, Pulse width, Harmonics, Sync, Drawn | choice, default Basic shapes; a loaded file plays instead (voice-instrument-roadmap.md, A7, C8). It replaced the Waveform choice, whose noise is now the Noise node |
 | Pitch | −120..120 st, 0 = C4 | modulation target for pitch tracking (V3) |
 | Coarse | −48..48 st | |
 | Fine | −100..100 cents | |
-| Pulse width | 1..99 % | pulse only; modulatable (PWM) |
 | Level | −60..0 dB, default −12 | modulatable, smoothed over 1 ms |
 | Unison | 1..8 voices | detuned copies inside the node |
 | Detune | 0..100 cents | spread of the unison voices |
@@ -225,20 +225,19 @@ and brown noise, FM and Sync inputs, FM amount and Feedback came later (voice-in
 | Phase | 0..360° | start phase; further unison copies are offset by the golden ratio |
 | Random phase | 0..100 %, default 0 | moves each copy's start by up to this share of a cycle, differently for each note, so unison attacks don't all chirp alike |
 | Free phase | toggle | `reset()` leaves the phases running; they start at random phases |
-| Seed | 0..999, default 0 | the random phases and the noise are the same for a note on every play; another seed gives others (voice-instrument-roadmap.md, A3) |
+| Seed | 0..999, default 0 | the random phases are the same for a note on every play; another seed gives others (voice-instrument-roadmap.md, A3) |
 | New per play | toggle | new random values on every play instead |
-| Position | 0..100 % | the wavetable's frame, morphing between neighbours; modulatable (A7) |
-| Table | Basic, Pulse width, Harmonics, Sync | the built-in wavetable, when no file is loaded (A7) |
+| Position | 0..100 %, default 66.7 % | the table's frame, morphing between neighbours; modulatable (A7). On Basic shapes 0, 33.3, 66.7 and 100 % are the pure sine, triangle, saw and square; the panel snaps to them |
 | Frame size | 256..4096 samples, default 2048 | a wavetable file's samples per frame (A7) |
 | Quality | 1×, 2×, 4× | renders oversampled and decimates with half-band filters (A8) |
 
 The output is stereo (spread); the copies are mixed at equal power (1/√n). `reset()` sets the phases, unless the
-phase is free. Pitch, fine, pulse width and level follow per-sample modulation; pitch and fine without smoothing.
+phase is free. Pitch, fine, Position and level follow per-sample modulation; pitch and fine without smoothing.
 
-Aliasing, measured as all alias energy against all harmonic energy: saw −35 dB at 430 Hz and −28 dB at 1730 Hz
-(a naive saw: −13 dB at 1730 Hz); pulse −30 to −38 dB; triangle −55 to −73 dB. Two-point polyBLEP is the usual
-trade-off for a virtual-analogue oscillator; Quality oversamples when high notes need more
-(voice-instrument-roadmap.md, A8).
+Aliasing: since the oscillator plays only tables (voice-instrument-roadmap.md, C8), what folds back below 18 kHz is
+−76 to −119 dB of the harmonics (polyBLEP, which it played before, left −38 dB on a 1730 Hz saw); what folds above
+18 kHz stays, as the table levels choose (A7). Quality oversamples for FM, Sync and shaping, which add harmonics of
+their own (voice-instrument-roadmap.md, A8).
 
 **(V15) Polyphonic Faust.** A Faust node in a voice graph has one `FaustNode`, with its own DSP, per voice slot; all
 run the script's newest program, and a script edit crossfades in every slot. `FaustNode::reset()` clears the DSP's
