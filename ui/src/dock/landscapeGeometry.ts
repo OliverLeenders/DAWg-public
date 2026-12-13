@@ -4,7 +4,8 @@
 
 /** The surface's height either side of zero, as a share of the box's sides. */
 export const AMPLITUDE = 0.11;
-/** How far round the box is turned (radians): its phase side runs down to the right, Position up to the right. */
+/** How far round the box is turned (radians): its phase side runs across and a little down to the right, Position
+    from the bottom left up to the top right. */
 const YAW = 0.62;
 /** How far down the eye looks (radians). */
 const PITCH = 0.72;
@@ -26,11 +27,11 @@ export interface Projected extends Point2 {
 /** Where phase t (0..1) at value v (-1..1) of the table at Position w (0..1) is seen, before fitting. */
 export function project(t: number, v: number, w: number): Projected {
   const [x0, y0, z0] = [t - 0.5, v * AMPLITUDE, (w - 0.5) * DEPTH];
-  // Turned about the upright, then tipped towards the eye.
+  // Turned about the upright, then seen from above: what is further away is higher, and what is higher is nearer.
   const x1 = x0 * Math.cos(YAW) + z0 * Math.sin(YAW);
   const z1 = -x0 * Math.sin(YAW) + z0 * Math.cos(YAW);
-  const y2 = y0 * Math.cos(PITCH) - z1 * Math.sin(PITCH);
-  const z2 = y0 * Math.sin(PITCH) + z1 * Math.cos(PITCH) + DISTANCE;
+  const y2 = y0 * Math.cos(PITCH) + z1 * Math.sin(PITCH);
+  const z2 = -y0 * Math.sin(PITCH) + z1 * Math.cos(PITCH) + DISTANCE;
   return { x: x1 / z2, y: -y2 / z2, depth: z2 };
 }
 

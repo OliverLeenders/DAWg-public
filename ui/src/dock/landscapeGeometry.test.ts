@@ -10,8 +10,13 @@ describe('the wavetable landscape', () => {
     const alongPosition = [direction(project(0, -1, 0), project(0, -1, 1)), direction(project(1, -1, 0), project(1, -1, 1))];
     expect(Math.abs(alongPhase[0] - alongPhase[1])).toBeGreaterThan(0.01);
     expect(Math.abs(alongPosition[0] - alongPosition[1])).toBeGreaterThan(0.01);
-    // The first frame is nearer the eye than the last.
+    // The first frame is nearer the eye than the last, and Position runs from the bottom left to the top right.
     expect(project(0.5, 0, 0).depth).toBeLessThan(project(0.5, 0, 1).depth);
+    const [first, last] = [project(0, -1, 0), project(0, -1, 1)];
+    expect(last.x).toBeGreaterThan(first.x);
+    expect(last.y).toBeLessThan(first.y);
+    // The eye is above: the surface's top is nearer than its floor.
+    expect(project(0.5, 1, 0.5).depth).toBeLessThan(project(0.5, -1, 0.5).depth);
   });
 
   it('fits the box inside the picture, less its margin', () => {
