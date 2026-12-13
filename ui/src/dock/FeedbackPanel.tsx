@@ -4,7 +4,7 @@ import { useNodeDrag } from './analysis';
 import { Knob } from './Knob';
 import { Section } from './Section';
 import type { PanelProps } from './panels';
-import { Button, IconButton } from '../ui/controls';
+import { Button, IconButton, Segmented } from '../ui/controls';
 
 // The Feedback node's panel (docs/design/feedback-routing.md, section 3): how long the trip round the loop is, how much goes round
 // again, and what the node's safety is doing.
@@ -33,13 +33,12 @@ export function FeedbackPanel({ track, node, info }: PanelProps) {
     <div className="device-panel feedback-panel">
       <div className="panel-main">
         <div className="delay-header">
-          <div className="segmented">
-            {MODES.map((name, i) => (
-              <button key={name} className={mode === i ? 'active' : ''} title={`The loop's length as a ${name.toLowerCase()}`} onClick={() => set('mode', i)}>
-                {name}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="The loop's length"
+            value={mode}
+            onChange={(i) => set('mode', i)}
+            options={MODES.map((name, i) => ({ value: i, label: name, title: `as a ${name.toLowerCase()}` }))}
+          />
           {mode === 1 && (
             <label className="field">
               <span>Length</span>

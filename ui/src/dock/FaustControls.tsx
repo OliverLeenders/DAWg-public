@@ -7,7 +7,7 @@ import { useDawg } from '../store/store';
 import { Knob } from './Knob';
 import { SectionHeader } from './Section';
 import { useParam } from './useParam';
-import { Toggle as OnOff } from '../ui/controls';
+import { Toggle as OnOff, Segmented } from '../ui/controls';
 
 // A Faust node's generated controls (docs/design/phase11-faust-panels.md, F8): laid out by the script's hgroup, vgroup
 // and tgroup; sliders as knobs or sliders by their style, checkboxes as toggles, buttons as momentary buttons and
@@ -173,13 +173,7 @@ function Choice({ track, node, param, radio }: ParamProps & { radio: boolean }) 
     <div className="faust-choice">
       <Learnable track={track} node={node} param={param} />
       {radio ? (
-        <div className="segmented">
-          {param.choices.map((label, i) => (
-            <button key={label} className={i === index ? 'active' : ''} onClick={() => edit.set(i)}>
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented label={param.name} value={index} onChange={(i) => edit.set(i)} options={param.choices.map((label, i) => ({ value: i, label }))} />
       ) : (
         <select value={index} onChange={(e) => edit.set(Number(e.target.value))}>
           {param.choices.map((label, i) => (

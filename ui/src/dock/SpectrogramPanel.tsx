@@ -342,14 +342,14 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
       </div>
       <div className="spectrogram-sections">
         <Section label="View">
-          <ChoiceSlot track={track} node={node} param={param('view')} menu />
-          {!waveformView && <ChoiceSlot track={track} node={node} param={param('colours')} menu />}
+          <ChoiceSlot track={track} node={node} param={param('view')} />
+          {!waveformView && <ChoiceSlot track={track} node={node} param={param('colours')} />}
           <Knob track={track} node={node} param={param('speed')} />
         </Section>
         {!waveformView && (
           <Section label="Analysis">
-            <ChoiceSlot track={track} node={node} param={param('method')} menu />
-            <ChoiceSlot track={track} node={node} param={param('fftSize')} menu />
+            <ChoiceSlot track={track} node={node} param={param('method')} />
+            <ChoiceSlot track={track} node={node} param={param('fftSize')} />
             <SlotToggle
               track={track}
               node={node}
@@ -357,7 +357,7 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
               label="Multi-res"
               hint="above the dashed mark, a window a quarter as long: sharper in time"
             />
-            <ChoiceSlot track={track} node={node} param={param('cleanup')} menu />
+            <ChoiceSlot track={track} node={node} param={param('cleanup')} />
           </Section>
         )}
         {!waveformView && (

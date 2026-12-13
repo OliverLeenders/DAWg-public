@@ -113,9 +113,6 @@ function SwingRing({ swing }: { swing: Swing }) {
 
 /** Whole numbers with this many steps or fewer get a stepper, not a knob (docs/ui-review-2026-11-10.md, 1.6). */
 const MAX_STEPPER_STEPS = 16;
-/** Choices this short (all names together) and this few are buttons side by side, not a menu (1.5). */
-const MAX_SEGMENT_CHARACTERS = 22;
-const MAX_SEGMENTS = 4;
 
 /** Whether an integer parameter has few enough values for a stepper. */
 export const steppable = (param: ParamDescriptor) => param.kind === 'integer' && param.max - param.min <= MAX_STEPPER_STEPS;
@@ -124,12 +121,10 @@ export const steppable = (param: ParamDescriptor) => param.kind === 'integer' &&
     many (2.1, 2.2). */
 const MAX_GLYPH_SEGMENTS = 9;
 
-/** Whether a choice parameter's values fit as buttons side by side: a few short words, or pictures. */
+/** Whether a choice parameter's values are buttons side by side: only pictures. Words always go in a menu, which
+    takes the width of one name rather than of all of them (design-system.md, DS14). */
 export const segmentable = (param: ParamDescriptor) =>
-  param.kind === 'choice' &&
-  param.choices.length >= 2 &&
-  ((param.choices.length <= MAX_SEGMENTS && param.choices.join('').length <= MAX_SEGMENT_CHARACTERS) ||
-    (param.choices.length <= MAX_GLYPH_SEGMENTS && allHaveGlyphs(param.choices)));
+  param.kind === 'choice' && param.choices.length >= 2 && param.choices.length <= MAX_GLYPH_SEGMENTS && allHaveGlyphs(param.choices);
 
 type SlotProps = { track: Track; node: GraphNode; param: ParamDescriptor; label?: string };
 
@@ -449,19 +444,16 @@ export function ChoiceSlot({
   node,
   param,
   label,
-  menu = false,
 }: {
   track: Track;
   node: GraphNode;
   param: ParamDescriptor;
   label?: string;
-  /** Always a menu, even where the choices would fit as segments: for a panel that keeps its controls narrow. */
-  menu?: boolean;
 }) {
   const edit = useParam(track, node, param);
   const name = label ?? param.name;
   const chosen = Math.round(edit.value);
-  if (!menu && segmentable(param)) {
+  if (segmentable(param)) {
     const pictures = allHaveGlyphs(param.choices);
     return (
       <div className={`knob segmented-knob ${inactiveClass(node, param)}`} inert={locked(node, param)}>

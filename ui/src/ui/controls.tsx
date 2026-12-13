@@ -107,13 +107,15 @@ export function TrackSwitch({
   );
 }
 
-/** One of a few choices side by side: the chosen one in the whole accent (DS11). */
+/** One of a few choices: a menu when they are words, pictures side by side (the chosen one in the whole accent, DS11)
+    when they are glyphs or icons. */
 export function Segmented<T extends string | number>({
   options,
   value,
   onChange,
   label,
   className,
+  size = 'm',
 }: {
   options: ReadonlyArray<{ value: T; label: ReactNode; title?: string }>;
   value: T;
@@ -121,9 +123,32 @@ export function Segmented<T extends string | number>({
   /** What is chosen, for assistive technology and the tooltip. */
   label: string;
   className?: string;
+  /** The menu's height, when the options are words. */
+  size?: ControlSize;
 }) {
-  // One tab stop, the chosen option; the arrow keys choose the next or previous one, as a radio group does.
   const chosen = Math.max(0, options.findIndex((o) => o.value === value));
+  // Words go in a menu (design-system.md, DS14): a row of worded segments takes far more width than it gives.
+  // Only pictures (glyphs, icons) stay segments, where each is a small square that reads at a glance.
+  if (options.every((o) => typeof o.label === 'string' || typeof o.label === 'number')) {
+    const picked = options[chosen];
+    return (
+      <Select
+        size={size}
+        className={classes('choice-menu', className)}
+        aria-label={label}
+        title={picked?.title ? `${label}: ${picked.title}` : label}
+        value={chosen}
+        onChange={(e) => onChange(options[Number(e.target.value)].value)}
+      >
+        {options.map((option, i) => (
+          <option key={String(option.value)} value={i} title={option.title}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+    );
+  }
+  // One tab stop, the chosen option; the arrow keys choose the next or previous one, as a radio group does.
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
     if (step === undefined || options.length === 0) return;

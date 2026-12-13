@@ -5,7 +5,7 @@ import { actions, initialise, projectActions, useDawg } from '../store/store';
 import { toggleMixer, useMixer, type MixerSettings } from './mixerStore';
 import { Mixer } from './Mixer';
 import { GlobalSwitches } from '../components/GlobalSwitches';
-import { IconButton } from '../ui/controls';
+import { IconButton, Segmented } from '../ui/controls';
 import { Bar } from '../ui/Bar';
 
 // The mixer window's UI (docs/design/mixer.md, X1 and X11): the same bundle as the main window, loaded with
@@ -119,14 +119,15 @@ export function MixerApp() {
             key: 'width',
             fold: 1,
             node: (
-              <div className="segmented" title="Strip width">
-                <button className={settings.narrow ? '' : 'active'} onClick={() => useMixer.setState({ narrow: false })}>
-                  Wide
-                </button>
-                <button className={settings.narrow ? 'active' : ''} onClick={() => useMixer.setState({ narrow: true })}>
-                  Narrow
-                </button>
-              </div>
+              <Segmented
+                label="Strip width"
+                value={settings.narrow ? 'narrow' : 'wide'}
+                onChange={(width) => useMixer.setState({ narrow: width === 'narrow' })}
+                options={[
+                  { value: 'wide' as const, label: 'Wide' },
+                  { value: 'narrow' as const, label: 'Narrow' },
+                ]}
+              />
             ),
           },
           { key: 'window', end: true, node: <WindowControls /> },

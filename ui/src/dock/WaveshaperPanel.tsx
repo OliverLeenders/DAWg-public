@@ -25,7 +25,7 @@ import {
 } from './waveshaper';
 import { drawLevelDot, MIN_DOT_LEVEL, shaperDot } from './panelDraw';
 import type { PanelProps } from './panels';
-import { Button } from '../ui/controls';
+import { Button, Segmented } from '../ui/controls';
 
 // The waveshaper's panel (docs/design/waveshaper.md, S12): the Shape and the oversampling above a square plot, the
 // knobs in their own column beside it. The plot shows the static transfer curve, output over input from -1 to 1
@@ -161,17 +161,12 @@ export function WaveshaperPanel({ track, node, info }: PanelProps) {
               </option>
             ))}
           </select>
-          <div className="segmented" title="Oversampling: less aliasing and brighter highs, more latency and CPU">
-            {oversampling.choices.map((label, i) => (
-              <button
-                key={label}
-                className={Math.round(value('oversampling')) === i ? 'active' : ''}
-                onClick={() => choose('oversampling', i)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Oversampling: less aliasing and brighter highs, more latency and CPU"
+            value={Math.round(value('oversampling'))}
+            onChange={(i) => choose('oversampling', i)}
+            options={oversampling.choices.map((label, i) => ({ value: i, label }))}
+          />
         </div>
         <div className="waveshaper-plot">
           <canvas ref={canvas.ref} className="panel-canvas" />
@@ -179,17 +174,15 @@ export function WaveshaperPanel({ track, node, info }: PanelProps) {
         </div>
         {drawn && (
           <div className="waveshaper-presets">
-            <div className="segmented" title="Symmetric: draw the positive half, mirrored for negative inputs">
-              {['Symmetric', 'Asymmetric'].map((label, i) => (
-                <button
-                  key={label}
-                  className={symmetric === (i === 0) ? 'active' : ''}
-                  onClick={() => symmetric !== (i === 0) && dispatch(switchSymmetry(i === 0))}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              label="Symmetry"
+              value={symmetric ? 0 : 1}
+              onChange={(i) => symmetric !== (i === 0) && dispatch(switchSymmetry(i === 0))}
+              options={[
+                { value: 0, label: 'Symmetric', title: 'draw the positive half, mirrored for negative inputs' },
+                { value: 1, label: 'Asymmetric', title: 'draw both halves' },
+              ]}
+            />
             {Object.entries(symmetric ? SYMMETRIC_PRESETS : ASYMMETRIC_PRESETS).map(([name, preset]) => (
               <Button
                 key={name}

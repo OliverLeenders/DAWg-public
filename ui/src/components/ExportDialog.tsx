@@ -5,7 +5,7 @@ import { TICKS_PER_BEAT, type ExportOptions, type Mp3Quality, type Mp3Tags } fro
 import { growingLoop } from '../graph/validate';
 import { useDawg } from '../store/store';
 import { tempoMapOf } from '../time/tempoMap';
-import { Button, IconButton } from '../ui/controls';
+import { Button, IconButton, Segmented } from '../ui/controls';
 import { Dialog } from '../ui/overlays';
 
 // File › Export audio (docs/design/phase9-export-midi-input.md, section 5): one page with range, tail, format,
@@ -304,20 +304,15 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             {/* How it renders, as two choices side by side (docs/ui-review-2026-11-10.md, 3.16). */}
             <span>Render</span>
             <div className="export-row">
-              <div className="segmented" role="radiogroup" aria-label="Render">
-                <button role="radio" aria-checked={!options.realtime} className={options.realtime ? '' : 'active'} title="As fast as the computer can" onClick={() => set({ realtime: false })}>
-                  Offline
-                </button>
-                <button
-                  role="radio"
-                  aria-checked={options.realtime}
-                  className={options.realtime ? 'active' : ''}
-                  title="At playback speed, for plugins that don't render offline; the mix only"
-                  onClick={() => set({ realtime: true })}
-                >
-                  Real time
-                </button>
-              </div>
+              <Segmented
+                label="Render"
+                value={options.realtime ? 'realtime' : 'offline'}
+                onChange={(next) => set({ realtime: next === 'realtime' })}
+                options={[
+                  { value: 'offline', label: 'Offline', title: 'As fast as the computer can' },
+                  { value: 'realtime', label: 'Real time', title: "At playback speed, for plugins that don't render offline; the mix only" },
+                ]}
+              />
               {options.realtime && <span className="hint">The mix only</span>}
             </div>
           </div>
