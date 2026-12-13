@@ -222,12 +222,12 @@ export function GatePanel({ track, node, info }: PanelProps) {
   const rangeText = isGate && range <= CLOSED_DB ? '−∞ dB' : formatParam(param('range'), range);
 
   return (
-    <div ref={panel} className={`device-panel compressor-panel dynamics-panel dense-controls fit-${fit.mode}`}>
-      <div className="panel-main" style={{ width: fit.curve }}>
+    <div ref={panel} className={`device-panel compressor-panel dynamics-panel dense-controls fit-${fit.mode}${fit.beside ? ' readouts-beside' : ''}`}>
+      <div className="panel-main" style={{ width: fit.beside ? undefined : fit.curve }}>
         <canvas
           ref={canvas.ref}
           className="panel-canvas"
-          style={{ height: fit.curve }}
+          style={{ width: fit.curve, height: fit.curve }}
           onPointerDown={(e) => {
             const { x, y } = local(e);
             const h = handles();
