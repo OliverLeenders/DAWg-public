@@ -31,7 +31,7 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.flanger]: { initial: 500, min: 390 },
   [NODE_TYPES.phaser]: { initial: 500, min: 390 },
   [NODE_TYPES.stepSequencer]: { initial: 920, min: 700 },
-  [NODE_TYPES.arpeggiator]: { initial: 940, min: 900 },
+  [NODE_TYPES.arpeggiator]: { initial: 720, min: 560 },
   [NODE_TYPES.oscillator]: { initial: 560, min: 420 },
   [NODE_TYPES.ringMod]: { initial: 160, min: 140 },
   [NODE_TYPES.comb]: { initial: 400, min: 340 },

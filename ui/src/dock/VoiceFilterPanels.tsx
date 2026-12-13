@@ -1,8 +1,8 @@
-import { useMemo, useRef, type ReactNode } from 'react';
-import type { ParamDescriptor } from '../bridge/protocol';
+import { useMemo, type ReactNode } from 'react';
 import { formatParam } from '../graph/params';
 import { ChoiceSlot, Knob, ParamField } from './Knob';
 import { freqToX, MAX_FREQ, MIN_FREQ } from './panelDraw';
+import { usePlaneDrag, type DragAxis } from './planeDrag';
 import type { PanelProps } from './panels';
 import { Section } from './Section';
 import { useParam } from './useParam';
@@ -126,8 +126,6 @@ export function FormantPanel({ track, node, info }: PanelProps) {
   );
 }
 
-type Axis = { edit: ReturnType<typeof useParam>; param: ParamDescriptor; across: number };
-
 /**
  * A frequency response over a log frequency axis, -range..range dB up the side, which a drag changes two parameters
  * with: `x.across` of its value across the picture's width, `y.across` up its height. Double-click resets both.
@@ -144,54 +142,16 @@ function ResponseDisplay({
   levels: number[];
   range: [number, number];
   label: string;
-  x: Axis;
-  y: Axis;
+  x: DragAxis;
+  y: DragAxis;
   title: string;
   children?: ReactNode;
 }) {
-  const drag = useRef<{ x: number; y: number; from: [number, number]; last: [number, number]; fine: boolean } | null>(null);
+  const handlers = usePlaneDrag(x, y);
   const toY = (db: number) => ((top - Math.min(top, Math.max(bottom, db))) / (top - bottom)) * 100;
   const path = levels.map((db, i) => `${i ? 'L' : 'M'}${freqToX(FREQUENCIES[i], 100).toFixed(2)} ${toY(db).toFixed(2)}`).join('');
-  const clamp = (axis: Axis, v: number) => Math.min(axis.param.max, Math.max(axis.param.min, v));
-  const end = () => {
-    if (!drag.current) return;
-    drag.current = null;
-    x.edit.end();
-    y.edit.end();
-  };
   return (
-    <div
-      className="response-display"
-      title={title}
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        const from: [number, number] = [x.edit.value, y.edit.value];
-        drag.current = { x: e.clientX, y: e.clientY, from, last: from, fine: e.shiftKey };
-        x.edit.begin();
-        y.edit.begin();
-      }}
-      onPointerMove={(e) => {
-        const d = drag.current;
-        if (!d) return;
-        // Pressing or letting go of Shift carries on from where it is.
-        if (e.shiftKey !== d.fine) Object.assign(d, { x: e.clientX, y: e.clientY, from: d.last, fine: e.shiftKey });
-        const bounds = e.currentTarget.getBoundingClientRect();
-        const fine = d.fine ? 10 : 1;
-        const next: [number, number] = [
-          clamp(x, d.from[0] + ((e.clientX - d.x) / Math.max(1, bounds.width * fine)) * x.across),
-          clamp(y, d.from[1] - ((e.clientY - d.y) / Math.max(1, bounds.height * fine)) * y.across),
-        ];
-        d.last = next;
-        x.edit.drag(next[0]);
-        y.edit.drag(next[1]);
-      }}
-      onPointerUp={end}
-      onPointerCancel={end}
-      onDoubleClick={() => {
-        x.edit.set(x.param.default);
-        y.edit.set(y.param.default);
-      }}
-    >
+    <div className="response-display" title={title} {...handlers}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none">
         {GRID.map((f) => {
           const at = freqToX(f, 100);
