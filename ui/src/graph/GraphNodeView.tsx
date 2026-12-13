@@ -19,10 +19,11 @@ import { ui } from '../store/uiStore';
 import { paramTaper } from './params';
 import { FOLD_TITLE, isFolded, isMono, portChannels, portTitle, PORT_WIDTHS } from './widths';
 import { BandSplitView } from './BandSplitView';
+import { OscillatorStrip, OscillatorTableChip } from './OscillatorStrip';
 
 // One node on the graph canvas (docs/design/phase8-node-graph.md, G8): a header coloured by category with the
 // name, bypass and (for plugins) the editor button; ports on the edges, coloured by type; latency and plugin
-// status badges. Parameters are edited in the inspector. Each connected modulation input is one row with its
+// status badges. Parameters are edited in the inspector; an Oscillator shows a few of its own (OscillatorStrip). Each connected modulation input is one row with its
 // target and depth; the first free one shows only its port (docs/design/modulation.md, M2).
 
 export interface GraphNodeData extends Record<string, unknown> {
@@ -362,7 +363,10 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
   const statuses = useDawg((s) => s.nodes);
   // Widths are known for the track's graph and inside its components; a voice graph's ports show as declared.
   const widths = useDawg((s) => s.widths[`${trackId}:${node.id}`]);
-  const track = useDawg((s) => (node.component ? (s.project?.master?.id === trackId ? s.project.master : s.project?.tracks[String(trackId)]) : undefined));
+  const oscillator = node.type === NODE_TYPES.oscillator;
+  const track = useDawg((s) =>
+    node.component || oscillator ? (s.project?.master?.id === trackId ? s.project.master : s.project?.tracks[String(trackId)]) : undefined,
+  );
   const exposed = track && node.component ? exposedControls(track, node.component, types, statuses) : [];
 
   /** A filter's slope steps through its choices with the wheel, one notch per step, while the pointer is over the
@@ -482,6 +486,7 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
           {nodeName(node, types)}
         </span>
         {limiting && <span className="graph-node-limit" title="This loop is at its limit" />}
+        {oscillator && <OscillatorTableChip trackId={trackId} node={node} info={info} />}
         {node.type === NODE_TYPES.voiceInstrument && (
           <>
             <span className="graph-node-voices" title="Voices: sounding now / the most it plays at once">
@@ -529,6 +534,15 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
           />
         )}
       </div>
+      {oscillator && track && info && (
+        <div className="osc-node">
+          <OscillatorStrip track={track} node={node} info={info} />
+          {(['pitch', 'level'] as const).map((id) => {
+            const param = info.params.find((p) => p.id === id);
+            return param && <ExposedControl key={id} trackId={trackId} node={node} param={param} name={param.name} />;
+          })}
+        </div>
+      )}
       <div className="graph-node-body">
         <Ports
           ports={visibleInputs}
