@@ -50,7 +50,7 @@ constexpr double twoPi = 2.0 * std::numbers::pi;
 
     switch (table)
     {
-        case 0: // Basic: sine, triangle, saw, square, crossfaded in thirds
+        case 0: // Basic shapes: sine, triangle, saw, square, crossfaded in thirds
         {
             const auto position = f * 3.0;
             const auto from = std::min (static_cast<int> (position), 2);
@@ -137,25 +137,45 @@ int levelFor (double step, double sampleRate) noexcept
     return std::clamp (static_cast<int> (needed), 0, levelCount - 1);
 }
 
-float read (const Table& table, int level, double position, double phase) noexcept
+Frames framesAt (const Table& table, int level, double position) noexcept
 {
-    const auto at = [level, phase, &table] (int frame)
-    {
-        const auto* cycle = table.cycle (frame, level);
-        const auto x = phase * frameLength;
-        const auto i = std::clamp (static_cast<int> (x), 0, frameLength - 1);
-        const auto t = static_cast<float> (x - static_cast<double> (i));
-        return cycle[i] + t * (cycle[i + 1] - cycle[i]);
-    };
-
     if (table.frames <= 1)
-        return at (0);
+        return { table.cycle (0, level), nullptr, 0.0f };
 
     const auto x = std::clamp (position, 0.0, 1.0) * static_cast<double> (table.frames - 1);
     const auto from = std::min (static_cast<int> (x), table.frames - 2);
     const auto mix = static_cast<float> (x - static_cast<double> (from));
-    const auto a = at (from);
-    return a + mix * (at (from + 1) - a);
+
+    if (mix < 1.0e-4f)
+        return { table.cycle (from, level), nullptr, 0.0f };
+
+    if (mix > 1.0f - 1.0e-4f)
+        return { table.cycle (from + 1, level), nullptr, 0.0f };
+
+    return { table.cycle (from, level), table.cycle (from + 1, level), mix };
+}
+
+float read (const Table& table, int level, double position, double phase) noexcept
+{
+    return read (framesAt (table, level, position), phase);
+}
+
+const Table* builtinTable (int index)
+{
+    static std::mutex lock;
+    static std::array<std::shared_ptr<const Table>, builtinNames.size()> tables;
+    const auto i = static_cast<size_t> (std::clamp (index, 0, static_cast<int> (builtinNames.size()) - 1));
+    const std::scoped_lock held (lock);
+
+    if (tables[i] == nullptr)
+    {
+        Recipe recipe;
+        recipe.kind = Kind::builtin;
+        recipe.builtin = static_cast<int> (i);
+        tables[i] = build (cyclesOf (recipe), true);
+    }
+
+    return tables[i].get();
 }
 
 bool Recipe::operator== (const Recipe& other) const noexcept

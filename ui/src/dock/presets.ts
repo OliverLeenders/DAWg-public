@@ -911,7 +911,7 @@ export function getPresetsForNode(type: string): { user: NodePreset[]; factory: 
 }
 
 /** Whether a node type's drawn curve is its modulationShape, which its presets carry: an LFO's cycle, a Waveshaper's
-    curve, an Oscillator's Custom waveform and a Curve utility's remapping. */
+    curve, an Oscillator's drawn cycle and a Curve utility's remapping. */
 export const hasShape = (type: string) =>
   type === NODE_TYPES.lfo || type === NODE_TYPES.waveshaper || type === NODE_TYPES.oscillator || type === NODE_TYPES.modCurve;
 

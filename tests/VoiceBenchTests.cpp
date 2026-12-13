@@ -332,12 +332,11 @@ struct Patch
 const std::vector<Patch>& patches()
 {
     static const std::vector<Patch> all {
-        { "Default (sine, ADSR, gain)", [] (PatchRig& rig) { rig.set (rig.oscillator, "waveform", 0.0); } },
+        { "Default (sine, ADSR, gain)", [] (PatchRig& rig) { rig.set (rig.oscillator, "position", 0.0); } },
 
         { "Saw, Unison 8, Ladder + ADSR on cutoff",
           [] (PatchRig& rig)
           {
-              rig.set (rig.oscillator, "waveform", 2.0);
               rig.set (rig.oscillator, "unison", 8.0);
               const auto filter = rig.add (nodetype::filter);
               rig.set (filter, "mode", 4.0);
@@ -350,10 +349,10 @@ const std::vector<Patch>& patches()
         { "FM pair (sine modulator, 2x)",
           [] (PatchRig& rig)
           {
-              rig.set (rig.oscillator, "waveform", 0.0);
+              rig.set (rig.oscillator, "position", 0.0);
               rig.set (rig.oscillator, "fmAmount", 50.0);
               const auto modulator = rig.add (nodetype::oscillator);
-              rig.set (modulator, "waveform", 0.0);
+              rig.set (modulator, "position", 0.0);
               rig.set (modulator, "level", 0.0);
               rig.modulate (rig.expression, 0, modulator, 2, "pitch", 1.0);
               rig.connect (modulator, 0, rig.oscillator, 0);
@@ -362,7 +361,7 @@ const std::vector<Patch>& patches()
         { "Wavetable 4x, Unison 4, Fold, PD, Comb, Formant",
           [] (PatchRig& rig)
           {
-              rig.set (rig.oscillator, "waveform", 6.0);
+              rig.set (rig.oscillator, "position", 50.0);
               rig.set (rig.oscillator, "quality", 2.0);
               rig.set (rig.oscillator, "unison", 4.0);
               rig.set (rig.oscillator, "fold", 40.0);
@@ -389,26 +388,25 @@ TEST_CASE ("Oscillator: cost per sample of each mode", "[.voice-bench]")
     };
 
     const std::vector<OscillatorSetup> setups {
-        { "Sine", with ({ { "waveform", 0.0f } }) },
-        { "Triangle", with ({ { "waveform", 1.0f } }) },
-        { "Saw", with ({ { "waveform", 2.0f } }) },
-        { "Pulse", with ({ { "waveform", 3.0f } }) },
-        { "Noise", with ({ { "waveform", 4.0f } }) },
-        { "Wavetable", with ({ { "waveform", 6.0f } }) },
-        { "Saw, Unison 4", with ({ { "waveform", 2.0f }, { "unison", 4.0f } }) },
-        { "Saw, Unison 8", with ({ { "waveform", 2.0f }, { "unison", 8.0f } }) },
-        { "Saw, 2x", with ({ { "waveform", 2.0f }, { "quality", 1.0f } }) },
-        { "Saw, 4x", with ({ { "waveform", 2.0f }, { "quality", 2.0f } }) },
-        { "Sine, FM (2x)", with ({ { "waveform", 0.0f }, { "fmAmount", 50.0f } }), true },
-        { "Sine, FM 4x", with ({ { "waveform", 0.0f }, { "fmAmount", 50.0f }, { "quality", 2.0f } }), true },
-        { "Sine, Feedback (2x)", with ({ { "waveform", 0.0f }, { "feedback", 50.0f } }) },
-        { "Saw, Sync (2x)", with ({ { "waveform", 2.0f } }), false, true },
-        { "Saw, Fold (2x)", with ({ { "waveform", 2.0f }, { "fold", 50.0f } }) },
-        { "Saw, Phase dist. (2x)", with ({ { "waveform", 2.0f }, { "phaseDistortion", 50.0f } }) },
-        { "Sine, FM, Unison 4 (2x)", with ({ { "waveform", 0.0f }, { "fmAmount", 50.0f }, { "unison", 4.0f } }), true },
-        { "Saw, Sync, Unison 4 (2x)", with ({ { "waveform", 2.0f }, { "unison", 4.0f } }), false, true },
-        { "Saw, Unison 8, Fold, 4x",
-          with ({ { "waveform", 2.0f }, { "unison", 8.0f }, { "fold", 50.0f }, { "quality", 2.0f } }) },
+        { "Sine", with ({ { "position", 0.0f } }) },
+        { "Triangle", with ({ { "position", 100.0f / 3.0f } }) },
+        { "Saw", with ({}) },
+        { "Square", with ({ { "position", 100.0f } }) },
+        { "Between saw and square", with ({ { "position", 80.0f } }) },
+        { "Pulse width", with ({ { "table", 1.0f }, { "position", 50.0f } }) },
+        { "Saw, Unison 4", with ({ { "unison", 4.0f } }) },
+        { "Saw, Unison 8", with ({ { "unison", 8.0f } }) },
+        { "Saw, 2x", with ({ { "quality", 1.0f } }) },
+        { "Saw, 4x", with ({ { "quality", 2.0f } }) },
+        { "Sine, FM (2x)", with ({ { "position", 0.0f }, { "fmAmount", 50.0f } }), true },
+        { "Sine, FM 4x", with ({ { "position", 0.0f }, { "fmAmount", 50.0f }, { "quality", 2.0f } }), true },
+        { "Sine, Feedback (2x)", with ({ { "position", 0.0f }, { "feedback", 50.0f } }) },
+        { "Saw, Sync (2x)", with ({}), false, true },
+        { "Saw, Fold (2x)", with ({ { "fold", 50.0f } }) },
+        { "Saw, Phase dist. (2x)", with ({ { "phaseDistortion", 50.0f } }) },
+        { "Sine, FM, Unison 4 (2x)", with ({ { "position", 0.0f }, { "fmAmount", 50.0f }, { "unison", 4.0f } }), true },
+        { "Saw, Sync, Unison 4 (2x)", with ({ { "unison", 4.0f } }), false, true },
+        { "Saw, Unison 8, Fold, 4x", with ({ { "unison", 8.0f }, { "fold", 50.0f }, { "quality", 2.0f } }) },
     };
 
     std::printf ("\nOscillator, one voice, A4, 512-sample blocks at 48 kHz:\n");

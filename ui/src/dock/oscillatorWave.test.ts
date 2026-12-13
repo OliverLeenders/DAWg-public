@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { builtinSample, distortPhase, fold, frameAt, waveCycle, waveShapeOf, WAVEFORMS } from './oscillatorWave';
+import { basicShapeAt, builtinSample, distortPhase, fold, frameAt, snapPosition, TABLES, waveCycle, waveShapeOf } from './oscillatorWave';
 
 const shape = (params: Record<string, number>) => waveShapeOf(params);
 
 describe('the oscillator picture', () => {
-  it('draws the plain waveforms as the engine plays them', () => {
-    const saw = waveCycle(shape({ waveform: WAVEFORMS.saw }), 4);
-    expect(saw).toEqual([-1, -0.5, 0, 0.5]);
-    const triangle = waveCycle(shape({ waveform: WAVEFORMS.triangle }), 4);
-    expect(triangle).toEqual([-1, 0, 1, 0]);
-    const pulse = waveCycle(shape({ waveform: WAVEFORMS.pulse, pulseWidth: 25 }), 4);
-    expect(pulse).toEqual([1, -1, -1, -1]);
+  it('plays a saw from Basic shapes by default, and the pure shapes at their Positions', () => {
+    expect(shape({})).toMatchObject({ table: TABLES.basic });
+    expect(basicShapeAt(shape({}).position)?.name).toBe('Saw');
+    expect(waveCycle(shape({}), 4)).toEqual([0, 0.5, -1, -0.5].map((v) => expect.closeTo(v)));
+    expect(waveCycle(shape({ position: 100 / 3 }), 4)).toEqual([0, 1, 0, -1].map((v) => expect.closeTo(v)));
+    expect(waveCycle(shape({ position: 100 }), 4)).toEqual([1, 1, -1, -1]);
+    expect(basicShapeAt(50)).toBeUndefined();
+  });
+
+  it('snaps a dragged Position to the pure shapes on Basic shapes only', () => {
+    expect(snapPosition(TABLES.basic, 66)).toBeCloseTo(200 / 3);
+    expect(snapPosition(TABLES.basic, 1)).toBe(0);
+    expect(snapPosition(TABLES.basic, 50)).toBe(50);
+    expect(snapPosition(TABLES.harmonics, 66)).toBe(66);
   });
 
   it('bends the phase and folds the value', () => {
@@ -24,14 +31,10 @@ describe('the oscillator picture', () => {
   it('reads the built-in tables at the Position', () => {
     expect(frameAt(0)).toBe(0);
     expect(frameAt(100)).toBe(63);
-    expect(builtinSample(0, 0, 0.25)).toBeCloseTo(1);
-    expect(builtinSample(1, 63, 0.1)).toBe(-1);
-    const harmonics = waveCycle(shape({ waveform: WAVEFORMS.wavetable, table: 2, position: 100 }), 64);
+    expect(frameAt(200 / 3)).toBe(42);
+    expect(builtinSample(TABLES.basic, 0, 0.25)).toBeCloseTo(1);
+    expect(builtinSample(TABLES.pulseWidth, 63, 0.1)).toBe(-1);
+    const harmonics = waveCycle(shape({ table: TABLES.harmonics, position: 100 }), 64);
     expect(Math.max(...harmonics.map(Math.abs))).toBeLessThanOrEqual(1);
-  });
-
-  it('draws the same noise every time', () => {
-    const noise = shape({ waveform: WAVEFORMS.noise });
-    expect(waveCycle(noise, 32)).toEqual(waveCycle(noise, 32));
   });
 });

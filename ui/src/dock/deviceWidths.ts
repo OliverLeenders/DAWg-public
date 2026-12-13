@@ -33,6 +33,7 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.stepSequencer]: { initial: 920, min: 700 },
   [NODE_TYPES.arpeggiator]: { initial: 720, min: 560 },
   [NODE_TYPES.oscillator]: { initial: 560, min: 420 },
+  [NODE_TYPES.noise]: { initial: 340, min: 300 },
   [NODE_TYPES.ringMod]: { initial: 160, min: 140 },
   [NODE_TYPES.comb]: { initial: 400, min: 340 },
   [NODE_TYPES.formant]: { initial: 320, min: 300 },

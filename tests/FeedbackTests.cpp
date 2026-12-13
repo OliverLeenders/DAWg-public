@@ -682,10 +682,16 @@ struct StringRig
         const auto gain = of (voice(), nodetype::gain);
         const auto out = of (voice(), nodetype::voiceOutput);
 
-        edit ("setNodeParam", { { "nodeId", oscillator }, { "param", "waveform" }, { "value", 4.0 } });
-        // The burst's noise is the same on every play (voice-instrument-roadmap.md, A3), so it's chosen: a high note's
-        // measured pitch depends on the burst, by a few cents, and with some bursts by an octave.
-        edit ("setNodeParam", { { "nodeId", oscillator }, { "param", "seed" }, { "value", 1.0 } });
+        // The burst is Noise in place of the oscillator. Its noise is the same on every play
+        // (voice-instrument-roadmap.md, A3), so it's chosen: a high note's measured pitch depends on the burst, by a
+        // few cents, and with some bursts by an octave.
+        edit ("addNode", { { "type", nodetype::noise } });
+        const auto noise = voice().nodes.back().id;
+        edit ("disconnect", { { "fromNode", oscillator }, { "fromPort", 0 }, { "toNode", gain }, { "toPort", 0 } });
+        edit ("connect", { { "fromNode", noise }, { "fromPort", 0 }, { "toNode", gain }, { "toPort", 0 } });
+        edit ("setNodeParam", { { "nodeId", noise }, { "param", "stereo" }, { "value", 0.0 } });
+        edit ("setNodeParam", { { "nodeId", noise }, { "param", "level" }, { "value", -12.0 } });
+        edit ("setNodeParam", { { "nodeId", noise }, { "param", "seed" }, { "value", 3.0 } });
         edit ("setNodeParam", { { "nodeId", envelope }, { "param", "attackMs" }, { "value", 0.0 } });
         edit ("setNodeParam", { { "nodeId", envelope }, { "param", "decayMs" }, { "value", 5.0 } });
         edit ("setNodeParam", { { "nodeId", envelope }, { "param", "sustain" }, { "value", 0.0 } });

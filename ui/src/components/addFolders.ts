@@ -96,6 +96,7 @@ const BUILTIN_FOLDERS: Record<string, FolderKey[]> = {
   [NODE_TYPES.mpeSynth]: ['synth'],
   [NODE_TYPES.voiceInstrument]: ['synth'],
   [NODE_TYPES.oscillator]: ['synth'],
+  [NODE_TYPES.noise]: ['synth'],
   [NODE_TYPES.sampler]: ['sampler'],
   [NODE_TYPES.sampleVoice]: ['sampler'],
   [NODE_TYPES.drumSynth]: ['drums', 'synth'],

@@ -58,7 +58,7 @@ struct VoiceRig
         voiceId = nodeOfType (project.tracks[0]->graph, nodetype::mpeSynth).id;
         project = apply (project, "convertToVoiceGraph", { { "trackId", trackId }, { "nodeId", voiceId } });
         oscillatorId = nodeOfType (voice(), nodetype::oscillator).id;
-        edit ("setNodeParam", { { "nodeId", oscillatorId }, { "param", "waveform" }, { "value", 0.0 } });
+        edit ("setNodeParam", { { "nodeId", oscillatorId }, { "param", "position" }, { "value", 0.0 } });
     }
 
     [[nodiscard]] const TrackGraph& voice() const
@@ -791,7 +791,6 @@ TEST_CASE ("every voice slot's oscillator plays the wavetable file, and the next
     VoiceRig rig ({ noteArgs (0, 4 * ticksPerBeat, 60), noteArgs (0, 4 * ticksPerBeat, 67) });
     rig.compiler.setAudioSourceResolver ([&] (const AudioFile& file)
                                          { return file.path.contains ("silent") ? silentSource : sineSource; });
-    rig.edit ("setNodeParam", { { "nodeId", rig.oscillatorId }, { "param", "waveform" }, { "value", 6.0 } });
 
     const auto fileArgs = [] (const char* path)
     {
@@ -847,7 +846,7 @@ TEST_CASE ("one oscillator frequency-modulates another in a voice", "[voice][eng
         rig.edit ("addNode", { { "type", nodetype::oscillator } });
         const auto modulator = rig.voice().nodes.back().id;
         const auto expression = nodeOfType (rig.voice(), nodetype::noteExpression).id;
-        rig.edit ("setNodeParam", { { "nodeId", modulator }, { "param", "waveform" }, { "value", 0.0 } });
+        rig.edit ("setNodeParam", { { "nodeId", modulator }, { "param", "position" }, { "value", 0.0 } });
         rig.edit ("setNodeParam", { { "nodeId", modulator }, { "param", "level" }, { "value", 0.0 } });
         rig.edit ("connect",
                   { { "fromNode", expression }, { "fromPort", 0 }, { "toNode", modulator }, { "toPort", 2 } });

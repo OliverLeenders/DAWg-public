@@ -69,7 +69,7 @@ const zeroOf = (node: GraphNode) =>
   Math.max(0, Math.min(2, Math.round(node.params.zero ?? 1)));
 
 /**
- * One cycle's curve with its presets: an LFO's shape, with its zero position, an oscillator's Custom waveform
+ * One cycle's curve with its presets: an LFO's shape, with its zero position, an oscillator's drawn cycle
  * (docs/design/voice-instrument-roadmap.md, A7) or a Curve utility's remapping (B3), which have none (`polarity`
  * false). `fallback` is what the node plays with no curve: the sine, or the Curve's straight line.
  */

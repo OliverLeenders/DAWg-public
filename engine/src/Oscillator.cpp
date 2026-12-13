@@ -3,7 +3,6 @@
 #include "dawg/HalfBand.h"
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
-#include "dawg/PolyBlep.h"
 #include "dawg/Random.h"
 #include "dawg/Wavetable.h"
 
@@ -21,13 +20,16 @@
 #include <utility>
 #include <vector>
 
-// The oscillator (docs/design/phase12-voice-scope.md, V3, V14): band-limited sine, triangle, saw and pulse, white,
-// pink and brown noise, a drawn cycle and a wavetable, with up to eight detuned unison copies spread across the stereo
-// field. It has no note input: its pitch is a parameter, which Note Expression's pitch signal drives at 100 % depth.
+// The oscillator (docs/design/phase12-voice-scope.md, V3, V14): a wavetable, with up to eight detuned unison copies
+// spread across the stereo field. It has no note input: its pitch is a parameter, which Note Expression's pitch signal
+// drives at 100 % depth.
 //
-// The drawn cycle and the wavetable play from band-limited copies per octave that a worker thread builds
-// (dawg/Wavetable.h; docs/design/voice-instrument-roadmap.md, A7). Quality renders at 2x or 4x and decimates with
-// half-band filters, as the Filter does (A8); at 1x the classic waveforms stay on polyBLEP.
+// It always plays a table, as Serum's and Vital's oscillators do: a built-in one (Basic shapes, which morphs from sine
+// through triangle and saw to square, Pulse width, Harmonics and Sync), the drawn cycle, or an audio file cut into
+// frames; Position picks the frame, between frames crossfading. The tables play from band-limited copies per octave
+// (dawg/Wavetable.h; docs/design/voice-instrument-roadmap.md, A7). The built-in ones are built once and kept, so a new
+// oscillator plays at once; the drawn cycle and files are built by a worker thread. Quality renders at 2x or 4x and
+// decimates with half-band filters, as the Filter does (A8). Noise is a node of its own (Noise.cpp).
 //
 // Two audio inputs (C2, C3): FM moves the phase each copy is read at by the input times FM amount, which is linear
 // through-zero FM as FM synths do it (phase modulation), and Feedback does the same with the copy's own last output.
@@ -37,8 +39,8 @@
 // Shaping (C7): Phase distortion bends the phase each copy is read at, as Casio's phase distortion does, and Fold sends
 // each copy through a sine wavefolder. Both add harmonics, so they too make the copies render at least at 2x.
 //
-// Without any of these, each copy renders in a plain loop of its own. With them, the copies render four at a time in
-// SIMD lanes (docs/design/voice-instrument-roadmap.md, section 7).
+// Without any of these, each copy renders in a plain loop of its own. With them, the copies' phases move four at a
+// time in SIMD lanes (docs/design/voice-instrument-roadmap.md, section 7), and the table is read for each in turn.
 
 namespace dawg
 {
@@ -49,31 +51,22 @@ constexpr double twoPi = juce::MathConstants<double>::twoPi;
 constexpr size_t maxUnison = 8;
 constexpr float toggleThreshold = 0.5f;
 
-constexpr std::array<const char*, 9> waveformChoices { "Sine",   "Triangle",  "Saw",  "Pulse", "Noise",
-                                                       "Custom", "Wavetable", "Pink", "Brown" };
+// The Table choice: the built-in tables, then the drawn cycle. A loaded file plays instead of any of them.
+constexpr std::array<const char*, 5> tableChoices { "Basic shapes", "Pulse width", "Harmonics", "Sync", "Drawn" };
+static_assert (tableChoices.size() == wavetable::builtinNames.size() + 1);
+constexpr int drawnTable = static_cast<int> (wavetable::builtinNames.size());
+
 constexpr std::array<const char*, 5> frameSizeChoices { "256", "512", "1024", "2048", "4096" };
 constexpr std::array<const char*, 3> qualityChoices { "1x", "2x", "4x" };
 
-enum class Waveform
-{
-    sine,
-    triangle,
-    saw,
-    pulse,
-    noise,
-    custom,
-    wavetable,
-    pink,
-    brown,
-};
-
-constexpr std::array<ParamInfo, 22> oscillatorParams { {
-    { "waveform", "Waveform", 0.0f, static_cast<float> (waveformChoices.size() - 1), 2.0f, ParamKind::choice, "", 0.0f,
-      waveformChoices },
+// Position starts on Basic shapes' saw: its frames 0, 21, 42 and 63 of 64 are the pure sine, triangle, saw and square.
+constexpr std::array<ParamInfo, 20> oscillatorParams { {
+    { "table", "Table", 0.0f, static_cast<float> (tableChoices.size() - 1), 0.0f, ParamKind::choice, "", 0.0f,
+      tableChoices },
     { "pitch", "Pitch", -120.0f, 120.0f, 0.0f, ParamKind::continuous, "st" },
     { "coarse", "Coarse", -48.0f, 48.0f, 0.0f, ParamKind::integer, "st" },
     { "fine", "Fine", -100.0f, 100.0f, 0.0f, ParamKind::continuous, "ct" },
-    { "pulseWidth", "Pulse width", 1.0f, 99.0f, 50.0f, ParamKind::continuous, "%" },
+    { "position", "Position", 0.0f, 100.0f, 200.0f / 3.0f, ParamKind::continuous, "%" },
     { "level", "Level", -60.0f, 0.0f, -12.0f, ParamKind::continuous, "dB" },
     { "unison", "Unison", 1.0f, static_cast<float> (maxUnison), 1.0f, ParamKind::integer },
     { "detune", "Detune", 0.0f, 100.0f, 20.0f, ParamKind::continuous, "ct" },
@@ -83,9 +76,6 @@ constexpr std::array<ParamInfo, 22> oscillatorParams { {
     { "free", "Free phase", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
     { "seed", "Seed", 0.0f, 999.0f, 0.0f, ParamKind::integer },
     { "newPerPlay", "New per play", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
-    { "position", "Position", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
-    { "table", "Table", 0.0f, static_cast<float> (wavetable::builtinNames.size() - 1), 0.0f, ParamKind::choice, "",
-      0.0f, wavetable::builtinNames },
     { "frameSize", "Frame size", 0.0f, 4.0f, 3.0f, ParamKind::choice, "", 0.0f, frameSizeChoices },
     { "quality", "Quality", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, qualityChoices },
     { "fmAmount", "FM amount", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
@@ -96,11 +86,11 @@ constexpr std::array<ParamInfo, 22> oscillatorParams { {
 
 enum OscillatorParam : size_t
 {
-    waveformParam,
+    tableParam,
     pitchParam,
     coarseParam,
     fineParam,
-    pulseWidthParam,
+    positionParam,
     levelParam,
     unisonParam,
     detuneParam,
@@ -110,8 +100,6 @@ enum OscillatorParam : size_t
     freeParam,
     seedParam,
     newPerPlayParam,
-    positionParam,
-    tableParam,
     frameSizeParam,
     qualityParam,
     fmAmountParam,
@@ -148,9 +136,6 @@ constexpr std::array<PortInfo, 1> stereoOutput { { { PortType::audio, "Audio" } 
 
 const NodeDescriptor oscillatorDescriptor { nodetype::oscillator, "Oscillator", oscillatorInputs,     stereoOutput,
                                             oscillatorParams,     true,         NodeCategory::utility };
-
-using polyblep::blamp;
-using polyblep::blep;
 
 // Without SSE4.1, std::floor is a library call; a truncation to an integer is one instruction. Phases stay far inside
 // the integer range.
@@ -205,22 +190,6 @@ static_assert (laneCount == 4);
 [[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE select (LaneMask mask, Lanes a, Lanes b) noexcept
 {
     return (a & mask) + (b & ~mask);
-}
-
-[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE divide (Lanes a, Lanes b) noexcept
-{
-#if JUCE_INTEL
-    return Lanes::fromNative (_mm_div_ps (a.value, b.value));
-#elif JUCE_ARM && JUCE_64BIT
-    return Lanes::fromNative (vdivq_f32 (a.value, b.value));
-#else
-    Lanes result;
-
-    for (size_t k = 0; k < laneCount; ++k)
-        result.set (k, a.get (k) / b.get (k));
-
-    return result;
-#endif
 }
 
 // Four phases, in float, then each moved on by its step and wrapped (a step is below half a cycle, so one subtraction
@@ -291,38 +260,6 @@ static_assert (laneCount == 4);
     return x * sum;
 }
 
-// polyblep::blep() and blamp(). Most samples have no lane within dt of the step, and skip the division.
-[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE blep (Lanes t, Lanes dt) noexcept
-{
-    const auto one = splat (1.0f);
-    const auto atStart = Lanes::lessThan (t, dt);
-    const auto atEnd = Lanes::greaterThan (t, one - dt);
-
-    if ((atStart | atEnd) == 0u)
-        return splat (0.0f);
-
-    const auto perDt = divide (one, dt);
-    const auto low = t * perDt;
-    const auto high = (t - one) * perDt;
-    return ((low + low - low * low - one) & atStart) + ((high * high + high + high + one) & atEnd);
-}
-
-[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE blamp (Lanes t, Lanes dt) noexcept
-{
-    const auto one = splat (1.0f);
-    const auto atStart = Lanes::lessThan (t, dt);
-    const auto atEnd = Lanes::greaterThan (t, one - dt);
-
-    if ((atStart | atEnd) == 0u)
-        return splat (0.0f);
-
-    const auto perDt = divide (one, dt);
-    const auto low = one - t * perDt;
-    const auto high = (t - one) * perDt + one;
-    const auto sixth = splat (1.0f / 6.0f);
-    return ((low * low * low * sixth) & atStart) + ((high * high * high * sixth) & atEnd);
-}
-
 [[nodiscard]] float dbToGain (float db) noexcept
 {
     return std::pow (10.0f, db / 20.0f);
@@ -360,7 +297,6 @@ public:
         m_lastSync = 0.0f;
         m_feedback = {};
         m_lastValues = {};
-        m_noises = {};
 
         m_halving.reset();
         m_quartering.reset();
@@ -399,11 +335,12 @@ public:
         }
 
         const auto unison = layout();
-        const Signals signals { context.modulatedValues (pitchParam),          context.modulatedValues (fineParam),
-                                context.modulatedValues (pulseWidthParam),     context.modulatedValues (levelParam),
-                                context.modulatedValues (positionParam),       context.modulatedValues (fmAmountParam),
-                                context.modulatedValues (feedbackParam),       context.modulatedValues (foldParam),
-                                context.modulatedValues (phaseDistortionParam) };
+        const Signals signals {
+            context.modulatedValues (pitchParam),    context.modulatedValues (fineParam),
+            context.modulatedValues (levelParam),    context.modulatedValues (positionParam),
+            context.modulatedValues (fmAmountParam), context.modulatedValues (feedbackParam),
+            context.modulatedValues (foldParam),     context.modulatedValues (phaseDistortionParam)
+        };
         const auto* fm = inputOf (context, fmInput);
         const auto* sync = inputOf (context, syncInput);
         noteModulation (context.numSamples, signals, fm, sync);
@@ -414,15 +351,12 @@ public:
             m_snapLevel = false;
         }
 
+        // A built-in table, kept for good, or the newest the builder made, which is taken even while a built-in plays
+        // so the one a switch back finds is current. Until the first is built, the oscillator is silent.
         Shape shape;
-        shape.waveform = static_cast<Waveform> (std::clamp (
-            static_cast<int> (std::lround (params().get (waveformParam))), 0, static_cast<int> (Waveform::brown)));
-
-        // The newest table, even while a plain waveform plays, so the one a switch back finds is current.
-        const auto* table = m_tables->exchange.acquire();
-
-        if (shape.waveform == Waveform::custom || shape.waveform == Waveform::wavetable)
-            shape.table = table;
+        const auto* built = m_tables->exchange.acquire();
+        const auto* builtin = m_builtin.load();
+        shape.table = builtin != nullptr ? builtin : built;
 
         // Oversampled, the copies render at the higher rate, which is then filtered back down (A8).
         // A block longer than prepared for (which the engine never sends) plays at 1x rather than overrun the buffer.
@@ -451,15 +385,14 @@ public:
                                                [] (const std::array<float, 2>& g) { return g[0] == g[1]; });
 
         // The parameters, read once a block: each sample takes its modulated value where there is one, else these.
-        const Fixed fixed { params().get (pitchParam),          params().get (fineParam),
-                            params().get (pulseWidthParam),     params().get (levelParam),
-                            params().get (positionParam),       params().get (fmAmountParam),
-                            params().get (feedbackParam),       params().get (foldParam),
-                            params().get (phaseDistortionParam) };
+        const Fixed fixed { params().get (pitchParam),    params().get (fineParam),
+                            params().get (levelParam),    params().get (positionParam),
+                            params().get (fmAmountParam), params().get (feedbackParam),
+                            params().get (foldParam),     params().get (phaseDistortionParam) };
 
-        // Without FM, Feedback, Sync or shaping, each copy only steps through its waveform: a loop of its own keeps it
-        // to that. Noise stays below, as its copies take turns at one generator.
-        if (! m_modulated && ! isNoise (shape.waveform) && count <= m_frequencies.size())
+        // Without FM, Feedback, Sync or shaping, each copy only steps through its table: a loop of its own keeps it
+        // to that.
+        if (! m_modulated && count <= m_frequencies.size())
         {
             renderPlain (context.numSamples, factor, rate, unison, shape, signals, fixed, render, mono);
             m_lastFm = fm != nullptr ? fm[count - 1] : 0.0f;
@@ -476,7 +409,6 @@ public:
             alignas (16) CopyFloats reads = m_reads;
             alignas (16) CopyFloats feedback = m_feedback;
             alignas (16) CopyFloats lastValues = m_lastValues;
-            alignas (16) std::array<float, maxUnison> stepLanes {};
             alignas (16) std::array<float, maxUnison> leftGains {};
             alignas (16) std::array<float, maxUnison> rightGains {};
 
@@ -493,6 +425,9 @@ public:
 
             alignas (16) std::array<double, maxUnison> steps {};
             std::array<int, maxUnison> levels {};
+            // Each copy's frames, worked out again when its level or the position changes.
+            std::array<wavetable::Frames, maxUnison> frames {};
+            auto framesPosition = -1.0;
 
             for (int s = 0; s < context.numSamples; ++s)
             {
@@ -506,17 +441,23 @@ public:
                     for (size_t i = 0; i < unison.count; ++i)
                     {
                         steps[i] = std::min (0.49, frequency * unison.ratios[i] / rate);
-                        stepLanes[i] = static_cast<float> (steps[i]);
                         levels[i] = wavetable::levelFor (steps[i], rate);
                     }
+
+                    framesPosition = -1.0;
                 }
 
-                shape.width =
-                    std::clamp (static_cast<double> (signals.width != nullptr ? signals.width[s] : fixed.width) / 100.0,
-                                0.01, 0.99);
                 shape.position = std::clamp (
                     static_cast<double> (signals.position != nullptr ? signals.position[s] : fixed.position) / 100.0,
                     0.0, 1.0);
+
+                if (shape.position != framesPosition)
+                {
+                    framesPosition = shape.position;
+
+                    for (size_t i = 0; i < unison.count; ++i)
+                        frames[i] = framesOf (shape, levels[i]);
+                }
 
                 const auto fmDepth =
                     fmCycles * static_cast<double> (signals.fmAmount != nullptr ? signals.fmAmount[s] : fixed.fmAmount)
@@ -558,7 +499,7 @@ public:
                     {
                         for (size_t i = 0; i < unison.count; ++i)
                         {
-                            const auto value = restart (shape, *reset, phases[i], starts[i], steps[i], levels[i], i,
+                            const auto value = restart (frames[i], *reset, phases[i], starts[i], steps[i],
                                                         fmOffset + feedbackDepth * feedback[i], knee, foldAmount, index,
                                                         reads[i], render, unison.gains[i]);
                             feedback[i] = static_cast<float> (0.5 * (value + lastValues[i]));
@@ -570,8 +511,8 @@ public:
                     else if (unison.count == 1)
                     {
                         // One copy fills one lane of four: the scalar route is quicker.
-                        const auto value = copyAt (shape, phases[0], reads[0], fmOffset + feedbackDepth * feedback[0],
-                                                   steps[0], knee, foldAmount, levels[0]);
+                        const auto value = copyAt (frames[0], phases[0], reads[0],
+                                                   fmOffset + feedbackDepth * feedback[0], knee, foldAmount);
                         phases[0] = wrap (phases[0] + steps[0]);
                         feedback[0] = static_cast<float> (0.5 * (value + lastValues[0]));
                         lastValues[0] = static_cast<float> (value);
@@ -587,12 +528,10 @@ public:
                         {
                             const auto first = group * laneCount;
                             const auto phase = advance (phases.data() + first, steps.data() + first);
-                            const auto value =
-                                copiesAt (shape, phase, Lanes::fromRawArray (reads.data() + first),
-                                          Lanes::fromRawArray (feedback.data() + first),
-                                          Lanes::fromRawArray (stepLanes.data() + first), static_cast<float> (fmOffset),
-                                          static_cast<float> (feedbackDepth), knee, foldAmount, first,
-                                          std::min (laneCount, unison.count - first), levels, reads.data() + first);
+                            const auto value = copiesAt (
+                                frames, phase, Lanes::fromRawArray (feedback.data() + first),
+                                static_cast<float> (fmOffset), static_cast<float> (feedbackDepth), knee, foldAmount,
+                                first, std::min (laneCount, unison.count - first), reads.data() + first);
                             const auto last = Lanes::fromRawArray (lastValues.data() + first);
                             (splat (0.5f) * (value + last)).copyToRawArray (feedback.data() + first);
                             value.copyToRawArray (lastValues.data() + first);
@@ -673,7 +612,6 @@ private:
     {
         const float* pitch = nullptr;
         const float* fine = nullptr;
-        const float* width = nullptr;
         const float* level = nullptr;
         const float* position = nullptr;
         const float* fmAmount = nullptr;
@@ -687,7 +625,6 @@ private:
     {
         float pitch = 0.0f;
         float fine = 0.0f;
-        float width = 0.0f;
         float level = 0.0f;
         float position = 0.0f;
         float fmAmount = 0.0f;
@@ -699,10 +636,8 @@ private:
     // What every copy plays at a sample.
     struct Shape
     {
-        Waveform waveform = Waveform::saw;
-        double width = 0.5;                      // the pulse's, 0.01 to 0.99
-        double position = 0.0;                   // the wavetable's, 0 to 1
-        const wavetable::Table* table = nullptr; // the drawn cycle's or the wavetable's, once built
+        double position = 0.0;                   // 0 to 1
+        const wavetable::Table* table = nullptr; // once there is one
     };
 
     // The unison copies for this block: each one's frequency ratio and stereo gains.
@@ -787,7 +722,7 @@ private:
         return x + (sineOfCycles (0.25 * drive * x) - x) * wet;
     }
 
-    // The copies without FM, Feedback, Sync or shaping (the waveforms but noise): each in a loop of its own, its phase
+    // The copies without FM, Feedback, Sync or shaping: each in a loop of its own, its phase
     // stepping on alone and its value added into `render`, at `factor` subsamples a sample. The frequency is worked
     // out once a sample for all of them, and a copy's step and table level only when it changes.
     void renderPlain (int numSamples, int factor, double rate, const Unison& unison, Shape shape,
@@ -814,20 +749,12 @@ private:
             m_frequencies[s] = frequency;
         }
 
-        const auto width = [&] (size_t s)
-        {
-            return std::clamp (static_cast<double> (signals.width != nullptr ? signals.width[s] : fixed.width) / 100.0,
-                               0.01, 0.99);
-        };
         const auto position = [&] (size_t s)
         {
             return std::clamp (static_cast<double> (signals.position != nullptr ? signals.position[s] : fixed.position)
                                    / 100.0,
                                0.0, 1.0);
         };
-        shape.width = width (0);
-        shape.position = position (0);
-
         for (size_t i = 0; i < unison.count; ++i)
         {
             auto phase = m_phases[i];
@@ -838,7 +765,9 @@ private:
             double known = -1.0;
             double step = 0.0;
             int level = 0;
+            wavetable::Frames frames {};
             auto index = 0;
+            shape.position = position (0);
 
             for (size_t s = 0; s < count; ++s)
             {
@@ -847,17 +776,23 @@ private:
                     known = m_frequencies[s];
                     step = std::min (0.49, known * unison.ratios[i] / rate);
                     level = wavetable::levelFor (step, rate);
+                    frames = framesOf (shape, level);
                 }
 
-                if (signals.width != nullptr)
-                    shape.width = width (s);
-
                 if (signals.position != nullptr)
-                    shape.position = position (s);
+                {
+                    const auto now = position (s);
+
+                    if (now != shape.position)
+                    {
+                        shape.position = now;
+                        frames = framesOf (shape, level);
+                    }
+                }
 
                 for (int j = 0; j < factor; ++j, ++index)
                 {
-                    const auto value = sample (shape, phase, step, level, i);
+                    const auto value = static_cast<double> (wavetable::read (frames, phase));
                     render[0][index] += static_cast<float> (value) * leftGain;
 
                     if (! mono)
@@ -880,24 +815,12 @@ private:
     }
 
     // Four copies' values at one subsample of the full path, `count` of them real: each read at its phase moved by the
-    // FM and its feedback, bent by Phase distortion, band-limited by polyBLEP for how far its read point moved (which
-    // may be backwards, through zero), then folded. Their read points go to `readsOut`. The classic waveforms run in the
-    // lanes; noise and the tables one copy at a time.
-    [[nodiscard]] Lanes copiesAt (const Shape& shape, Lanes phase, Lanes read, Lanes feedback, Lanes step,
-                                  float fmOffset, float feedbackDepth, double knee, double foldAmount, size_t first,
-                                  size_t count, const std::array<int, maxUnison>& levels, float* readsOut) noexcept
+    // FM and its feedback, bent by Phase distortion, then folded. Their read points go to `readsOut`. The phases move in
+    // the lanes; the table is read for one copy at a time.
+    [[nodiscard]] static Lanes copiesAt (const std::array<wavetable::Frames, maxUnison>& frames, Lanes phase,
+                                         Lanes feedback, float fmOffset, float feedbackDepth, double knee,
+                                         double foldAmount, size_t first, size_t count, float* readsOut) noexcept
     {
-        // Noise reads no phase: its copies take turns at the generator.
-        if (isNoise (shape.waveform))
-        {
-            alignas (16) std::array<float, laneCount> values {};
-
-            for (size_t k = 0; k < count; ++k)
-                values[k] = static_cast<float> (fold (sample (shape, 0.0, 0.0, 0, first + k), foldAmount));
-
-            return Lanes::fromRawArray (values.data());
-        }
-
         auto t = wrap (phase + splat (fmOffset) + feedback * feedbackDepth);
 
         if (knee < 0.5)
@@ -907,55 +830,14 @@ private:
             t = select (Lanes::lessThan (t, splat (k)), t * (0.5f / k), half + (t - splat (k)) * (0.5f / (1.0f - k)));
         }
 
-        // A read point that hasn't moved is a copy's first sample: it steps as it will.
-        const auto moved = wrap (t - read + splat (0.5f)) - splat (0.5f);
-        const auto measured = Lanes::min (Lanes::max (Lanes::abs (moved), splat (1.0e-9f)), splat (0.49f));
-        const auto dt = select (Lanes::equal (moved, splat (0.0f)), Lanes::max (step, splat (1.0e-9f)), measured);
         t.copyToRawArray (readsOut);
-        auto value = splat (0.0f);
 
-        switch (shape.waveform)
-        {
-            case Waveform::sine:
-                value = sineOfCycles (t);
-                break;
+        alignas (16) std::array<float, laneCount> values {};
 
-            case Waveform::triangle:
-                value = splat (1.0f) - Lanes::abs (t - splat (0.5f)) * 4.0f
-                        + dt * 8.0f * (blamp (t, dt) - blamp (wrap (t + splat (0.5f)), dt));
-                break;
+        for (size_t k = 0; k < count; ++k)
+            values[k] = wavetable::read (frames[first + k], static_cast<double> (readsOut[k]));
 
-            case Waveform::saw:
-                value = t * 2.0f - splat (1.0f) - blep (t, dt);
-                break;
-
-            case Waveform::pulse:
-            {
-                const auto width = static_cast<float> (shape.width);
-                value = select (Lanes::lessThan (t, splat (width)), splat (1.0f), splat (-1.0f)) + blep (t, dt)
-                        - blep (wrap (t - splat (width)), dt);
-                break;
-            }
-
-            case Waveform::noise:
-            case Waveform::custom:
-            case Waveform::wavetable:
-            case Waveform::pink:
-            case Waveform::brown:
-            {
-                alignas (16) std::array<float, laneCount> ts {};
-                alignas (16) std::array<float, laneCount> dts {};
-                alignas (16) std::array<float, laneCount> values {};
-                t.copyToRawArray (ts.data());
-                dt.copyToRawArray (dts.data());
-
-                for (size_t k = 0; k < count; ++k)
-                    values[k] = static_cast<float> (sample (shape, ts[k], dts[k], levels[first + k], first + k));
-
-                value = Lanes::fromRawArray (values.data());
-                break;
-            }
-        }
+        auto value = Lanes::fromRawArray (values.data());
 
         if (foldAmount > 0.0)
         {
@@ -968,37 +850,31 @@ private:
     }
 
     // copiesAt() for one copy, in double: its folded value; moves its read point on.
-    [[nodiscard]] double copyAt (const Shape& shape, double phase, float& read, double offset, double step, double knee,
-                                 double foldAmount, int level) noexcept
+    [[nodiscard]] static double copyAt (const wavetable::Frames& frames, double phase, float& read, double offset,
+                                        double knee, double foldAmount) noexcept
     {
-        if (isNoise (shape.waveform))
-            return fold (sample (shape, 0.0, 0.0, 0, 0), foldAmount);
-
         const auto t = distort (wrap (phase + offset), knee);
-        const auto moved = wrap (t - static_cast<double> (read) + 0.5) - 0.5;
-        const auto dt =
-            std::abs (moved) < 1.0e-7 ? std::max (step, 1.0e-9) : std::clamp (std::abs (moved), 1.0e-9, 0.49);
         read = static_cast<float> (t);
-        return fold (sample (shape, t, dt, level, 0), foldAmount);
+        return fold (static_cast<double> (wavetable::read (frames, t)), foldAmount);
     }
 
     // A copy at the subsample Sync restarts it in: it would have read `before` at that instant and reads `after` there
     // now. Its naive value carries on from the start, and polyBLEP rounds the step off here and in the subsample
     // before, which is added into `render` at once. Returns the folded value; moves the phase and read point on.
-    [[nodiscard]] double restart (const Shape& shape, std::pair<int, double> reset, double& phase, double start,
-                                  double step, int level, size_t copy, double offset, double knee, double foldAmount,
-                                  size_t index, float& read, const std::array<float*, 2>& render,
-                                  const std::array<float, 2>& gains) noexcept
+    [[nodiscard]] static double restart (const wavetable::Frames& frames, std::pair<int, double> reset, double& phase,
+                                         double start, double step, double offset, double knee, double foldAmount,
+                                         size_t index, float& read, const std::array<float*, 2>& render,
+                                         const std::array<float, 2>& gains) noexcept
     {
         const auto fraction = reset.second;
-        const auto before = naive (shape, distort (wrap (phase + fraction * step + offset), knee), level);
-        const auto after = naive (shape, distort (wrap (start + offset), knee), level);
-        const auto jump = isNoise (shape.waveform) ? 0.0 : after - before;
+        const auto at = [&frames] (double t) { return static_cast<double> (wavetable::read (frames, t)); };
+        const auto before = at (distort (wrap (phase + fraction * step + offset), knee));
+        const auto after = at (distort (wrap (start + offset), knee));
+        const auto jump = after - before;
         phase = wrap (start + (1.0 - fraction) * step);
         const auto t = distort (wrap (phase + offset), knee);
         const auto x = 1.0 - fraction; // samples since the step
-        const auto value = (isNoise (shape.waveform) ? sample (shape, t, step, level, copy) : naive (shape, t, level))
-                           + jump / 2.0 * (x + x - x * x - 1.0);
+        const auto value = at (t) + jump / 2.0 * (x + x - x * x - 1.0);
 
         if (index > 0)
         {
@@ -1013,24 +889,22 @@ private:
         return fold (value, foldAmount);
     }
 
-    [[nodiscard]] static bool isNoise (Waveform waveform) noexcept
-    {
-        return waveform == Waveform::noise || waveform == Waveform::pink || waveform == Waveform::brown;
-    }
-
-    // Asks the builder for the table the waveform plays: the drawn cycle for Custom, the file or the built-in for
-    // Wavetable. Only a new recipe is sent, and the classic waveforms send none. Message thread.
+    // Picks the table the Table choice and a file ask for: a built-in at once, kept for good; or the drawn cycle or the
+    // file from the builder, which is asked only for a new recipe. Message thread.
     void requestTable()
     {
-        const auto waveform = static_cast<int> (std::lround (params().get (waveformParam)));
+        const auto choice = std::clamp (static_cast<int> (std::lround (params().get (tableParam))), 0, drawnTable);
+
+        if (! m_hasFile && choice < drawnTable)
+        {
+            m_builtin.store (wavetable::builtinTable (choice));
+            return;
+        }
+
+        m_builtin.store (nullptr);
         wavetable::Recipe recipe;
 
-        if (waveform == static_cast<int> (Waveform::custom))
-        {
-            recipe.kind = wavetable::Kind::curve;
-            recipe.curve = m_curve;
-        }
-        else if (waveform == static_cast<int> (Waveform::wavetable) && m_hasFile)
+        if (m_hasFile)
         {
             recipe.kind = wavetable::Kind::file;
             recipe.source = m_source;
@@ -1038,14 +912,10 @@ private:
                                           static_cast<int> (wavetable::fileFrameLengths.size()) - 1);
             recipe.fileFrameLength = wavetable::fileFrameLengths[static_cast<size_t> (size)];
         }
-        else if (waveform == static_cast<int> (Waveform::wavetable))
-        {
-            recipe.kind = wavetable::Kind::builtin;
-            recipe.builtin = static_cast<int> (std::lround (params().get (tableParam)));
-        }
         else
         {
-            return;
+            recipe.kind = wavetable::Kind::curve;
+            recipe.curve = m_curve;
         }
 
         if (m_requested.has_value() && *m_requested == recipe)
@@ -1110,8 +980,8 @@ private:
 
     // The copies start at the phase parameter, each further one offset by the golden ratio so they don't start in step.
     // Random phase moves each copy's start by up to a whole cycle, differently for every note, so unison copies don't
-    // phase the same way at every attack. Free-running copies start at random phases. The random values, and the
-    // noise, come from the node's seed (docs/design/voice-instrument-roadmap.md, A3): a note gets the same ones on every
+    // phase the same way at every attack. Free-running copies start at random phases. The random values come from the
+    // node's seed (docs/design/voice-instrument-roadmap.md, A3): a note gets the same ones on every
     // play, unless the node is set to new ones per play.
     void startPhases() noexcept
     {
@@ -1124,7 +994,6 @@ private:
                              : static_cast<juce::uint64> (params().get (seedParam));
         const auto seed = randomSeed (own);
         Random phases { seed };
-        m_noise.seed (mixSeed (seed, noiseStream));
 
         for (size_t i = 0; i < m_phases.size(); ++i)
         {
@@ -1135,106 +1004,12 @@ private:
         }
     }
 
-    // A waveform's value at a phase, without band-limiting: what a sync step is measured on.
-    [[nodiscard]] static double naive (const Shape& shape, double t, int level) noexcept
+    // The frames a copy reads at a band-limited level and the shape's position; none before there is a table.
+    [[nodiscard]] static wavetable::Frames framesOf (const Shape& shape, int level) noexcept
     {
-        switch (shape.waveform)
-        {
-            case Waveform::sine:
-                return sineOfCycles (t);
-
-            case Waveform::triangle:
-                return 1.0 - 4.0 * std::abs (t - 0.5);
-
-            case Waveform::saw:
-                return 2.0 * t - 1.0;
-
-            case Waveform::pulse:
-                return t < shape.width ? 1.0 : -1.0;
-
-            case Waveform::custom:
-            case Waveform::wavetable:
-                return shape.table != nullptr
-                           ? static_cast<double> (wavetable::read (*shape.table, level, shape.position, t))
-                           : 0.0;
-
-            case Waveform::noise:
-            case Waveform::pink:
-            case Waveform::brown:
-                return 0.0;
-        }
-
-        return 0.0;
+        return shape.table != nullptr ? wavetable::framesAt (*shape.table, level, shape.position)
+                                      : wavetable::Frames {};
     }
-
-    // One sample of copy `copy`'s waveform at a phase whose read point moves by dt a sample; the drawn cycle and the
-    // wavetable play at a table level.
-    [[nodiscard]] double sample (const Shape& shape, double t, double dt, int level, size_t copy) noexcept
-    {
-        const auto width = shape.width;
-
-        switch (shape.waveform)
-        {
-            case Waveform::sine:
-                return sineOfCycles (t);
-
-            case Waveform::triangle:
-                // 1 - 4 |t - 0.5| has corners at 0 (the slope rises by 8 dt a sample) and at 0.5 (it falls by as much).
-                return 1.0 - 4.0 * std::abs (t - 0.5) + 8.0 * dt * (blamp (t, dt) - blamp (wrap (t + 0.5), dt));
-
-            case Waveform::saw:
-                return 2.0 * t - 1.0 - blep (t, dt);
-
-            case Waveform::pulse:
-                return (t < width ? 1.0 : -1.0) + blep (t, dt) - blep (wrap (t - width), dt);
-
-            case Waveform::noise:
-                return static_cast<double> (m_noise.bipolar());
-
-            case Waveform::pink:
-                return m_noises[copy].pink (static_cast<double> (m_noise.bipolar()));
-
-            case Waveform::brown:
-                return m_noises[copy].brown (static_cast<double> (m_noise.bipolar()));
-
-            case Waveform::custom:
-            case Waveform::wavetable:
-                return naive (shape, t, level);
-        }
-
-        return 0.0;
-    }
-
-    // A copy's coloured noise (C1), filtered from white: pink by Paul Kellet's filter bank, falling 3 dB an octave,
-    // and brown by a leaky integrator, 6 dB an octave. Both are scaled to about the white noise's level.
-    struct NoiseFilters
-    {
-        std::array<double, 7> pinkState {};
-        double brownState = 0.0;
-
-        [[nodiscard]] double pink (double white) noexcept
-        {
-            auto& b = pinkState;
-            b[0] = 0.99886 * b[0] + white * 0.0555179;
-            b[1] = 0.99332 * b[1] + white * 0.0750759;
-            b[2] = 0.96900 * b[2] + white * 0.1538520;
-            b[3] = 0.86650 * b[3] + white * 0.3104856;
-            b[4] = 0.55000 * b[4] + white * 0.5329522;
-            b[5] = -0.7616 * b[5] - white * 0.0168980;
-            const auto out = b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + white * 0.5362;
-            b[6] = white * 0.115926;
-            return out * 0.2;
-        }
-
-        [[nodiscard]] double brown (double white) noexcept
-        {
-            brownState = (brownState + 0.02 * white) / 1.02;
-            return brownState * 3.5;
-        }
-    };
-
-    // Separates the noise's sequence from the phases'.
-    static constexpr juce::uint64 noiseStream = 1;
 
     double m_sampleRate = 48000.0;
     std::array<double, maxUnison> m_phases {};
@@ -1244,12 +1019,10 @@ private:
     CopyFloats m_reads {};
     CopyFloats m_feedback {};
     CopyFloats m_lastValues {};
-    std::array<NoiseFilters, maxUnison> m_noises {};
     std::vector<double> m_frequencies; // the plain copies' frequency at each sample of a block
     float m_lastFm = 0.0f;             // the FM input's last base-rate sample
     float m_lastSync = 0.0f;           // and the Sync input's
     bool m_modulated = false;          // FM, Feedback, Sync or shaping has been in use since the last reset
-    Random m_noise;
     float m_level = 0.0f;
     float m_levelGain = 0.0f; // the level's gain, worked out in process()
     float m_levelCoefficient = 1.0f;
@@ -1264,7 +1037,8 @@ private:
     HalfBand m_quartering { 0.12f, -65.0f };
     int m_shift = 0; // the oversampling the last block ran at, as a power of two
 
-    // The tables (A7). The audio thread only reads m_tables->exchange; the rest is the message thread's.
+    // The tables (A7). The audio thread only reads m_builtin and m_tables->exchange; the rest is the message thread's.
+    std::atomic<const wavetable::Table*> m_builtin { nullptr }; // a built-in table, which lives as long as the program
     std::shared_ptr<wavetable::Inbox> m_tables = std::make_shared<wavetable::Inbox>();
     std::optional<wavetable::Recipe> m_requested;
     std::shared_ptr<const AudioSource> m_source;

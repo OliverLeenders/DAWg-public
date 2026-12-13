@@ -79,6 +79,13 @@ void followMacros (Node& follower, std::shared_ptr<Node> leader);
 void registerOscillator (NodeRegistry& registry);
 
 /**
+    Registers Noise (docs/design/voice-instrument-roadmap.md, C1). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerNoise (NodeRegistry& registry);
+
+/**
     Registers Ring Mod (docs/design/voice-instrument-roadmap.md, C4). Called by registerBuiltinNodes().
 
     @param registry  The registry to add it to.

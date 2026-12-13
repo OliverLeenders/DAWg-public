@@ -251,6 +251,7 @@ export const NODE_TYPES = {
   envelopeFollower: 'dawg.envelopeFollower',
   macros: 'dawg.macros',
   oscillator: 'dawg.oscillator',
+  noise: 'dawg.noise',
   ringMod: 'dawg.ringMod',
   comb: 'dawg.comb',
   formant: 'dawg.formant',

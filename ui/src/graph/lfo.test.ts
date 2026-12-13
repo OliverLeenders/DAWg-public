@@ -46,9 +46,7 @@ describe('parameters that apply', () => {
     expect(paramActive(comb({ mode: 0 }), 'damping')).toBe(false);
   });
 
-  it("shows the oscillator's pulse width, unison spread and phase only when they do something", () => {
-    expect(paramApplies(oscillator({}), 'pulseWidth')).toBe(false);
-    expect(paramApplies(oscillator({ waveform: 3 }), 'pulseWidth')).toBe(true);
+  it("shows the oscillator's unison spread and phase only when they do something", () => {
     expect(paramApplies(oscillator({}), 'detune')).toBe(false);
     expect(paramApplies(oscillator({ unison: 3 }), 'spread')).toBe(true);
     expect(paramApplies(oscillator({ free: 1 }), 'phase')).toBe(false);
@@ -56,13 +54,14 @@ describe('parameters that apply', () => {
     expect(paramApplies(oscillator({}), 'randomPhase')).toBe(true);
   });
 
-  it("shows the wavetable's Position, Table and Frame size only for the wavetable, the last two by its source", () => {
-    expect(paramApplies(oscillator({}), 'position')).toBe(false);
-    expect(paramApplies(oscillator({ waveform: 6 }), 'position')).toBe(true);
-    expect(paramApplies(oscillator({ waveform: 6 }), 'table')).toBe(true);
-    expect(paramApplies(oscillator({ waveform: 6 }), 'frameSize')).toBe(false);
-    expect(paramApplies({ ...oscillator({ waveform: 6 }), fileId: 3 }, 'table')).toBe(false);
-    expect(paramApplies({ ...oscillator({ waveform: 6 }), fileId: 3 }, 'frameSize')).toBe(true);
+  it("shows the Position but on the drawn cycle, the Table without a file and the Frame size with one", () => {
+    expect(paramApplies(oscillator({}), 'position')).toBe(true);
+    expect(paramApplies(oscillator({ table: 4 }), 'position')).toBe(false);
+    expect(paramApplies({ ...oscillator({ table: 4 }), fileId: 3 }, 'position')).toBe(true);
+    expect(paramApplies(oscillator({}), 'table')).toBe(true);
+    expect(paramApplies(oscillator({}), 'frameSize')).toBe(false);
+    expect(paramApplies({ ...oscillator({}), fileId: 3 }, 'table')).toBe(false);
+    expect(paramApplies({ ...oscillator({}), fileId: 3 }, 'frameSize')).toBe(true);
     expect(paramApplies(oscillator({}), 'pitch')).toBe(true);
   });
 });
