@@ -2,14 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   asFrame,
   byteToDb,
+  colourAt,
   colourTable,
+  dawgPalette,
+  GREY,
+  MAGMA,
+  paletteFor,
+  VIRIDIS,
   ColumnRing,
   decodeBase64,
   frequencyMarks,
   hzToRow,
   lineAt,
   loudest,
-  magma,
   noteOf,
   pixelRows,
   readout,
@@ -79,23 +84,35 @@ describe('the spectrogram panel', () => {
     expect(Math.max(...levels)).toBe(240);
   });
 
-  it('colours by a perceptual map from Floor to Ceiling', () => {
-    expect(magma(0)).toEqual([0, 0, 4]);
-    expect(magma(1)).toEqual([252, 253, 191]);
-    // Lightness rises along the map.
-    const light = (t: number) => {
-      const [r, g, b] = magma(t);
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    for (let t = 0; t < 1; t += 0.05) expect(light(t + 0.05)).toBeGreaterThan(light(t));
-    // Bytes at or below the floor are the map's black, at or above the ceiling its white.
+  it('colours by a map from Floor to Ceiling', () => {
+    expect(colourAt(MAGMA, 0)).toEqual([0, 0, 4]);
+    expect(colourAt(MAGMA, 1)).toEqual([252, 253, 191]);
+    // Bytes at or below the floor are the map's darkest, at or above the ceiling its lightest.
     const step = 162.5 / 255;
-    const table = colourTable(-100, 0, -150, step);
+    const table = colourTable(MAGMA, -100, 0, -150, step);
     const byteAt = (db: number) => Math.round((db + 150) / step);
     expect(table[byteAt(-120)] & 0xffffff).toBe(0x040000);
     expect(table[byteAt(6)] & 0xffffff).toBe((191 << 16) | (253 << 8) | 252);
     expect(table[0] >>> 24).toBe(255);
     expect(byteToDb(byteAt(-60), -150, step)).toBeCloseTo(-60, 0);
+  });
+
+  it('offers maps that all grow lighter with level, the app\'s own first', () => {
+    const tokens = { lcd: '#10171f', accent: '#74aee2', accentInk: '#a6ccee', text: '#e5ebf2' };
+    const dawg = dawgPalette(tokens);
+    expect(dawg[0]).toEqual([16, 23, 31]);
+    expect(dawg[dawg.length - 1]).toEqual([229, 235, 242]);
+    expect(dawg).toContainEqual([116, 174, 226]);
+    expect(paletteFor(0, tokens)).toEqual(dawg);
+    expect(paletteFor(1, tokens)).toBe(MAGMA);
+    expect(paletteFor(2, tokens)).toBe(VIRIDIS);
+    expect(paletteFor(3, tokens)).toBe(GREY);
+    const light = (palette: typeof MAGMA, t: number) => {
+      const [r, g, b] = colourAt(palette, t);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    for (const palette of [dawg, MAGMA, VIRIDIS, GREY])
+      for (let t = 0; t < 1; t += 0.05) expect(light(palette, t + 0.05)).toBeGreaterThan(light(palette, t));
   });
 
   it('reads out frequency, note and level', () => {

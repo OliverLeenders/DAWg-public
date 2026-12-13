@@ -25,6 +25,8 @@ constexpr std::array<const char*, 2> viewChoices { "Spectrogram", "Waveform" };
 constexpr std::array<const char*, 3> methodChoices { "STFT", "Reassigned", "Synchrosqueezed" };
 constexpr std::array<const char*, 6> sizeChoices { "1024", "2048", "4096", "8192", "16384", "32768" };
 constexpr std::array<const char*, 3> cleanupChoices { "Off", "Lines and hits", "Lines" };
+// The panel's colour maps (SpectrogramPanel): the app's own, then Magma, Viridis and grey.
+constexpr std::array<const char*, 4> colourChoices { "DAWg", "Magma", "Viridis", "Grey" };
 
 enum Param : size_t
 {
@@ -38,10 +40,11 @@ enum Param : size_t
     high,
     floorDb,
     ceilingDb,
+    colours,
 };
 
 // None of these change the sound, so none is a modulation target.
-constexpr std::array<ParamInfo, 10> spectrogramParams { {
+constexpr std::array<ParamInfo, 11> spectrogramParams { {
     { "view", "View", 0.0f, 1.0f, 0.0f, ParamKind::choice, "", 0.0f, viewChoices, ModulationPolarity::bipolar, false },
     { "method", "Method", 0.0f, 2.0f, 1.0f, ParamKind::choice, "", 0.0f, methodChoices, ModulationPolarity::bipolar,
       false },
@@ -60,6 +63,8 @@ constexpr std::array<ParamInfo, 10> spectrogramParams { {
     { "floor", "Floor", -150.0f, -30.0f, -100.0f, ParamKind::continuous, "dB", 0.0f, {}, ModulationPolarity::bipolar,
       false },
     { "ceiling", "Ceiling", -60.0f, 12.0f, 0.0f, ParamKind::continuous, "dB", 0.0f, {}, ModulationPolarity::bipolar,
+      false },
+    { "colours", "Colours", 0.0f, 3.0f, 0.0f, ParamKind::choice, "", 0.0f, colourChoices, ModulationPolarity::bipolar,
       false },
 } };
 

@@ -9,6 +9,7 @@ import type { PanelProps } from './panels';
 import {
   asFrame,
   byteToDb,
+  colourCss,
   colourTable,
   ColumnRing,
   decodeBase64,
@@ -17,6 +18,7 @@ import {
   lineAt,
   loudest,
   markName,
+  paletteFor,
   pixelRows,
   readout,
   rowToHz,
@@ -47,6 +49,8 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
   const high = Math.max(value('high'), low * 1.5);
   const floorDb = value('floor');
   const ceilingDb = Math.max(value('ceiling'), floorDb + 6);
+  const colours = Math.round(value('colours'));
+  const palette = paletteFor(colours, readTheme());
   const rate = value('speed');
   const key = `${track.id}:${node.id}`;
 
@@ -116,13 +120,13 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
     const dpr = element.width / width;
     const columns = Math.min(HISTORY, Math.floor(width));
 
-    ctx.fillStyle = waveformView ? theme.bg : `rgb(${magmaCss(0)})`;
+    ctx.fillStyle = waveformView ? theme.bg : colourCss(palette, 0);
     ctx.fillRect(0, 0, width, height);
 
     if (!waveformView) {
       // The heatmap ring: repainted whole when the height or the colours change, else only its new columns.
       const pixels = element.height;
-      const painting = `${pixels}:${floorDb}:${ceilingDb}:${s.byteFloor}:${s.byteStep}`;
+      const painting = `${pixels}:${colours}:${floorDb}:${ceilingDb}:${s.byteFloor}:${s.byteStep}`;
       if (!s.image || s.painted !== painting) {
         s.image = s.image ?? document.createElement('canvas');
         s.image.width = HISTORY;
@@ -132,7 +136,7 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
       }
       const image = s.image.getContext('2d');
       if (image) {
-        const table = colourTable(floorDb, ceilingDb, s.byteFloor, s.byteStep);
+        const table = colourTable(palette, floorDb, ceilingDb, s.byteFloor, s.byteStep);
         const spans = pixelRows(pixels, ROWS);
         const first = Math.max(s.paintedTotal, s.bytes.total - s.bytes.size);
         const column = image.createImageData(1, pixels);
@@ -297,7 +301,7 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
               <span>{floorDb.toFixed(0)}</span>
               <span
                 className="spectrogram-legend-bar"
-                style={{ background: `linear-gradient(to right, ${[0, 0.25, 0.5, 0.75, 1].map((t) => `rgb(${magmaCss(t)})`).join(', ')})` }}
+                style={{ background: `linear-gradient(to right, ${[0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => colourCss(palette, t)).join(', ')})` }}
               />
               <span>{ceilingDb.toFixed(0)} dB</span>
             </span>
@@ -351,6 +355,7 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
         )}
         <Section label="View">
           <ChoiceSlot track={track} node={node} param={param('view')} />
+          {!waveformView && <ChoiceSlot track={track} node={node} param={param('colours')} />}
           <Knob track={track} node={node} param={param('speed')} />
         </Section>
         {!waveformView && (
@@ -364,10 +369,4 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
       </div>
     </div>
   );
-}
-
-function magmaCss(t: number) {
-  const table = colourTable(0, 1, 0, 1 / 255);
-  const word = table[Math.round(t * 255)];
-  return `${word & 255}, ${(word >> 8) & 255}, ${(word >> 16) & 255}`;
 }

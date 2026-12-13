@@ -116,28 +116,60 @@ export function pixelRows(height: number, rows: number): Int32Array {
   return spans;
 }
 
+/** A colour map: its colours at even steps from dark (the floor) to light (the ceiling), as [r, g, b]. */
+export type Palette = Array<[number, number, number]>;
+
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+
 /** Magma (van der Walt and Smith's perceptually uniform map for matplotlib), at its ninths, dark to light. */
-const MAGMA = ['#000004', '#1c1044', '#4f127b', '#812581', '#b5367a', '#e55064', '#fb8761', '#fec287', '#fcfdbf'];
+export const MAGMA: Palette = ['#000004', '#1c1044', '#4f127b', '#812581', '#b5367a', '#e55064', '#fb8761', '#fec287', '#fcfdbf'].map(rgb);
 
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+/** Viridis (the same authors' blue-green-yellow map, readable with any colour vision), at its ninths. */
+export const VIRIDIS: Palette = ['#440154', '#472d7b', '#3b528b', '#2c728e', '#21918c', '#28ae80', '#5ec962', '#addc30', '#fde725'].map(rgb);
 
-/** The colour map's colour at t (0 to 1) as [r, g, b]. */
-export function magma(t: number): [number, number, number] {
-  const x = Math.min(1, Math.max(0, t)) * (MAGMA.length - 1);
-  const i = Math.min(MAGMA.length - 2, Math.floor(x));
+/** Black to white. */
+export const GREY: Palette = [[0, 0, 0], [255, 255, 255]];
+
+/**
+ * The app's own map, from its tokens (docs/design/design-system.md): the display well's dark, through the accent's
+ * blue, to the text's white. Each step is lighter than the last, so the map reads as level the way a perceptual
+ * one does, and the picture sits in the app's palette rather than beside it.
+ */
+export function dawgPalette(tokens: { lcd: string; accent: string; accentInk: string; text: string }): Palette {
+  const [well, accent, ink, text] = [tokens.lcd, tokens.accent, tokens.accentInk, tokens.text].map(rgb);
+  const between = (a: number[], b: number[], t: number) =>
+    [0, 1, 2].map((k) => Math.round(a[k] + (b[k] - a[k]) * t)) as [number, number, number];
+  return [well, between(well, accent, 0.2), between(well, accent, 0.5), accent, ink, text];
+}
+
+/** The Colours choices, in the node's order; the first is the app's map. */
+export const PALETTE_NAMES = ['DAWg', 'Magma', 'Viridis', 'Grey'] as const;
+
+/** The map for a Colours choice. */
+export function paletteFor(choice: number, tokens: Parameters<typeof dawgPalette>[0]): Palette {
+  return [dawgPalette(tokens), MAGMA, VIRIDIS, GREY][Math.min(3, Math.max(0, Math.round(choice)))];
+}
+
+/** A map's colour at t (0 to 1) as [r, g, b]. */
+export function colourAt(palette: Palette, t: number): [number, number, number] {
+  const x = Math.min(1, Math.max(0, t)) * (palette.length - 1);
+  const i = Math.min(palette.length - 2, Math.floor(x));
   const f = x - i;
-  const a = rgb(MAGMA[i]);
-  const b = rgb(MAGMA[i + 1]);
+  const a = palette[i];
+  const b = palette[i + 1];
   return [0, 1, 2].map((k) => Math.round(a[k] + (b[k] - a[k]) * f)) as [number, number, number];
 }
 
+/** The map's colour at t as CSS. */
+export const colourCss = (palette: Palette, t: number) => `rgb(${colourAt(palette, t).join(', ')})`;
+
 /** The colour of each byte for a range of floor to ceiling dB, as little-endian RGBA words for an ImageData's
-    Uint32Array: the floor and below are the map's black, the ceiling and above its white. */
-export function colourTable(floorDb: number, ceilingDb: number, byteFloor: number, byteStep: number): Uint32Array {
+    Uint32Array: the floor and below are the map's darkest, the ceiling and above its lightest. */
+export function colourTable(palette: Palette, floorDb: number, ceilingDb: number, byteFloor: number, byteStep: number): Uint32Array {
   const table = new Uint32Array(256);
   const span = Math.max(1, ceilingDb - floorDb);
   for (let b = 0; b < 256; b++) {
-    const [r, g, bl] = magma((byteFloor + b * byteStep - floorDb) / span);
+    const [r, g, bl] = colourAt(palette, (byteFloor + b * byteStep - floorDb) / span);
     table[b] = (255 << 24) | (bl << 16) | (g << 8) | r;
   }
   return table;

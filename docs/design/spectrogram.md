@@ -116,8 +116,13 @@ frame's columns as bytes (−150 dB to +12.5 dB in 0.64 dB steps, base64), and t
 It paints each new column once into an offscreen canvas as tall as the panel in device pixels and as wide as the
 ring, then draws the newest columns into view with at most two `drawImage` calls, newest on the right. Each pixel row
 shows the **loudest** of the grid rows it covers, so a line one row thin never falls between pixels when 512 rows
-are shown in 200. The colour map is magma (perceptually uniform, readable in grey), from Floor (black) to Ceiling
-(white); changing them recolours the ring from the stored bytes. The panel subscribes to the analysis store so that
+are shown in 200. The colours run from Floor (the map's darkest) to Ceiling (its lightest); changing either, or the
+map, recolours the ring from the stored bytes. **Colours** picks the map. The default, **DAWg**, is built from the
+app's tokens (design-system.md): the display well's dark (`--lcd`), through the accent's blue (`--accent`,
+`--accent-ink`), to the text's white (`--text`), so the picture sits in the app's palette. Every step is lighter than
+the last, so it reads as level the way a perceptual map does. **Magma** and **Viridis** are the perceptually uniform
+maps from matplotlib (Viridis also for any colour vision), with more hues to tell close levels apart; **Grey** runs
+black to white. The choice is a parameter of the node, saved with the project, though it never changes the analysis. The panel subscribes to the analysis store so that
 it sees every frame, not only those a render happens to see.
 
 **(S10) The hover read-out snaps onto the line.** Under the pointer the panel finds the loudest grid row within the
@@ -137,6 +142,7 @@ waveform view shows the column's peak and RMS. **Freeze** holds the picture to r
 | speed | Speed | 20–200 columns/s | 80 |
 | low, high | Low, High | 20–2000 Hz, 200–24 000 Hz | 20 Hz, 20 kHz |
 | floor, ceiling | Floor, Ceiling | −150 to −30 dB, −60 to +12 dB | −100 dB, 0 dB |
+| colours | Colours | DAWg, Magma, Viridis, Grey | DAWg |
 
 ## 5. Data flow
 
@@ -203,8 +209,8 @@ push; the node passes its input through, gives nothing before its tap runs, then
 loudest) and waveform columns; it never allocates while processing.
 
 UI (`ui/src/dock/spectrogram.test.ts`): decoding, the column ring (including frames longer than the ring), the row
-grid against the engine's, pixel pooling (every row lands in a pixel and a one-row line survives), the colour map
-(lightness rises, floor black, ceiling white), the read-out's frequency, note, level and time, and the frequency marks.
+grid against the engine's, pixel pooling (every row lands in a pixel and a one-row line survives), the colour maps
+(each grows lighter with level, the app's map follows its tokens, floor darkest, ceiling lightest), the read-out's frequency, note, level and time, and the frequency marks.
 
 ## 8. Later
 
