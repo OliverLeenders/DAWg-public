@@ -51,10 +51,13 @@ enum class SpectrogramCleanup
 */
 struct SpectrogramSettings
 {
+    /** The input's sample rate, Hz. */
     double sampleRate = 48000.0;
     /** log2 of the long window's size in samples (10 to 15). */
     int fftOrder = 14;
+    /** How each window's bins are placed: as they are, reassigned or synchrosqueezed (S3). */
     SpectrogramMethod method = SpectrogramMethod::reassigned;
+    /** Which points are kept, by how much they look like tones or clicks (S3). */
     SpectrogramCleanup cleanup = SpectrogramCleanup::linesAndHits;
     /** Whether rows above the crossover come from a window a quarter as long (docs/design/spectrogram.md, S4). */
     bool multiResolution = true;
@@ -67,6 +70,7 @@ struct SpectrogramSettings
     /** Rows, log-spaced from lowHz to highHz. */
     int rows = 512;
 
+    /** Whether every setting matches, so the picture can carry on. */
     bool operator== (const SpectrogramSettings&) const = default;
 };
 
