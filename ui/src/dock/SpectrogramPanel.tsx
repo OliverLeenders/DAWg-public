@@ -14,6 +14,7 @@ import {
   decodeBase64,
   frequencyMarks,
   hzToRow,
+  lineAt,
   loudest,
   markName,
   pixelRows,
@@ -258,8 +259,8 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
       const db = (v: number) => (v <= 1e-7 ? '−∞' : `${(20 * Math.log10(v)).toFixed(1)}`);
       return { lines: [`peak ${db(peak)} dB`, `rms ${db(rms)} dB`, readout(1000, null, secondsAgo).time] };
     }
-    // The grid rows under this pixel; the loudest of them, refined between rows by a parabola through its
-    // neighbours' levels, gives the frequency: the read-out snaps onto a line rather than the pixel's centre.
+    // The grid rows under this pixel; the loudest of them, refined between rows from its neighbours' levels
+    // (lineAt), gives the frequency and level: the read-out snaps onto a line rather than the pixel's centre.
     const pixels = Math.max(1, Math.round(height));
     const y = Math.min(pixels - 1, Math.max(0, Math.floor(hover.y)));
     const spans = pixelRows(pixels, ROWS);
@@ -270,10 +271,9 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
       let best = spans[2 * y];
       for (let r = spans[2 * y]; r <= spans[2 * y + 1]; r++) if (s.bytes.data[offset + r] > s.bytes.data[offset + best]) best = r;
       const level = (r: number) => byteToDb(s.bytes.data[offset + Math.min(ROWS - 1, Math.max(0, r))], s.byteFloor, s.byteStep);
-      const [a, b, c] = [level(best - 1), level(best), level(best + 1)];
-      const curvature = a - 2 * b + c;
-      row = best + (curvature < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / curvature)) : 0);
-      db = b;
+      const line = lineAt(level(best - 1), level(best), level(best + 1), Math.round(value('method')) !== 0);
+      row = best + line.offset;
+      db = line.db;
     }
     const text = readout(rowToHz(row, ROWS, low, high), db, secondsAgo);
     return { lines: [text.frequency, text.note, text.level, text.time] };

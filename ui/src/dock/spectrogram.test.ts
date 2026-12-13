@@ -7,6 +7,7 @@ import {
   decodeBase64,
   frequencyMarks,
   hzToRow,
+  lineAt,
   loudest,
   magma,
   noteOf,
@@ -114,5 +115,21 @@ describe('the spectrogram panel', () => {
   it('names frequencies at 1-2-5 steps within the range', () => {
     expect(frequencyMarks(20, 20000)).toEqual([20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]);
     expect(frequencyMarks(30, 120)).toEqual([50, 100]);
+  });
+
+  it('reads a line split between two rows at its full level and true place', () => {
+    // A point a quarter of the way from row 10 to row 11 at -20 dB lands as 0.75 and 0.25 of its power.
+    const db = (share: number) => -20 + 10 * Math.log10(share);
+    const line = lineAt(-140, db(0.75), db(0.25), true);
+    expect(line.db).toBeCloseTo(-20, 6);
+    expect(line.offset).toBeCloseTo(0.25, 6);
+    const below = lineAt(db(0.4), db(0.6), -140, true);
+    expect(below.db).toBeCloseTo(-20, 6);
+    expect(below.offset).toBeCloseTo(-0.4, 6);
+    // An STFT row is the spectrum itself: a parabola places the line and the peak's level stands.
+    const stft = lineAt(-26, -20, -26, false);
+    expect(stft.offset).toBeCloseTo(0, 9);
+    expect(stft.db).toBe(-20);
+    expect(lineAt(-30, -20, -24, false).offset).toBeGreaterThan(0);
   });
 });

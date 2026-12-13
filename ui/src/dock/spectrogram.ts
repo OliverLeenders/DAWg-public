@@ -153,6 +153,26 @@ export function loudest(column: Uint8Array, offset: number, first: number, last:
   return best;
 }
 
+/**
+ * Where a line crosses a peak row, and its level, from the levels in dB of the rows below, at and above it.
+ * The reassigned and synchrosqueezed grids split a point's power between its two nearest rows in proportion to
+ * how close it lies (docs/design/spectrogram.md), so the louder neighbour's share of the pair gives the line's
+ * place between them and the pair's sum its power: a tone between rows reads its full level, not up to 3 dB less.
+ * A plain STFT draws each row from the spectrum itself, so there a parabola through the three levels places
+ * the line and the peak row's level stands.
+ */
+export function lineAt(below: number, at: number, above: number, split: boolean) {
+  if (!split) {
+    const curvature = below - 2 * at + above;
+    const offset = curvature < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (below - above)) / curvature)) : 0;
+    return { offset, db: at };
+  }
+  const power = (db: number) => Math.pow(10, db / 10);
+  const neighbour = Math.max(below, above);
+  const share = power(neighbour) / (power(at) + power(neighbour));
+  return { offset: above >= below ? share : -share, db: 10 * Math.log10(power(at) + power(neighbour)) };
+}
+
 /** A frequency as the nearest note and how far off it is: "A4 +3 ct". */
 export function noteOf(hz: number) {
   const pitch = 69 + 12 * Math.log2(hz / 440);
