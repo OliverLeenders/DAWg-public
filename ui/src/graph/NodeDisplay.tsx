@@ -1,8 +1,20 @@
 import { useStore } from '@xyflow/react';
-import { NODE_TYPES, TICKS_PER_BEAT, type GraphNode, type NodeTypeInfo } from '../bridge/protocol';
+import { NODE_TYPES, TICKS_PER_BEAT, type GraphNode, type NodeTypeInfo, type ResponseCurve } from '../bridge/protocol';
+import { useResponse } from '../dock/analysis';
 import { lfoEnvelope, lfoSynced } from './lfo';
 import { IDENTITY, SINE } from './LfoShapeEditor';
-import { adsrLine, adsrStages, randomLine, sampleCurve, slewLines, zeroHeight, type Shape, type ShapePoint } from './modShapes';
+import {
+  adsrLine,
+  adsrStages,
+  frequencyAcross,
+  randomLine,
+  responseLine,
+  sampleCurve,
+  slewLines,
+  zeroHeight,
+  type Shape,
+  type ShapePoint,
+} from './modShapes';
 import { toPosition } from './params';
 
 // A small picture of what a node does, under its ports in the graph (docs/design/node-displays.md): the modulation
@@ -18,8 +30,12 @@ const HEIGHT = 30;
 /** Room at the top and bottom, in the picture's units, so a line along an edge stays whole. */
 const INSET = 2;
 
+/** The node types whose display is their frequency response, which the engine computes. */
+const hasResponse = (type: string) => type === NODE_TYPES.filter || type === NODE_TYPES.eq;
+
 /** The node types that have a display. */
 export const hasDisplay = (type: string) =>
+  hasResponse(type) ||
   type === NODE_TYPES.lfo ||
   type === NODE_TYPES.adsr ||
   type === NODE_TYPES.modCurve ||
@@ -31,9 +47,32 @@ export interface Display {
   shape: Shape;
   /** A faint line behind the shape: the Slew's input. */
   behind?: ShapePoint[];
-  /** Fill under the shape down to its zero, as an envelope's. */
+  /** Fill between the shape and its zero (or the bottom, with none), as an envelope's or a response's. */
   fill?: boolean;
+  /** The colour: a modulation shape's (--mod) or an audio response's (the accent, as its panel draws it). */
+  tone?: 'mod' | 'audio';
   label: string;
+}
+
+/** dB at the top and bottom of a response picture: the Filter's and EQ's panels' range. */
+export const RESPONSE_RANGE = 24;
+
+/** The display for a Filter or EQ from its response curve: 0 dB across the middle, faint marks at 100 Hz, 1k and 10k. */
+export function responseDisplay(type: string, curve: ResponseCurve): Display {
+  const eq = type === NODE_TYPES.eq;
+  return {
+    shape: {
+      line: responseLine(curve.x, curve.y, RESPONSE_RANGE),
+      zero: 0.5,
+      marks: [100, 1000, 10000].map(frequencyAcross),
+    },
+    ...(curve.side ? { behind: responseLine(curve.x, curve.side, RESPONSE_RANGE) } : {}),
+    fill: true,
+    tone: 'audio',
+    label: eq
+      ? `The EQ's response, 20 Hz to 20 kHz, \u00b1${RESPONSE_RANGE} dB${curve.side ? ' (the side faint)' : ''}`
+      : `The filter's response, 20 Hz to 20 kHz, \u00b1${RESPONSE_RANGE} dB`,
+  };
 }
 
 /** The display for a node, or null for one that has none. */
@@ -119,19 +158,42 @@ const toSvg = (line: ShapePoint[]) =>
 
 export function NodeDisplay({ node, info }: { node: GraphNode; info: NodeTypeInfo | undefined }) {
   const readable = useStore((s) => s.transform[2] >= DISPLAY_MIN_ZOOM);
-  const display = readable ? displayFor(node, info) : null;
-  if (!display) return null;
+  if (!readable) return null;
+  if (hasResponse(node.type)) return <ResponseDisplay node={node} info={info} />;
+  const display = displayFor(node, info);
+  return display ? <Picture display={display} /> : null;
+}
+
+/** A Filter's or EQ's response, asked of the engine as its panel does, again only when a parameter changes. */
+function ResponseDisplay({ node, info }: { node: GraphNode; info: NodeTypeInfo | undefined }) {
+  const params = Object.fromEntries((info?.params ?? []).map((p) => [p.id, node.params[p.id] ?? p.default]));
+  const curve = useResponse(node.type, params);
+  return curve ? <Picture display={responseDisplay(node.type, curve)} /> : null;
+}
+
+function Picture({ display }: { display: Display }) {
   const { shape } = display;
   const y = (level: number) => INSET + (1 - level) * (HEIGHT - 2 * INSET);
   const line = toSvg(shape.line);
+  const floor = y(shape.zero ?? 0);
+  const first = shape.line[0]?.[0] ?? 0;
+  const last = shape.line[shape.line.length - 1]?.[0] ?? 1;
   return (
-    <svg className="node-display" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={display.label}>
+    <svg
+      className={`node-display${display.tone === 'audio' ? ' audio' : ''}`}
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={display.label}
+    >
       <title>{display.label}</title>
       {shape.zero !== null && <line className="node-display-zero" x1={0} x2={WIDTH} y1={y(shape.zero)} y2={y(shape.zero)} />}
       {shape.marks.map((mark) => (
         <line key={mark} className="node-display-mark" x1={mark * WIDTH} x2={mark * WIDTH} y1={0} y2={HEIGHT} />
       ))}
-      {display.fill && <polygon className="node-display-fill" points={`${line} ${WIDTH},${y(0)} 0,${y(0)}`} />}
+      {display.fill && line && (
+        <polygon className="node-display-fill" points={`${line} ${(last * WIDTH).toFixed(2)},${floor} ${(first * WIDTH).toFixed(2)},${floor}`} />
+      )}
       {display.behind && <polyline className="node-display-behind" points={toSvg(display.behind)} />}
       <polyline className="node-display-line" points={line} />
     </svg>

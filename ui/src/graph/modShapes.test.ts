@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, TICKS_PER_BEAT, type GraphNode, type NodeTypeInfo } from '../bridge/protocol';
 import { SINE } from './LfoShapeEditor';
-import { adsrLine, adsrStages, ADSR_PLATEAU, ADSR_SLOT, randomLine, RANDOM_SMOOTH, RANDOM_STEPPED, sampleCurve, slewLines, zeroHeight } from './modShapes';
-import { displayFor, hasDisplay } from './NodeDisplay';
+import {
+  adsrLine,
+  adsrStages,
+  ADSR_PLATEAU,
+  ADSR_SLOT,
+  frequencyAcross,
+  randomLine,
+  RANDOM_SMOOTH,
+  RANDOM_STEPPED,
+  responseLine,
+  sampleCurve,
+  slewLines,
+  zeroHeight,
+} from './modShapes';
+import { displayFor, hasDisplay, responseDisplay, RESPONSE_RANGE } from './NodeDisplay';
 
 const straight = { time: 0.5, level: 0.5 };
 const node = (type: string, params: Record<string, number> = {}): GraphNode =>
@@ -73,7 +86,8 @@ describe('node displays', () => {
 
   it('shows the modulation sources and nothing for other nodes', () => {
     for (const type of [NODE_TYPES.lfo, NODE_TYPES.adsr, NODE_TYPES.modCurve, NODE_TYPES.random, NODE_TYPES.slew]) expect(hasDisplay(type)).toBe(true);
-    for (const type of [NODE_TYPES.gain, NODE_TYPES.filter, NODE_TYPES.mix]) expect(hasDisplay(type)).toBe(false);
+    for (const type of [NODE_TYPES.filter, NODE_TYPES.eq]) expect(hasDisplay(type)).toBe(true);
+    for (const type of [NODE_TYPES.gain, NODE_TYPES.mix]) expect(hasDisplay(type)).toBe(false);
     expect(displayFor(node(NODE_TYPES.gain), undefined)).toBeNull();
   });
 
@@ -97,5 +111,28 @@ describe('node displays', () => {
     const display = displayFor(node(NODE_TYPES.adsr, { sustain: 25 }), adsr)!;
     expect(display.fill).toBe(true);
     expect(display.shape.line.some(([, y]) => Math.abs(y - 0.25) < 1e-9)).toBe(true);
+  });
+});
+
+describe('response displays', () => {
+  it('puts a response on the panels\' log axis, 0 dB in the middle, clipped at the range', () => {
+    expect(frequencyAcross(20)).toBeCloseTo(0, 9);
+    expect(frequencyAcross(20000)).toBeCloseTo(1, 9);
+    expect(frequencyAcross(632.456)).toBeCloseTo(0.5, 4); // the middle of 20 Hz to 20 kHz
+    const line = responseLine([10, 20, 1000, 20000, 40000], [0, 0, 12, -100, 0], 24);
+    expect(line).toHaveLength(3); // outside 20 Hz to 20 kHz is left out
+    expect(line[0]).toEqual([0, 0.5]);
+    expect(line[1][1]).toBeCloseTo(0.75, 9);
+    expect(line[2]).toEqual([1, 0]);
+  });
+
+  it('draws a Filter or EQ from its curve, with an M/S EQ\'s side behind', () => {
+    const curve = { x: [20, 1000, 20000], y: [0, 6, 0] };
+    const filter = responseDisplay(NODE_TYPES.filter, curve);
+    expect(filter.tone).toBe('audio');
+    expect(filter.shape.zero).toBe(0.5);
+    expect(filter.shape.line[1][1]).toBeCloseTo(0.5 + 6 / (2 * RESPONSE_RANGE), 9);
+    expect(filter.behind).toBeUndefined();
+    expect(responseDisplay(NODE_TYPES.eq, { ...curve, side: [0, -6, 0] }).behind?.[1][1]).toBeCloseTo(0.375, 9);
   });
 });

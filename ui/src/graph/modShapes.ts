@@ -1,6 +1,7 @@
 import type { CurvePoint } from '../bridge/protocol';
 import { FREE_SHAPE } from '../pianoroll/curveEditing';
 import { evaluateCurve } from '../pianoroll/geometry';
+import { MAX_FREQ, MIN_FREQ } from '../dock/panelDraw';
 
 // The shapes of the modulation sources as pure geometry (docs/design/node-displays.md): what an LFO, Curve, ADSR,
 // Random or Slew does, as points in a unit box, x from 0 to 1 across and y from 0 (bottom) to 1 (top). The dock's
@@ -221,4 +222,24 @@ export function slewLines(riseMs: number, fallMs: number): { input: ShapePoint[]
     [1, 0],
   ];
   return { input, output };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Frequency responses
+
+/** Where a frequency lies across a response picture: 20 Hz at 0, 20 kHz at 1, on the panels' log axis. */
+export const frequencyAcross = (hz: number) => Math.log(hz / MIN_FREQ) / Math.log(MAX_FREQ / MIN_FREQ);
+
+/**
+ * A response curve from the engine (the one the Filter's and EQ's panels draw) as a line: frequency across on the
+ * panels' log axis, gain up with 0 dB in the middle and `range` dB at the top and bottom, clipped there.
+ */
+export function responseLine(xs: number[], ys: number[], range: number): ShapePoint[] {
+  const line: ShapePoint[] = [];
+  for (let i = 0; i < xs.length; i++) {
+    const x = frequencyAcross(xs[i]);
+    if (x < 0 || x > 1 || !Number.isFinite(ys[i])) continue;
+    line.push([x, 0.5 + Math.max(-range, Math.min(range, ys[i])) / (2 * range)]);
+  }
+  return line;
 }
