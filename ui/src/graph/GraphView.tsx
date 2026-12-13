@@ -26,6 +26,7 @@ import { focusOf } from './focus';
 import { keytrackSlot } from './keytrack';
 import { GraphNodeView, inputHandle, outputHandle, portOf, type GraphFlowNode } from './GraphNodeView';
 import { chipFacing, layoutGraph, type MeasuredNode, type Point, type Side } from './layout';
+import { clearOverlaps } from './overlaps';
 import { facing, translate } from './cables';
 import { curveHits, routeAround, type Box as RouteBox, type CableEnd } from './routing';
 import { RoutedEdge } from './RoutedEdge';
@@ -551,6 +552,20 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
     // measureNodes reads what `sized` and `placed` stand for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placed, sized, graph.connections, direction]);
+
+  // Nodes that have grown onto the ones below them, or that a project saved that way, are pushed apart once measured,
+  // as one undo step (overlaps.ts). A node dropped onto another stays: only a change of size starts this, and not
+  // one from adding nodes, which the snapping below places (it runs after this, so `adding` is still set here).
+  useEffect(() => {
+    if (adding.current || nodes.length < 2 || nodes.some((n) => !n.measured?.width || !n.measured?.height)) return;
+    const boxes = new Map(nodes.filter((n) => !n.data.chip).map((n) => [Number(n.id), boxOf(n)]));
+    const moves = [...clearOverlaps(boxes)].map(
+      ([nodeId, at]): Command => ({ command: 'setNodePosition', args: { trackId: track.id, ...scope, nodeId, x: Math.round(at.x), y: Math.round(at.y) } }),
+    );
+    if (moves.length > 0) dispatch({ command: 'batch', args: { label: 'Make room', commands: moves } });
+    // Runs when the nodes have been measured; their places are read as they are then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sized]);
 
   // Snaps what was just added, once it has been measured: a patch's nodes move together, by what puts the first one's port on the grid.
   useEffect(() => {
