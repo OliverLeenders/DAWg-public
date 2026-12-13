@@ -7,9 +7,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <set>
+#include <vector>
 
 // The voice graph's model, commands and file (docs/design/phase12-voice-scope.md, V1, V4, V6, V16).
 
@@ -281,6 +283,91 @@ TEST_CASE ("a duplicated track gets new ids for its voice graph", "[voice][comma
         CHECK (copy.indexOfNode (connection.fromNode) >= 0);
         CHECK (copy.indexOfNode (connection.toNode) >= 0);
     }
+}
+
+TEST_CASE ("version 17 oscillators keep their waveforms as tables, and noise becomes a Noise node", "[voice][file]")
+{
+    VoiceProject setup;
+    std::vector<ObjectId> oscillators;
+
+    for (int i = 0; i < 6; ++i)
+    {
+        setup.edit ("addNode", { { "type", nodetype::oscillator } });
+        oscillators.push_back (setup.voice().nodes.back().id);
+    }
+
+    setup.edit ("addNode", { { "type", nodetype::lfo } });
+    const auto lfo = setup.voice().nodes.back().id;
+    const auto noise = oscillators[5];
+
+    // Into the noise: an oscillator on its FM input, and the LFO on its first two modulation inputs (2 and 3).
+    const auto connect = [&] (ObjectId from, ObjectId to, int port)
+    { setup.edit ("connect", { { "fromNode", from }, { "fromPort", 0 }, { "toNode", to }, { "toPort", port } }); };
+    connect (oscillators[0], noise, 0);
+    connect (lfo, noise, 2);
+    connect (lfo, noise, 3);
+    connect (lfo, oscillators[2], 2);
+
+    std::map<juce::String, std::shared_ptr<const juce::MemoryBlock>> pluginStates;
+    auto json = projectfile::toVar (setup.project, { "id", "v" }, pluginStates);
+    json.getDynamicObject()->setProperty ("version", 17);
+    const auto& voiceNodes = json["project"]["tracks"][juce::Identifier (juce::String (setup.trackId))]["graph"]
+                                 ["nodes"][juce::Identifier (juce::String (setup.voiceId))]["voice"]["nodes"];
+    const auto node = [&] (ObjectId id) { return voiceNodes[juce::Identifier (juce::String (id))].getDynamicObject(); };
+    const auto slot = [] (const char* param, double depth)
+    { return makeObject ({ { "param", param }, { "depth", depth }, { "active", true } }); };
+
+    // As version 17 saved them: a saw (the default), a sine, a 26 % pulse with a slot on its width, a wavetable on
+    // Harmonics at its old default Position, a drawn cycle, and pink noise in three copies with slots on its level
+    // and its pitch.
+    const std::array params {
+        makeObject ({}),
+        makeObject ({ { "waveform", 0.0 } }),
+        makeObject ({ { "waveform", 3.0 }, { "pulseWidth", 26.0 } }),
+        makeObject ({ { "waveform", 6.0 }, { "table", 2.0 } }),
+        makeObject ({ { "waveform", 5.0 }, { "table", 3.0 } }),
+        makeObject ({ { "waveform", 7.0 }, { "level", -6.0 }, { "unison", 3.0 }, { "pitch", 12.0 }, { "seed", 4.0 } })
+    };
+
+    for (size_t i = 0; i < params.size(); ++i)
+        node (oscillators[i])->setProperty ("params", params[i]);
+
+    node (oscillators[2])->setProperty ("modulations", makeObject ({ { "2", slot ("pulseWidth", 0.24) } }));
+    node (noise)->setProperty ("modulations",
+                               makeObject ({ { "2", slot ("level", 0.5) }, { "3", slot ("pitch", 0.25) } }));
+
+    const auto loaded =
+        projectfile::fromVar (projectfile::migrate (json), [] (const juce::String&) { return nullptr; }).project;
+    const auto& voice = *loaded.tracks[0]->graph.nodes.back().voiceGraph;
+    const auto& at = [&] (ObjectId id) -> const GraphNode&
+    { return voice.nodes[static_cast<size_t> (voice.indexOfNode (id))]; };
+    using Params = std::map<juce::String, double>;
+
+    CHECK (at (oscillators[0]).params == Params { { "table", 0.0 }, { "position", 200.0 / 3.0 } });
+    CHECK (at (oscillators[1]).params == Params { { "table", 0.0 }, { "position", 0.0 } });
+    CHECK (at (oscillators[2]).params == Params { { "table", 1.0 }, { "position", 50.0 } });
+    CHECK (at (oscillators[3]).params == Params { { "table", 2.0 }, { "position", 0.0 } });
+    CHECK (at (oscillators[4]).params == Params { { "table", 4.0 } });
+
+    // A wider pulse was nearer a square, the Position's start: the slot turns round, over twice the range.
+    const auto& width = at (oscillators[2]).modulations.at (2);
+    CHECK (width.param == "position");
+    CHECK_THAT (width.depth, WithinAbs (-0.24 * 0.98 / 0.48, 1e-9));
+
+    const auto& pink = at (noise);
+    CHECK (pink.type == nodetype::noise);
+    CHECK (pink.params == Params { { "colour", 1.0 }, { "stereo", 1.0 }, { "level", -6.0 }, { "seed", 4.0 } });
+    REQUIRE (pink.modulations.size() == 1);
+    CHECK (pink.modulations.at (0).param == "level");
+
+    // The cable into its FM input and the one into the pitch's slot go; the level's moves to the Noise node's first
+    // modulation input.
+    std::vector<Connection> into;
+    std::ranges::copy_if (voice.connections, std::back_inserter (into),
+                          [&] (const Connection& c) { return c.toNode == noise; });
+    REQUIRE (into.size() == 1);
+    CHECK (into[0].fromNode == lfo);
+    CHECK (into[0].toPort == 0);
 }
 
 TEST_CASE ("voice graphs round-trip through project files, and damaged ones are refused", "[voice][file]")

@@ -269,8 +269,10 @@ and a port, which need no migration: a missing parameter takes its default.
    Position to the four pure shapes. Waveform and Pulse width are gone (the Pulse width table covers PWM), and noise
    is its own node, **Noise** (`dawg.noise`: White, Pink or Brown, Level, Stereo, Seed, New per play). The built-in
    tables are built once, on the first oscillator that asks, and kept, so an oscillator plays from its first block;
-   the drawn cycle and files still go through the builder. No compatibility: a project's Waveform setting is dropped,
-   so its oscillators play the saw. *Measured:* what folds back below 18 kHz is −76 to −119 dB, against −38 dB with
+   the drawn cycle and files still go through the builder. Projects before format 18 keep their sound: a shape opens
+   on Basic shapes at its frame, a pulse on the Pulse width table at its width (slots on the width move to the
+   Position), a drawn cycle on Drawn, and a noise oscillator becomes a Noise node of its colour, keeping its level,
+   seed and the slots and cables those use. *Measured:* what folds back below 18 kHz is −76 to −119 dB, against −38 dB with
    polyBLEP; what folds above 18 kHz is left, as A7 chose. Each copy works out
    the frames it reads only when its level or the Position changes, so the plain path is faster than polyBLEP was;
    with FM, Sync or shaping the copies' phases still move in the lanes, but the table is read one copy at a time,
