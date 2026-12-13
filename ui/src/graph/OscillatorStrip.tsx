@@ -1,13 +1,12 @@
 import { useRef } from 'react';
 import type { GraphNode, NodeTypeInfo, Track } from '../bridge/protocol';
-import { snapPosition, TABLES, waveShapeOf } from '../dock/oscillatorWave';
+import { TABLES, waveShapeOf } from '../dock/oscillatorWave';
+import { PositionSlider } from '../dock/PositionSlider';
 import { useParam } from '../dock/useParam';
 import { WaveCycle } from '../dock/WaveCycle';
 import { WavetableLandscape } from '../dock/WavetableLandscape';
 import { dispatch, newGestureId } from '../store/store';
 import { layout, useLayout } from '../store/layoutStore';
-import { paramApplies } from './lfo';
-import { formatParam } from './params';
 
 // The Oscillator's few controls on its graph node (docs/design/voice-instrument-roadmap.md, C8): its table on a chip
 // in the header, the cycle it plays with Position on a slider beside it, and Pitch and Level below. The rest is in
@@ -45,24 +44,15 @@ export function OscillatorTableChip({ trackId, node, info }: { trackId: number; 
   );
 }
 
-/** The wave, and Position on a slider to its right: drag it up and down (Shift: fine), double-click to reset. A click
-    on the wave switches between the cycle it plays (2D) and its table as a landscape (3D). */
+/** The wave, and Position on a slider to its right (PositionSlider.tsx). A click on the wave switches between the cycle it plays (2D) and its table as a landscape (3D). */
 export function OscillatorStrip({ track, node, info }: { track: Track; node: GraphNode; info: NodeTypeInfo }) {
   const positionParam = info.params.find((p) => p.id === 'position')!;
   const position = useParam(track, node, positionParam);
-  const applies = paramApplies(node, 'position');
-  const drag = useRef<{ y: number; value: number; fine: boolean; last: number } | null>(null);
   const table = Math.round(node.params.table ?? TABLES.basic);
   const wants3d = useLayout((s) => s.oscillatorNode3d);
   // Only a built-in table has frames to show as a landscape.
   const landscape = wants3d && !node.fileId && table !== TABLES.drawn;
   const pressed = useRef<{ x: number; y: number } | null>(null);
-  const share = (position.value - positionParam.min) / (positionParam.max - positionParam.min);
-  const end = () => {
-    if (!drag.current) return;
-    drag.current = null;
-    position.end();
-  };
 
   return (
     <div className={`osc-node-strip ${landscape ? 'landscape' : ''}`}>
@@ -82,43 +72,7 @@ export function OscillatorStrip({ track, node, info }: { track: Track; node: Gra
           <WaveCycle node={node} position={position.value} />
         )}
       </div>
-      <div
-        className={`osc-node-position nodrag nowheel ${applies ? '' : 'disabled'}`}
-        role="slider"
-        aria-label={positionParam.name}
-        aria-valuemin={positionParam.min}
-        aria-valuemax={positionParam.max}
-        aria-valuenow={Math.round(position.value)}
-        aria-disabled={!applies}
-        title={
-          applies
-            ? `${positionParam.name} ${formatParam(positionParam, position.value)}: drag up and down (Shift: fine), double-click to reset`
-            : 'The drawn cycle has one frame: Position does nothing'
-        }
-        onPointerDown={(e) => {
-          if (!applies) return;
-          e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { y: e.clientY, value: position.value, fine: e.shiftKey, last: position.value };
-          position.begin();
-        }}
-        onPointerMove={(e) => {
-          const d = drag.current;
-          if (!d) return;
-          if (e.shiftKey !== d.fine) Object.assign(d, { y: e.clientY, value: d.last, fine: e.shiftKey });
-          const span = e.currentTarget.getBoundingClientRect().height * (d.fine ? 10 : 1);
-          const { min, max } = positionParam;
-          const next = Math.min(max, Math.max(min, d.value + ((d.y - e.clientY) / Math.max(1, span)) * (max - min)));
-          d.last = next;
-          position.drag(node.fileId ? next : snapPosition(table, next));
-        }}
-        onPointerUp={end}
-        onPointerCancel={end}
-        onLostPointerCapture={end}
-        onDoubleClick={() => applies && position.set(positionParam.default)}
-      >
-        <span className="osc-node-position-fill" style={{ height: `${share * 100}%` }} />
-      </div>
+      <PositionSlider track={track} node={node} param={positionParam} />
     </div>
   );
 }
