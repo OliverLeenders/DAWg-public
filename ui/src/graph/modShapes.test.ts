@@ -15,7 +15,16 @@ import {
   slewLines,
   zeroHeight,
 } from './modShapes';
-import { displayFor, hasDisplay, responseDisplay, RESPONSE_RANGE } from './NodeDisplay';
+import {
+  crusherDisplay,
+  displayFor,
+  dynamicsDisplay,
+  GATE_DB,
+  hasDisplay,
+  responseDisplay,
+  RESPONSE_RANGE,
+  transferDisplay,
+} from './NodeDisplay';
 
 const straight = { time: 0.5, level: 0.5 };
 const node = (type: string, params: Record<string, number> = {}): GraphNode =>
@@ -87,7 +96,10 @@ describe('node displays', () => {
   it('shows the modulation sources and nothing for other nodes', () => {
     for (const type of [NODE_TYPES.lfo, NODE_TYPES.adsr, NODE_TYPES.modCurve, NODE_TYPES.random, NODE_TYPES.slew]) expect(hasDisplay(type)).toBe(true);
     for (const type of [NODE_TYPES.filter, NODE_TYPES.eq]) expect(hasDisplay(type)).toBe(true);
-    for (const type of [NODE_TYPES.gain, NODE_TYPES.mix]) expect(hasDisplay(type)).toBe(false);
+    for (const type of [NODE_TYPES.saturator, NODE_TYPES.clipper, NODE_TYPES.waveshaper, NODE_TYPES.bitcrusher]) expect(hasDisplay(type)).toBe(true);
+    for (const type of [NODE_TYPES.compressor, NODE_TYPES.gate, NODE_TYPES.expander]) expect(hasDisplay(type)).toBe(true);
+    // Their panels draw no curve, so neither do their nodes.
+    for (const type of [NODE_TYPES.gain, NODE_TYPES.mix, NODE_TYPES.limiter, NODE_TYPES.math, NODE_TYPES.quantise]) expect(hasDisplay(type)).toBe(false);
     expect(displayFor(node(NODE_TYPES.gain), undefined)).toBeNull();
   });
 
@@ -134,5 +146,43 @@ describe('response displays', () => {
     expect(filter.shape.line[1][1]).toBeCloseTo(0.5 + 6 / (2 * RESPONSE_RANGE), 9);
     expect(filter.behind).toBeUndefined();
     expect(responseDisplay(NODE_TYPES.eq, { ...curve, side: [0, -6, 0] }).behind?.[1][1]).toBeCloseTo(0.375, 9);
+  });
+});
+
+describe('transfer displays', () => {
+  const at = (db: number) => (db - GATE_DB[0]) / (GATE_DB[1] - GATE_DB[0]);
+
+  it('scales a shaper\'s curve to its peak as its panel does, the Saturator\'s also below 1', () => {
+    const curve = { x: [-1, 0, 1], y: [-2, 0, 2] };
+    const clipper = transferDisplay(NODE_TYPES.clipper, curve);
+    expect(clipper.transfer).toBe(true);
+    expect(clipper.shape.line).toEqual([[0, 0], [0.5, 0.5], [1, 1]]);
+    expect(clipper.behind).toEqual([[0, 0.25], [1, 0.75]]); // the identity, at half the scale
+    const quiet = { x: [-1, 1], y: [-0.5, 0.5] };
+    expect(transferDisplay(NODE_TYPES.clipper, quiet).shape.line[1][1]).toBeCloseTo(0.75, 9);
+    expect(transferDisplay(NODE_TYPES.saturator, quiet).shape.line[1][1]).toBeCloseTo(1, 9);
+  });
+
+  it('draws the Compressor over -60..6 dB', () => {
+    const display = transferDisplay(NODE_TYPES.compressor, { x: [-60, -18, 6], y: [-60, -18, -12] });
+    expect(display.shape.line[0]).toEqual([0, 0]);
+    expect(display.shape.line[2][1]).toBeCloseTo(48 / 66, 9); // -12 dB out
+  });
+
+  it('draws a Gate stepping up at its threshold, and an Expander bending under it', () => {
+    const gate = dynamicsDisplay(NODE_TYPES.gate, (id) => ({ threshold: -40, range: -30 })[id] ?? 0);
+    expect(gate.shape.line[1]).toEqual([at(-40), at(-70)]);
+    expect(gate.shape.line[2]).toEqual([at(-40), at(-40)]);
+    const expander = dynamicsDisplay(NODE_TYPES.expander, (id) => ({ threshold: -30, ratio: 2, range: -40 })[id] ?? 0);
+    const point = (db: number) => expander.shape.line.find(([x]) => Math.abs(x - at(db)) < 1e-9)![1];
+    expect(point(0)).toBeCloseTo(at(0), 9); // above the threshold, untouched
+    expect(point(-50)).toBeCloseTo(at(-70), 9); // 20 dB under at 1:2 loses 20 more
+  });
+
+  it('draws the Bit Crusher\'s staircase', () => {
+    const display = crusherDisplay({ bits: 2, quantiser: 0 });
+    const levels = new Set(display.shape.line.map(([, y]) => y.toFixed(6)));
+    expect(levels.size).toBeLessThanOrEqual(5);
+    expect(display.shape.line.length).toBeGreaterThan(100);
   });
 });

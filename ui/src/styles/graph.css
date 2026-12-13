@@ -139,6 +139,7 @@
 .node-display.audio .node-display-line { stroke: var(--accent); }
 .node-display.audio .node-display-fill { fill: color-mix(in srgb, var(--accent) 14%, transparent); }
 .node-display.audio .node-display-mark { stroke: var(--border); stroke-dasharray: none; }
+.node-display.transfer { height: 48px; }
 .band-split-view { display: block; width: calc(100% - 12px); height: 22px; margin: 2px 6px 6px; border-radius: var(--radius); overflow: hidden; }
 .band-split-band { fill: var(--tone); opacity: 0.28; }
 .band-split-crossover { stroke: var(--text); stroke-width: 1; opacity: 0.7; vector-effect: non-scaling-stroke; }

@@ -1,6 +1,9 @@
 import { useStore } from '@xyflow/react';
 import { NODE_TYPES, TICKS_PER_BEAT, type GraphNode, type NodeTypeInfo, type ResponseCurve } from '../bridge/protocol';
 import { useResponse } from '../dock/analysis';
+import { transfer as crushed } from '../dock/bitCrusher';
+import { CLOSED_DB, expanderGainChangeDb, gateFloorDb } from '../dock/dynamicsCurves';
+import { outputRange } from '../dock/SaturatorPanel';
 import { lfoEnvelope, lfoSynced } from './lfo';
 import { IDENTITY, SINE } from './LfoShapeEditor';
 import {
@@ -27,15 +30,25 @@ export const DISPLAY_MIN_ZOOM = 0.55;
 
 const WIDTH = 100;
 const HEIGHT = 30;
+/** A transfer curve's height: taller, so its slopes read (the node's CSS matches). */
+const TRANSFER_HEIGHT = 48;
 /** Room at the top and bottom, in the picture's units, so a line along an edge stays whole. */
 const INSET = 2;
 
 /** The node types whose display is their frequency response, which the engine computes. */
-const hasResponse = (type: string) => type === NODE_TYPES.filter || type === NODE_TYPES.eq;
+const hasFrequencyResponse = (type: string) => type === NODE_TYPES.filter || type === NODE_TYPES.eq;
+/** The shapers and the Compressor: their transfer curve, which the engine computes. */
+const hasTransferResponse = (type: string) =>
+  type === NODE_TYPES.saturator || type === NODE_TYPES.clipper || type === NODE_TYPES.waveshaper || type === NODE_TYPES.compressor;
+/** The node types whose display asks the engine for its curve. */
+const hasResponse = (type: string) => hasFrequencyResponse(type) || hasTransferResponse(type);
 
 /** The node types that have a display. */
 export const hasDisplay = (type: string) =>
   hasResponse(type) ||
+  type === NODE_TYPES.gate ||
+  type === NODE_TYPES.expander ||
+  type === NODE_TYPES.bitcrusher ||
   type === NODE_TYPES.lfo ||
   type === NODE_TYPES.adsr ||
   type === NODE_TYPES.modCurve ||
@@ -51,11 +64,74 @@ export interface Display {
   fill?: boolean;
   /** The colour: a modulation shape's (--mod) or an audio response's (the accent, as its panel draws it). */
   tone?: 'mod' | 'audio';
+  /** A transfer curve, input across and output up, which takes a taller box so its slopes read. */
+  transfer?: boolean;
   label: string;
 }
 
 /** dB at the top and bottom of a response picture: the Filter's and EQ's panels' range. */
 export const RESPONSE_RANGE = 24;
+
+/** The Compressor's, Gate's and Expander's levels, bottom to top of their pictures, as on their panels. */
+export const COMPRESSOR_DB = [-60, 6] as const;
+export const GATE_DB = [CLOSED_DB, 6] as const;
+
+const across = (value: number, [low, high]: readonly [number, number]) => (value - low) / (high - low);
+
+/** A transfer curve's display: output over input, the identity dashed behind, as its panel draws it. */
+function transferPicture(line: ShapePoint[], identity: ShapePoint[], zero: number | null, label: string): Display {
+  return { shape: { line, zero, marks: zero === null ? [] : [0.5] }, behind: identity, tone: 'audio', transfer: true, label };
+}
+
+/**
+ * The display for a shaper or the Compressor from the transfer curve the engine gives its panel. The shapers' curves run
+ * over -1..1 in and out, the output axis following the curve's peak as the panels' do (never under 1 but on the
+ * Saturator's, whose panel zooms in); the Compressor's over -60..6 dB in and out.
+ */
+export function transferDisplay(type: string, curve: ResponseCurve): Display {
+  if (type === NODE_TYPES.compressor) {
+    const line = curve.x.map((x, i): ShapePoint => [across(x, COMPRESSOR_DB), across(curve.y[i], COMPRESSOR_DB)]);
+    return transferPicture(line, [[0, 0], [1, 1]], null, 'The compressor\u2019s curve: input level across, output up, -60 to +6 dB');
+  }
+  const peak = outputRange(curve.y);
+  const range = type === NODE_TYPES.saturator ? peak : Math.max(1, peak);
+  const line = curve.x.map((x, i): ShapePoint => [(x + 1) / 2, (curve.y[i] / range + 1) / 2]);
+  const identity: ShapePoint[] = [[0, (1 - 1 / range) / 2], [1, (1 + 1 / range) / 2]];
+  return transferPicture(line, identity, 0.5, `The transfer curve: input across, output up${range === 1 ? '' : `, \u00b1${range}`}`);
+}
+
+/** The Gate's and Expander's curves, as their panel computes them: the Gate at its open threshold, the Expander with its knee. */
+export function dynamicsDisplay(type: string, value: (id: string) => number): Display {
+  const threshold = value('threshold');
+  const range = value('range');
+  const at = (db: number) => across(db, GATE_DB);
+  const identity: ShapePoint[] = [[0, 0], [1, 1]];
+  if (type === NODE_TYPES.gate) {
+    const floor = gateFloorDb(range);
+    const closed = (db: number) => (floor === -Infinity ? 0 : Math.max(0, at(db + floor)));
+    const line: ShapePoint[] = [[0, closed(GATE_DB[0])], [at(threshold), closed(threshold)], [at(threshold), at(threshold)], [1, 1]];
+    return transferPicture(line, identity, null, 'The gate\u2019s curve: closed below the threshold, open above');
+  }
+  const ratio = value('ratio');
+  const line: ShapePoint[] = [];
+  for (let db = GATE_DB[0]; db <= GATE_DB[1]; db += 1) line.push([at(db), Math.max(0, at(db + expanderGainChangeDb(db, threshold, ratio, range)))]);
+  return transferPicture(line, identity, null, 'The expander\u2019s curve: input level across, output up');
+}
+
+/** The Bit Crusher's staircase, as its panel draws it: each value held until the next. */
+export function crusherDisplay(params: Record<string, number>): Display {
+  const samples = 160;
+  const line: ShapePoint[] = [];
+  let previous = 0;
+  for (let i = 0; i <= samples; i++) {
+    const x = -1 + (2 * i) / samples;
+    const y = Math.max(-1, Math.min(1, crushed(x, params)));
+    if (i > 0) line.push([(x + 1) / 2, (previous + 1) / 2]);
+    line.push([(x + 1) / 2, (y + 1) / 2]);
+    previous = y;
+  }
+  return transferPicture(line, [[0, 0], [1, 1]], 0.5, 'The bit crusher\u2019s steps: input across, output up');
+}
 
 /** The display for a Filter or EQ from its response curve: 0 dB across the middle, faint marks at 100 Hz, 1k and 10k. */
 export function responseDisplay(type: string, curve: ResponseCurve): Display {
@@ -85,6 +161,9 @@ export function displayFor(node: GraphNode, info: NodeTypeInfo | undefined): Dis
   };
   const shape = node.modulationShape && node.modulationShape.length > 0 ? node.modulationShape : null;
 
+  if (node.type === NODE_TYPES.gate || node.type === NODE_TYPES.expander) return dynamicsDisplay(node.type, (id) => value(id));
+  if (node.type === NODE_TYPES.bitcrusher)
+    return crusherDisplay(Object.fromEntries((info?.params ?? []).map((p) => [p.id, value(p.id)])));
   if (node.type === NODE_TYPES.lfo) {
     const envelope = lfoEnvelope(node);
     return {
@@ -153,8 +232,8 @@ export function displayFor(node: GraphNode, info: NodeTypeInfo | undefined): Dis
   return null;
 }
 
-const toSvg = (line: ShapePoint[]) =>
-  line.map(([x, y]) => `${(x * WIDTH).toFixed(2)},${(INSET + (1 - y) * (HEIGHT - 2 * INSET)).toFixed(2)}`).join(' ');
+const toSvg = (line: ShapePoint[], height: number) =>
+  line.map(([x, y]) => `${(x * WIDTH).toFixed(2)},${(INSET + (1 - y) * (height - 2 * INSET)).toFixed(2)}`).join(' ');
 
 export function NodeDisplay({ node, info }: { node: GraphNode; info: NodeTypeInfo | undefined }) {
   const readable = useStore((s) => s.transform[2] >= DISPLAY_MIN_ZOOM);
@@ -164,24 +243,26 @@ export function NodeDisplay({ node, info }: { node: GraphNode; info: NodeTypeInf
   return display ? <Picture display={display} /> : null;
 }
 
-/** A Filter's or EQ's response, asked of the engine as its panel does, again only when a parameter changes. */
+/** A response asked of the engine as the node's panel does, again only when a parameter changes. */
 function ResponseDisplay({ node, info }: { node: GraphNode; info: NodeTypeInfo | undefined }) {
   const params = Object.fromEntries((info?.params ?? []).map((p) => [p.id, node.params[p.id] ?? p.default]));
   const curve = useResponse(node.type, params);
-  return curve ? <Picture display={responseDisplay(node.type, curve)} /> : null;
+  if (!curve) return null;
+  return <Picture display={hasTransferResponse(node.type) ? transferDisplay(node.type, curve) : responseDisplay(node.type, curve)} />;
 }
 
 function Picture({ display }: { display: Display }) {
   const { shape } = display;
-  const y = (level: number) => INSET + (1 - level) * (HEIGHT - 2 * INSET);
-  const line = toSvg(shape.line);
+  const height = display.transfer ? TRANSFER_HEIGHT : HEIGHT;
+  const y = (level: number) => INSET + (1 - level) * (height - 2 * INSET);
+  const line = toSvg(shape.line, height);
   const floor = y(shape.zero ?? 0);
   const first = shape.line[0]?.[0] ?? 0;
   const last = shape.line[shape.line.length - 1]?.[0] ?? 1;
   return (
     <svg
-      className={`node-display${display.tone === 'audio' ? ' audio' : ''}`}
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      className={`node-display${display.tone === 'audio' ? ' audio' : ''}${display.transfer ? ' transfer' : ''}`}
+      viewBox={`0 0 ${WIDTH} ${height}`}
       preserveAspectRatio="none"
       role="img"
       aria-label={display.label}
@@ -189,12 +270,12 @@ function Picture({ display }: { display: Display }) {
       <title>{display.label}</title>
       {shape.zero !== null && <line className="node-display-zero" x1={0} x2={WIDTH} y1={y(shape.zero)} y2={y(shape.zero)} />}
       {shape.marks.map((mark) => (
-        <line key={mark} className="node-display-mark" x1={mark * WIDTH} x2={mark * WIDTH} y1={0} y2={HEIGHT} />
+        <line key={mark} className="node-display-mark" x1={mark * WIDTH} x2={mark * WIDTH} y1={0} y2={height} />
       ))}
       {display.fill && line && (
         <polygon className="node-display-fill" points={`${line} ${(last * WIDTH).toFixed(2)},${floor} ${(first * WIDTH).toFixed(2)},${floor}`} />
       )}
-      {display.behind && <polyline className="node-display-behind" points={toSvg(display.behind)} />}
+      {display.behind && <polyline className="node-display-behind" points={toSvg(display.behind, height)} />}
       <polyline className="node-display-line" points={line} />
     </svg>
   );
