@@ -36,6 +36,10 @@ export interface Layout {
   timeDisplay: 'bars' | 'time';
   /** The notice about a Linux desktop that takes Alt+drag was dismissed (AltDragNotice.tsx). */
   altDragNoticeSeen: boolean;
+  /** Whether the Oscillator's wave shows its table as a landscape (3D) or the cycle it plays (2D): on its graph node,
+      and in its panel. A click on the wave switches. */
+  oscillatorNode3d: boolean;
+  oscillatorPanel3d: boolean;
 }
 
 export const LIMITS = {
@@ -61,6 +65,8 @@ const DEFAULTS: Layout = {
   compressorSpan: 4,
   timeDisplay: 'bars',
   altDragNoticeSeen: false,
+  oscillatorNode3d: false,
+  oscillatorPanel3d: true,
 };
 
 const STORAGE_KEY = 'dawg.layout';
@@ -102,6 +108,7 @@ export const layout = {
   setDockHeight: (height: number) => useLayout.setState({ dockHeight: clamp(height, LIMITS.dock) }),
   setGraphDirection: (graphDirection: GraphDirection) => useLayout.setState({ graphDirection }),
   setGraphSnap: (graphSnap: boolean) => useLayout.setState({ graphSnap }),
+  toggleOscillator3d: (where: 'oscillatorNode3d' | 'oscillatorPanel3d') => useLayout.setState((s) => ({ [where]: !s[where] })),
   setGraphSignalOnly: (graphSignalOnly: boolean) => useLayout.setState({ graphSignalOnly }),
   /** Collapses a card in the device strip or opens it again. Only the latest are remembered, so the list can't grow without end. */
   toggleDeviceCollapsed: (key: string) =>

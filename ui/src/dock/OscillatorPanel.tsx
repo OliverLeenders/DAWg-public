@@ -4,6 +4,7 @@ import * as bridge from '../bridge/bridge';
 import { PATHS_MIME } from '../arrangement/importAudio';
 import { LfoShapeEditor } from '../graph/LfoShapeEditor';
 import { formatParam } from '../graph/params';
+import { layout, useLayout } from '../store/layoutStore';
 import { dispatch, projectActions, reportError, useDawg } from '../store/store';
 import { IconButton } from '../ui/controls';
 import { ChoiceSlot, Knob, ParamField, SlotToggle } from './Knob';
@@ -11,6 +12,7 @@ import type { PanelProps } from './panels';
 import { basicShapeAt, snapPosition, TABLES, waveShapeOf } from './oscillatorWave';
 import { Section } from './Section';
 import { useParam } from './useParam';
+import { WaveCycle } from './WaveCycle';
 import { WavetableLandscape } from './WavetableLandscape';
 
 // The Oscillator's panel (docs/design/phase12-voice-scope.md), dense the way a synth's oscillator is: a picture of the
@@ -92,38 +94,45 @@ export function OscillatorPanel({ track, node, info }: PanelProps) {
   );
 }
 
-/** A built-in table as a landscape, the cycle its Position plays across it, which a drag across sets the Position of. */
+/** A built-in table as a landscape with the cycle its Position plays across it (3D), or that cycle alone (2D): a drag
+    across sets the Position, and a click switches between the two. */
 function OscillatorWave({ track, node, info }: PanelProps) {
   const param = (id: string) => info.params.find((p) => p.id === id)!;
   const shape = waveShapeOf(node.params);
   const positionParam = param('position');
   const position = useParam(track, node, positionParam);
   const fileTable = !!node.fileId;
-  const drag = useRef<{ x: number; value: number; fine: boolean; last: number } | null>(null);
+  const drag = useRef<{ x: number; value: number; fine: boolean; last: number; moved: boolean } | null>(null);
+  const landscape = useLayout((s) => s.oscillatorPanel3d);
   // The value being dragged shows at once, before the engine has it.
   const shown = { ...shape, position: position.value };
   const pure = shown.table === TABLES.basic ? basicShapeAt(shown.position) : undefined;
   const label = fileTable
     ? `File wavetable · ${formatParam(positionParam, shown.position)}`
     : (pure?.name ?? `${positionParam.name} ${formatParam(positionParam, shown.position)}`);
-  const end = () => {
-    if (!drag.current) return;
+  const end = (released: boolean) => {
+    const d = drag.current;
+    if (!d) return;
     drag.current = null;
     position.end();
+    // A press let go where it was is a click.
+    if (released && !d.moved) layout.toggleOscillator3d('oscillatorPanel3d');
   };
 
   return (
     <div
       className="osc-wave draggable"
-      title="Drag across to change the Position (Shift: fine), double-click to reset"
+      title={`Drag across to change the Position (Shift: fine); click for ${landscape ? 'the cycle it plays (2D)' : 'its table as a landscape (3D)'}`}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { x: e.clientX, value: position.value, fine: e.shiftKey, last: position.value };
+        drag.current = { x: e.clientX, value: position.value, fine: e.shiftKey, last: position.value, moved: false };
         position.begin();
       }}
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d) return;
+        if (!d.moved && Math.abs(e.clientX - d.x) < 3) return;
+        d.moved = true;
         if (e.shiftKey !== d.fine) Object.assign(d, { x: e.clientX, value: d.last, fine: e.shiftKey });
         const span = e.currentTarget.getBoundingClientRect().width * (d.fine ? 10 : 1);
         const { min, max } = positionParam;
@@ -131,12 +140,11 @@ function OscillatorWave({ track, node, info }: PanelProps) {
         d.last = next;
         position.drag(fileTable ? next : snapPosition(shown.table, next));
       }}
-      onPointerUp={end}
-      onPointerCancel={end}
-      onLostPointerCapture={end}
-      onDoubleClick={() => position.set(positionParam.default)}
+      onPointerUp={() => end(true)}
+      onPointerCancel={() => end(false)}
+      onLostPointerCapture={() => end(false)}
     >
-      {!fileTable && <WavetableLandscape shape={shown} />}
+      {!fileTable && (landscape ? <WavetableLandscape shape={shown} /> : <WaveCycle node={node} position={shown.position} className="osc-wave-cycle" />)}
       <span className={`osc-wave-label ${fileTable ? '' : 'left'}`}>{label}</span>
     </div>
   );

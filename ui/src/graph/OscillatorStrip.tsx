@@ -1,18 +1,17 @@
 import { useRef } from 'react';
-import { TICKS_PER_BEAT, type GraphNode, type NodeTypeInfo, type Track } from '../bridge/protocol';
-import { snapPosition, TABLES, waveCycle, waveShapeOf } from '../dock/oscillatorWave';
+import type { GraphNode, NodeTypeInfo, Track } from '../bridge/protocol';
+import { snapPosition, TABLES, waveShapeOf } from '../dock/oscillatorWave';
 import { useParam } from '../dock/useParam';
-import { evaluateCurve } from '../pianoroll/geometry';
+import { WaveCycle } from '../dock/WaveCycle';
+import { WavetableLandscape } from '../dock/WavetableLandscape';
 import { dispatch, newGestureId } from '../store/store';
+import { layout, useLayout } from '../store/layoutStore';
 import { paramApplies } from './lfo';
-import { SINE } from './LfoShapeEditor';
 import { formatParam } from './params';
 
 // The Oscillator's few controls on its graph node (docs/design/voice-instrument-roadmap.md, C8): its table on a chip
 // in the header, the cycle it plays with Position on a slider beside it, and Pitch and Level below. The rest is in
 // its panel.
-
-const POINTS = 64;
 
 /** The table's name on the node's header: a click steps to the next table (Shift: the one before). A loaded file
     plays instead of the tables, so the chip only names it. */
@@ -46,26 +45,18 @@ export function OscillatorTableChip({ trackId, node, info }: { trackId: number; 
   );
 }
 
-/** One cycle of what the oscillator plays: its table's frame at its Position, or its drawn cycle. */
-function cycleOf(node: GraphNode, position: number): number[] | undefined {
-  if (node.fileId) return undefined;
-  const shape = { ...waveShapeOf(node.params), position };
-  if (shape.table !== TABLES.drawn) return waveCycle(shape, POINTS);
-  const points = node.modulationShape && node.modulationShape.length > 0 ? node.modulationShape : SINE;
-  return Array.from({ length: POINTS }, (_, i) => evaluateCurve(points, (i / POINTS) * TICKS_PER_BEAT, 0));
-}
-
-/** The cycle, and Position on a slider to its right: drag it up and down (Shift: fine), double-click to reset. */
+/** The wave, and Position on a slider to its right: drag it up and down (Shift: fine), double-click to reset. A click
+    on the wave switches between the cycle it plays (2D) and its table as a landscape (3D). */
 export function OscillatorStrip({ track, node, info }: { track: Track; node: GraphNode; info: NodeTypeInfo }) {
   const positionParam = info.params.find((p) => p.id === 'position')!;
   const position = useParam(track, node, positionParam);
   const applies = paramApplies(node, 'position');
   const drag = useRef<{ y: number; value: number; fine: boolean; last: number } | null>(null);
   const table = Math.round(node.params.table ?? TABLES.basic);
-  const values = cycleOf(node, position.value);
-  const path = values
-    ? [...values, values[0]].map((v, i) => `${i ? 'L' : 'M'}${((i / POINTS) * 100).toFixed(2)} ${(15 - v * 13).toFixed(2)}`).join('')
-    : '';
+  const wants3d = useLayout((s) => s.oscillatorNode3d);
+  // Only a built-in table has frames to show as a landscape.
+  const landscape = wants3d && !node.fileId && table !== TABLES.drawn;
+  const pressed = useRef<{ x: number; y: number } | null>(null);
   const share = (position.value - positionParam.min) / (positionParam.max - positionParam.min);
   const end = () => {
     if (!drag.current) return;
@@ -74,11 +65,23 @@ export function OscillatorStrip({ track, node, info }: { track: Track; node: Gra
   };
 
   return (
-    <div className="osc-node-strip">
-      <svg className="osc-node-wave" viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="The cycle it plays">
-        <line x1={0} x2={100} y1={15} y2={15} className="osc-node-zero" />
-        {values ? <path d={path} className="osc-node-line" /> : <text x={50} y={19} className="osc-node-file">File</text>}
-      </svg>
+    <div className={`osc-node-strip ${landscape ? 'landscape' : ''}`}>
+      <div
+        className="osc-node-wave"
+        title={wants3d ? 'Click for the cycle it plays (2D)' : 'Click for its table as a landscape (3D)'}
+        onPointerDown={(e) => (pressed.current = { x: e.clientX, y: e.clientY })}
+        onClick={(e) => {
+          // A click, not the end of dragging the node.
+          const at = pressed.current;
+          if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) < 4) layout.toggleOscillator3d('oscillatorNode3d');
+        }}
+      >
+        {landscape ? (
+          <WavetableLandscape shape={{ ...waveShapeOf(node.params), position: position.value }} />
+        ) : (
+          <WaveCycle node={node} position={position.value} />
+        )}
+      </div>
       <div
         className={`osc-node-position nodrag nowheel ${applies ? '' : 'disabled'}`}
         role="slider"
