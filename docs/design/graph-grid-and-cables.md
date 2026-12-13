@@ -69,6 +69,19 @@ sets or clears them, as one undo step per gesture. The project file stores `bend
 projects load as they are (DAWg has no projects to stay compatible with yet). Components and voice graphs use the
 same `Connection` and get the same editing.
 
+### Layout
+
+**(G10) Only the signal path sets the columns; the modulation sources go in a band beside it.** ELK puts a node after
+everything that feeds it, so a modulation cable pushed its target a column on: of three oscillators in parallel, the
+one an LFO modulates landed a column after the others. Layout now runs ELK on the signal path alone (the nodes with
+an audio or notes output, and the cables among them; FM is audio, so a modulating oscillator stays a column ahead of
+the one it modulates). The modulation sources (nodes whose every output is a modulation output: LFO, ADSR, Random,
+Curve, Slew, ...) are laid out in their groups (a source into a utility, say), and the groups put in a band before
+the signal path across the flow: above it left to right, left of it top to bottom, 70 px from it. Each group ends
+50 px ahead of the first node it modulates, in that order, 50 px apart. Cables between the band and the path get no
+bends: the graph's router draws them, around the nodes (G7's `routing.ts`). Within a column, nodes line up on the
+column's start (`elk.alignment` LEFT, or TOP when vertical) rather than centring by size.
+
 ## 3. Not now
 
 * Reroute dots as nodes of their own (Blender's, Unreal's): they would put nodes without audio in the model; bends do

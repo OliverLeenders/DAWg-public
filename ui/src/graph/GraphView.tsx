@@ -598,7 +598,13 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
   const arrange = async () => {
     const measured = measureNodes();
     const vertical = direction === 'vertical';
-    const result = snapLayout(await layoutGraph(graph, measured, vertical), measured, Object.values(graph.connections), useLayout.getState().graphSnap);
+    // The modulation sources go in a band of their own (G10): nodes whose every output is a modulation output.
+    const inBand = (id: number) => {
+      const node = graph.nodes[String(id)];
+      const outputs = (node && infoOf(track.id, node, types, statuses, inside)?.outputs) || [];
+      return outputs.length > 0 && outputs.every((o) => o.type === 'modulation');
+    };
+    const result = snapLayout(await layoutGraph(graph, measured, vertical, inBand), measured, Object.values(graph.connections), useLayout.getState().graphSnap);
     // Layout's routes become the cables' bends, in the same undo step as the positions, so they outlast a reload (G7).
     const routed: Command[] = Object.values(graph.connections).flatMap((c): Command[] => {
       const route = result.routes.get(edgeId(c)) ?? [];

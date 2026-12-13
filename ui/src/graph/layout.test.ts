@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, type Connection, type GraphNode, type NodeTypeInfo, type TrackGraph } from '../bridge/protocol';
 import { curveHits, routeAround, routeHits } from './routing';
-import { cableId, chipFacing, chipSpot, layoutGraph, routedPath, signalOrder, type MeasuredNode } from './layout';
+import { BAND_GAP, bandGroups, cableId, chipFacing, chipSpot, layoutGraph, routedPath, signalOrder, type MeasuredNode } from './layout';
 import { connectionProblem, feedbackChips } from './validate';
 import { focusOf } from './focus';
 
@@ -209,5 +209,57 @@ describe('focus', () => {
     expect([...focus.nodes].sort()).toEqual([1, 2, 3]);
     expect(focus.cables.has('1:0>2:0')).toBe(true);
     expect(focus.cables.has('4:0>5:0')).toBe(false);
+  });
+});
+
+describe('the modulation band', () => {
+  // A voice: notes (1) into three oscillators (2, 3, 4) and two modulation sources (5, an LFO, into a Slew 7; 6, an
+  // envelope), the oscillators into a mixer (8), then a filter (9). The LFO, through the Slew, modulates oscillator 2;
+  // the envelope modulates the filter. Oscillators of two widths.
+  const voice = graphOf(
+    [1, 2, 3, 4, 5, 6, 7, 8, 9].map((id) => node(id)),
+    [cable(1, 2), cable(1, 3), cable(1, 4), cable(1, 5), cable(1, 6), cable(5, 7), cable(7, 2, 1), cable(2, 8), cable(3, 8), cable(4, 8), cable(8, 9), cable(6, 9, 1)],
+  );
+  const band = new Set([5, 6, 7]);
+  const sized = (vertical: boolean) =>
+    measure(voice, vertical).map((m) => (m.id === 3 ? { ...m, ...(vertical ? { height: 120 } : { width: 200 }) } : m));
+
+  for (const vertical of [false, true]) {
+    it(`keeps parallel nodes in one column and the sources before the path (${vertical ? 'top to bottom' : 'left to right'})`, async () => {
+      const along = (p: { x: number; y: number }) => (vertical ? p.y : p.x);
+      const across = (p: { x: number; y: number }) => (vertical ? p.x : p.y);
+      const measured = sized(vertical);
+      const layout = await layoutGraph(voice, measured, vertical, (id) => band.has(id));
+      const at = (id: number) => layout.positions.get(id)!;
+      // The oscillators start their column together, though one is modulated and one is larger.
+      expect(along(at(2))).toBe(along(at(3)));
+      expect(along(at(3))).toBe(along(at(4)));
+      // The band lies before the signal path across the flow, by the gap at least.
+      const depthOf = (id: number) => (vertical ? measured.find((m) => m.id === id)!.width : measured.find((m) => m.id === id)!.height);
+      const bandEnd = Math.max(...[5, 6, 7].map((id) => across(at(id)) + depthOf(id)));
+      const pathStart = Math.min(...[1, 2, 3, 4, 8, 9].map((id) => across(at(id))));
+      expect(pathStart - bandEnd).toBeGreaterThanOrEqual(BAND_GAP - 1e-6);
+      // The LFO runs into its Slew, which ends ahead of the oscillator it modulates; the envelope's group ends ahead of
+      // the filter and after the LFO's.
+      expect(along(at(5))).toBeLessThan(along(at(7)));
+      expect(along(at(7))).toBeLessThan(along(at(2)));
+      expect(along(at(6))).toBeGreaterThan(along(at(7)));
+      // Nothing starts before the margin.
+      for (const p of layout.positions.values()) expect(Math.min(p.x, p.y)).toBeGreaterThanOrEqual(80);
+      // Cables between the band and the path are left to the graph's router.
+      expect(layout.routes.has(cableId(cable(7, 2, 1)))).toBe(false);
+      expect(layout.routes.has(cableId(cable(5, 7)))).toBe(true);
+    });
+  }
+
+  it('groups the band by the cables among its nodes', () => {
+    expect(bandGroups(voice, band)).toEqual([[5, 7], [6]]);
+  });
+
+  it('lays out as before with no band', async () => {
+    const measured = measure(voice);
+    const without = await layoutGraph(voice, measured, false);
+    expect(Math.min(...[...without.positions.values()].map((p) => p.x))).toBeGreaterThanOrEqual(80);
+    expect(without.routes.has(cableId(cable(7, 2, 1)))).toBe(true);
   });
 });
