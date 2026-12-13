@@ -19,6 +19,7 @@ import { ui } from '../store/uiStore';
 import { paramTaper } from './params';
 import { FOLD_TITLE, isFolded, isMono, portChannels, portTitle, PORT_WIDTHS } from './widths';
 import { BandSplitView } from './BandSplitView';
+import { hasDisplay, NodeDisplay } from './NodeDisplay';
 
 // One node on the graph canvas (docs/design/phase8-node-graph.md, G8): a header coloured by category with the
 // name, bypass and (for plugins) the editor button; ports on the edges, coloured by type; latency and plugin
@@ -547,6 +548,7 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
         />
       </div>
       {node.type === NODE_TYPES.busOutput && owner === undefined && <OutputTarget trackId={trackId} node={node} />}
+      {hasDisplay(node.type) && <NodeDisplay node={node} info={info} />}
       {node.type === NODE_TYPES.bandSplit && <BandSplitView trackId={trackId} node={node} info={info} />}
       {exposed.length > 0 && (
         <div className="graph-exposed-list">

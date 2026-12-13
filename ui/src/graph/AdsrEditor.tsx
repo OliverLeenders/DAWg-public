@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { GraphNode, NodeTypeInfo, Track } from '../bridge/protocol';
 import { useParam } from '../dock/useParam';
-import { FREE_SHAPE } from '../pianoroll/curveEditing';
-import { evaluateCurve } from '../pianoroll/geometry';
+import { adsrLine, adsrSegments, adsrStages, type AdsrSegment } from './modShapes';
 import { fromPosition, toPosition } from './params';
 
 // The ADSR's envelope as an editable graph (docs/design/modulation.md, M3). The corners set the times and the sustain
@@ -15,14 +14,6 @@ import { fromPosition, toPosition } from './params';
 
 /** Keep the curve and its markers clear of the canvas edges, in px. */
 const PAD = 8;
-/** Share of the plot width for each of attack, decay and release at their longest. */
-const SLOT = 0.27;
-/** Share of the plot width for the sustain plateau. */
-const HOLD = 1 - 3 * SLOT;
-/** Share, before narrowing, for the delay and for the hold at their longest. */
-const STAGE_SLOT = 0.15;
-/** Samples drawn per segment. */
-const SAMPLES = 48;
 
 const HINT =
   'Drag a corner to change its time or the sustain level; drag a curve handle freely inside its segment; double-click ' +
@@ -31,7 +22,7 @@ const HINT =
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
 type Corner = 'attack' | 'decay' | 'sustain' | 'release';
-type Segment = 'attack' | 'decay' | 'release';
+type Segment = AdsrSegment;
 
 export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNode; info: NodeTypeInfo }) {
   const param = (id: string) => info.params.find((p) => p.id === id)!;
@@ -78,26 +69,30 @@ export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNod
 
   const plot = Math.max(1, size.width - 2 * PAD);
   const height = Math.max(1, size.height - 2 * PAD);
-  const delayShare = delay.value > 0 ? STAGE_SLOT * toPosition(delayParam, delay.value) : 0;
-  const holdShare = hold.value > 0 ? STAGE_SLOT * toPosition(holdParam, hold.value) : 0;
-  const width = plot / (1 + delayShare + holdShare);
-  const slot = SLOT * width;
+  // The stages' ends and the envelope's line come from modShapes, which the graph node's display shares.
+  const stages = adsrStages({
+    delay: delay.value > 0 ? toPosition(delayParam, delay.value) : 0,
+    attack: toPosition(attackParam, attack.value),
+    hold: hold.value > 0 ? toPosition(holdParam, hold.value) : 0,
+    decay: toPosition(decayParam, decay.value),
+    release: toPosition(releaseParam, release.value),
+  });
+  const toX = (fraction: number) => PAD + fraction * plot;
+  const slot = stages.slot * plot;
   const toY = (level: number) => PAD + (1 - level) * height;
   const fromY = (y: number) => Math.max(0, Math.min(1, 1 - (y - PAD) / height));
 
   const level = Math.max(0, Math.min(1, sustain.value / 100));
-  const delayX = PAD + delayShare * width;
-  const attackX = delayX + slot * toPosition(attackParam, attack.value);
-  const topX = attackX + holdShare * width;
-  const decayX = topX + slot * toPosition(decayParam, decay.value);
-  const holdX = decayX + HOLD * width;
-  const releaseX = holdX + slot * toPosition(releaseParam, release.value);
+  const delayX = toX(stages.delay);
+  const attackX = toX(stages.attack);
+  const topX = toX(stages.top);
+  const decayX = toX(stages.decay);
+  const holdX = toX(stages.hold);
+  const releaseX = toX(stages.release);
 
-  const segments: Record<Segment, { x0: number; x1: number; from: number; to: number }> = {
-    attack: { x0: delayX, x1: attackX, from: 0, to: 1 },
-    decay: { x0: topX, x1: decayX, from: 1, to: level },
-    release: { x0: holdX, x1: releaseX, from: level, to: 0 },
-  };
+  const segments = Object.fromEntries(
+    Object.entries(adsrSegments(stages, level)).map(([name, segment]) => [name, { ...segment, x0: toX(segment.x0), x1: toX(segment.x1) }]),
+  ) as Record<Segment, { x0: number; x1: number; from: number; to: number }>;
   // A segment's handle in fractions of its rectangle, and on the canvas.
   const handleOf = (segment: Segment) => ({
     time: clamp01(handles[segment].time.value / 100),
@@ -108,11 +103,6 @@ export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNod
     const handle = handleOf(segment);
     return { x: x0 + (x1 - x0) * handle.time, y: toY(from + (to - from) * handle.level) };
   };
-  const levelAt = (segment: Segment, progress: number) => {
-    const { from, to } = segments[segment];
-    const handle = handleOf(segment);
-    return evaluateCurve([[0, from, FREE_SHAPE, 0, handle.time, handle.level], [1, to, 0, 0]], progress, from);
-  };
   const corners: Record<Corner, { x: number; y: number }> = {
     attack: { x: attackX, y: toY(1) },
     decay: { x: decayX, y: toY(level) },
@@ -120,17 +110,8 @@ export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNod
     release: { x: releaseX, y: toY(0) },
   };
 
-  const points: string[] = [`${PAD} ${toY(0)}`, `${delayX} ${toY(0)}`];
-  const sample = (segment: Segment) => {
-    const { x0, x1 } = segments[segment];
-    for (let i = 1; i <= SAMPLES; i++) points.push(`${x0 + ((x1 - x0) * i) / SAMPLES} ${toY(levelAt(segment, i / SAMPLES))}`);
-  };
-  sample('attack');
-  points.push(`${topX} ${toY(1)}`);
-  sample('decay');
-  points.push(`${holdX} ${toY(level)}`);
-  sample('release');
-  const path = `M ${points.join(' L ')}`;
+  const line = adsrLine(stages, level, { attack: handleOf('attack'), decay: handleOf('decay'), release: handleOf('release') });
+  const path = `M ${line.map(([x, y]) => `${toX(x)} ${toY(y)}`).join(' L ')}`;
   const fill = `${path} L ${releaseX} ${toY(0)} L ${PAD} ${toY(0)} Z`;
 
   const position = (e: ReactPointerEvent<SVGElement>) => {
@@ -194,7 +175,7 @@ export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNod
       >
         <title>{HINT}</title>
         <line x1={PAD} y1={toY(0)} x2={PAD + plot} y2={toY(0)} className="adsr-grid" />
-        {[...(delayShare > 0 ? [delayX] : []), attackX, ...(holdShare > 0 ? [topX] : []), decayX, holdX].map((x, index) => (
+        {[...(stages.hasDelay ? [delayX] : []), attackX, ...(stages.hasHold ? [topX] : []), decayX, holdX].map((x, index) => (
           <line key={index} x1={x} y1={PAD} x2={x} y2={toY(0)} className="adsr-grid" />
         ))}
         <path d={fill} className="adsr-fill" />

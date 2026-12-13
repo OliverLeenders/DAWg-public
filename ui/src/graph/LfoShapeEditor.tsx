@@ -24,7 +24,7 @@ const cycle = TICKS_PER_BEAT;
  * point allows (within 1.3 %). The same curve as lfoSineShape in engine/include/dawg/Modulation.h, which an LFO with
  * no shape plays.
  */
-const SINE: CurvePoint[] = [
+export const SINE: CurvePoint[] = [
   [0, 0, 3, 0, 0.6005, 0.984],
   [cycle / 4, 1, 3, 0, 0.3995, 0.016],
   [cycle / 2, 0, 3, 0, 0.6005, 0.984],

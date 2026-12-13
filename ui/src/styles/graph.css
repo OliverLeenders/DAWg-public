@@ -127,6 +127,15 @@
 .tone-left { --tone: var(--tone-left); } .tone-right { --tone: var(--tone-right); } .tone-dry { --tone: var(--tone-dry); }
 .graph-handle.audio[class*='tone-'] { background: var(--tone); }
 .graph-handle.audio.mono[class*='tone-'] { background: var(--bg-panel); border-color: var(--tone); }
+/* A node's small picture of what it does (docs/design/node-displays.md): a modulation shape in --mod on the display well,
+   its zero line and marks faint. */
+.node-display { display: block; width: calc(100% - 12px); height: 30px; margin: 2px 6px 6px; border-radius: var(--radius); background: var(--lcd); overflow: hidden; }
+.node-display polyline, .node-display line, .node-display polygon { vector-effect: non-scaling-stroke; }
+.node-display-line { fill: none; stroke: var(--mod); stroke-width: 1.5; stroke-linejoin: round; }
+.node-display-behind { fill: none; stroke: var(--text-faint); stroke-width: 1; stroke-dasharray: 2 2; }
+.node-display-fill { fill: color-mix(in srgb, var(--mod) 18%, transparent); stroke: none; }
+.node-display-zero { stroke: var(--border-strong); stroke-width: 1; }
+.node-display-mark { stroke: var(--text-faint); stroke-width: 1; stroke-dasharray: 2 2; }
 .band-split-view { display: block; width: calc(100% - 12px); height: 22px; margin: 2px 6px 6px; border-radius: var(--radius); overflow: hidden; }
 .band-split-band { fill: var(--tone); opacity: 0.28; }
 .band-split-crossover { stroke: var(--text); stroke-width: 1; opacity: 0.7; vector-effect: non-scaling-stroke; }
