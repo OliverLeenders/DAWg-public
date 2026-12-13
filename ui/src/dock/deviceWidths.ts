@@ -22,6 +22,7 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.delay]: { initial: 300, min: 300 },
   [NODE_TYPES.limiter]: { initial: 260, min: 200 },
   [NODE_TYPES.utility]: { initial: 260, min: 200 },
+  [NODE_TYPES.spectrogram]: { initial: 880, min: 560 },
   [NODE_TYPES.feedback]: { initial: 340, min: 320 },
   [NODE_TYPES.adsr]: { initial: 320, min: 200 },
   [NODE_TYPES.lfo]: { initial: 420, min: 320 },

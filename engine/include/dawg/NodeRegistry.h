@@ -123,6 +123,12 @@ inline constexpr const char* expander = "dawg.expander";
 inline constexpr const char* utility = "dawg.utility";
 
 /**
+    A time-frequency analyser that passes its input through: a reassigned spectrogram or a scrolling waveform in its
+    panel (docs/design/spectrogram.md).
+*/
+inline constexpr const char* spectrogram = "dawg.spectrogram";
+
+/**
     Four stereo inputs, each with a gain, summed.
 */
 inline constexpr const char* mix = "dawg.mix";
@@ -409,7 +415,8 @@ inline constexpr const char* pluginEffect = "dawg.pluginEffect";
 /**
     Returns true for the node types a voice graph may hold (docs/design/phase12-voice-scope.md, V6): the built-in
     sources, effects and utilities, Faust, and its two fixed nodes. Plugins and the nodes that belong to a track
-    (sequencer, audio player, mix input, track output, instruments) are not allowed.
+    (sequencer, audio player, mix input, track output, instruments) are not allowed, nor is the Spectrogram (an
+    analyser of a track's signal, docs/design/spectrogram.md, S1).
 
     @param type  A node type identifier.
     @return      True if the type can run per voice.
@@ -418,7 +425,8 @@ inline constexpr const char* pluginEffect = "dawg.pluginEffect";
 {
     return ! isPlugin (type) && type != sequencer && type != audioPlayer && type != mixInput && type != trackOutput
            && type != mpeSynth && type != sampler && type != drumSynth && type != voiceInstrument
-           && type != convolutionReverb && type != macros && type != busOutput && ! isMidiEffect (type);
+           && type != convolutionReverb && type != macros && type != busOutput && type != spectrogram
+           && ! isMidiEffect (type);
 }
 
 /**

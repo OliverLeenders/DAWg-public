@@ -917,6 +917,26 @@ public:
     */
     void read (std::span<float> left, std::span<float> right) const noexcept;
 
+    /**
+        Copies the frames written since `position`, oldest first, for an analyser that needs every frame (the
+        Spectrogram, docs/design/spectrogram.md). If more were written than the ring or the spans hold, the oldest of
+        them are skipped.
+
+        @param position  The count of frames written when the caller last read; moved on to the count now. A position
+                         ahead of the ring's count (a new ring) starts from the count now.
+        @param left      Receives the left channel; at most its size is copied.
+        @param right     Receives the right channel; the same size as left.
+        @return          How many frames were copied.
+        @note  Message thread.
+    */
+    size_t readSince (size_t& position, std::span<float> left, std::span<float> right) const noexcept;
+
+    /**
+        Returns how many frames have been written since the ring was made.
+        @note  Any thread.
+    */
+    [[nodiscard]] size_t written() const noexcept { return m_written.load (std::memory_order_acquire); }
+
 private:
     std::unique_ptr<std::atomic<float>[]> m_left;  // NOLINT(modernize-avoid-c-arrays): atomics cannot live in a vector
     std::unique_ptr<std::atomic<float>[]> m_right; // NOLINT(modernize-avoid-c-arrays)

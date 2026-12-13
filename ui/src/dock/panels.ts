@@ -25,6 +25,7 @@ import { StepSequencerPanel } from './StepSequencerPanel';
 import { ChorusPanel, FlangerPanel, PhaserPanel } from './ModulationEffectPanels';
 import { SamplerPanel } from './SamplerPanel';
 import { SaturatorPanel } from './SaturatorPanel';
+import { SpectrogramPanel } from './SpectrogramPanel';
 import { UtilityPanel } from './UtilityPanel';
 import { VoiceInstrumentPanel } from './VoiceInstrumentPanel';
 import { WaveshaperPanel } from './WaveshaperPanel';
@@ -54,6 +55,7 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.gate]: GatePanel,
   [NODE_TYPES.expander]: GatePanel,
   [NODE_TYPES.utility]: UtilityPanel,
+  [NODE_TYPES.spectrogram]: SpectrogramPanel,
   [NODE_TYPES.loopReverb]: LoopReverbPanel,
   [NODE_TYPES.convolutionReverb]: ConvolutionReverbPanel,
   [NODE_TYPES.chorus]: ChorusPanel,

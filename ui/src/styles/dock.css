@@ -450,6 +450,26 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 @container (height < 176px) {
   .bitcrusher-sections { grid-template-columns: none; grid-auto-flow: column; }
 }
+.spectrogram-panel .panel-main { flex: 1 1 auto; min-width: 240px; display: flex; flex-direction: column; gap: var(--space-2); }
+.spectrogram-header { display: flex; align-items: center; gap: var(--space-4); font-size: var(--text-xs); color: var(--text-dim); min-width: 0; }
+.spectrogram-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.spectrogram-legend { flex: none; display: flex; align-items: center; gap: var(--space-2); font-family: var(--mono); }
+.spectrogram-legend-bar { width: 72px; height: 8px; border-radius: var(--radius-s); }
+.spectrogram-plot { position: relative; flex: 1 1 0; min-height: 0; }
+.spectrogram-plot .panel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+.spectrogram-tooltip {
+  position: absolute; pointer-events: none; display: flex; flex-direction: column; gap: 1px; padding: var(--space-2) 7px;
+  background: color-mix(in srgb, var(--bg-float) 92%, transparent); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  font-family: var(--mono); font-size: var(--text-s); color: var(--text); white-space: nowrap;
+}
+.spectrogram-tooltip-title { font-weight: 600; color: var(--accent-ink); }
+.spectrogram-sections { flex: none; display: grid; grid-template-columns: auto auto; gap: var(--space-5) var(--space-7); align-content: start; }
+.spectrogram-sections > .panel-section { min-width: max-content; }
+.spectrogram-sections > .panel-section:first-child:not(:only-child) { grid-column: 1 / -1; }
+@container (height < 176px) {
+  .spectrogram-sections { grid-template-columns: none; grid-auto-flow: column; }
+  .spectrogram-sections > .panel-section:first-child:not(:only-child) { grid-column: auto; }
+}
 .waveshaper-panel .panel-main { flex: 1 1 auto; min-width: 120px; }
 .waveshaper-panel .panel-sections { flex: none; }
 .waveshaper-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
