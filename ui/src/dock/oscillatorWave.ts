@@ -48,9 +48,6 @@ export function builtinSample(table: number, frame: number, t: number) {
   return 2 * frac(t * (1 + 7 * f)) - 1;
 }
 
-/** The frame a wavetable's Position (0..100 %) plays. */
-export const frameAt = (position: number) => Math.round((Math.min(100, Math.max(0, position)) / 100) * (BUILTIN_FRAMES - 1));
-
 /** The Basic table's pure shape at a Position, if it stands on one. */
 export const basicShapeAt = (position: number) => BASIC_SHAPES.find((s) => Math.abs(s.position - position) < 0.01);
 
@@ -94,14 +91,19 @@ export function waveShapeOf(params: Record<string, number | undefined>): WaveSha
 }
 
 /**
- * `count` values of one cycle of a built-in table's frame, -1..1, with the phase distortion and the fold the engine
- * applies. `frame` is its Position's by default. The drawn cycle isn't drawn here: its curve editor is its picture.
+ * `count` values of one cycle of a built-in table, -1..1, with the phase distortion and the fold the engine applies:
+ * of `frame`, or else what its Position plays, the two frames either side crossfaded as the engine does. The drawn
+ * cycle isn't drawn here: its curve editor is its picture.
  */
-export function waveCycle(shape: WaveShape, count: number, frame = frameAt(shape.position)): number[] {
+export function waveCycle(shape: WaveShape, count: number, frame?: number): number[] {
+  const x = frame ?? (Math.min(100, Math.max(0, shape.position)) / 100) * (BUILTIN_FRAMES - 1);
+  const from = Math.min(Math.floor(x), BUILTIN_FRAMES - 2);
+  const mix = x - from;
   const values: number[] = [];
   for (let i = 0; i < count; i++) {
     const t = distortPhase(i / count, shape.phaseDistortion);
-    values.push(fold(builtinSample(shape.table, frame, t), shape.fold));
+    const sample = (1 - mix) * builtinSample(shape.table, from, t) + (mix > 0 ? mix * builtinSample(shape.table, from + 1, t) : 0);
+    values.push(fold(sample, shape.fold));
   }
   // The Harmonics frames sum past 1; the picture fits them in, as the engine normalises the table.
   if (shape.table === TABLES.harmonics) {

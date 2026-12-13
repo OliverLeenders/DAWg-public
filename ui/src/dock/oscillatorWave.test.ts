@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { basicShapeAt, builtinSample, distortPhase, fold, frameAt, snapPosition, TABLES, waveCycle, waveShapeOf } from './oscillatorWave';
+import { basicShapeAt, builtinSample, distortPhase, fold, snapPosition, TABLES, waveCycle, waveShapeOf } from './oscillatorWave';
 
 const shape = (params: Record<string, number>) => waveShapeOf(params);
 
@@ -10,6 +10,11 @@ describe('the oscillator picture', () => {
     expect(waveCycle(shape({}), 4)).toEqual([0, 0.5, -1, -0.5].map((v) => expect.closeTo(v)));
     expect(waveCycle(shape({ position: 100 / 3 }), 4)).toEqual([0, 1, 0, -1].map((v) => expect.closeTo(v)));
     expect(waveCycle(shape({ position: 100 }), 4)).toEqual([1, 1, -1, -1]);
+    // Between two frames, the two crossfaded: halfway from frame 0 (sine) to frame 1, and the frame asked for alone.
+    const between = waveCycle(shape({ position: 50 / 63 }), 4);
+    const [sine, next] = [waveCycle(shape({}), 4, 0), waveCycle(shape({}), 4, 1)];
+    expect(between).toEqual(sine.map((v, i) => expect.closeTo((v + next[i]) / 2)));
+    expect(waveCycle(shape({ position: 50 / 63 }), 4, 1)).toEqual(next);
     expect(basicShapeAt(50)).toBeUndefined();
   });
 
@@ -29,9 +34,6 @@ describe('the oscillator picture', () => {
   });
 
   it('reads the built-in tables at the Position', () => {
-    expect(frameAt(0)).toBe(0);
-    expect(frameAt(100)).toBe(63);
-    expect(frameAt(200 / 3)).toBe(42);
     expect(builtinSample(TABLES.basic, 0, 0.25)).toBeCloseTo(1);
     expect(builtinSample(TABLES.pulseWidth, 63, 0.1)).toBe(-1);
     const harmonics = waveCycle(shape({ table: TABLES.harmonics, position: 100 }), 64);

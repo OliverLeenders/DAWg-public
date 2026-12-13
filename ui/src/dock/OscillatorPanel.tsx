@@ -8,7 +8,7 @@ import { dispatch, projectActions, reportError, useDawg } from '../store/store';
 import { IconButton } from '../ui/controls';
 import { ChoiceSlot, Knob, ParamField, SlotToggle } from './Knob';
 import type { PanelProps } from './panels';
-import { basicShapeAt, BUILTIN_FRAMES, frameAt, snapPosition, TABLES, waveCycle, waveShapeOf } from './oscillatorWave';
+import { basicShapeAt, BUILTIN_FRAMES, snapPosition, TABLES, waveCycle, waveShapeOf } from './oscillatorWave';
 import { Section } from './Section';
 import { useParam } from './useParam';
 
@@ -133,9 +133,8 @@ function OscillatorWave({ track, node, info }: PanelProps) {
     // A cycle closes on its first value, as it plays on.
     return [...values, values[0]];
   };
-  const playing = frameAt(shown.position);
-  // The frame played sits in the stack where its Position puts it.
-  const depth = playing / (BUILTIN_FRAMES - 1);
+  // What plays, between two frames as often as not, sits in the stack where its Position puts it.
+  const depth = Math.min(100, Math.max(0, shown.position)) / 100;
   const rail = (t: number) => pathOf([project(t, 0, 0), project(t, 0, 1)]);
   const pure = shown.table === TABLES.basic ? basicShapeAt(shown.position) : undefined;
   const label = fileTable
@@ -184,7 +183,7 @@ function OscillatorWave({ track, node, info }: PanelProps) {
                 style={{ strokeOpacity: 0.32 - 0.22 * z }}
               />
             ))}
-            <path d={toPath(cycle(playing), depth)} className="osc-wave-line" />
+            <path d={toPath(cycle(), depth)} className="osc-wave-line" />
           </>
         )}
       </svg>
