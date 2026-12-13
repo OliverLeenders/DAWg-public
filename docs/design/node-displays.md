@@ -1,7 +1,8 @@
 # Node displays
 
 Status: **implemented** for the modulation sources (LFO, ADSR, Curve, Random, Slew), the Filter and EQ, the shapers
-(Saturator, Clipper, Waveshaper, Bit Crusher) and the dynamics (Compressor, Gate, Expander). The decisions are numbered D1–D6.
+(Saturator, Clipper, Waveshaper, Bit Crusher), the dynamics (Compressor, Gate, Expander) and the patterns (Arpeggiator,
+Step Sequencer). The Oscillator's node shows its cycle with a few controls (OscillatorStrip, from its own work). The decisions are numbered D1–D6.
 
 ## 1. Why
 
@@ -38,9 +39,12 @@ the functions their panels use (`dynamicsCurves.ts`, `bitCrusher.ts`). So the no
 | Bit Crusher | Its staircase over -1..1, each value held until the next, the identity dashed |
 | Compressor | Its curve over -60..6 dB in and out, the identity dashed |
 | Gate, Expander | Their curves over -80..6 dB: the Gate stepping up at its (open) threshold from its floor, the Expander bending under its threshold with the knee |
+| Arpeggiator | Its pattern from C E G, as its panel shows until keys are held: a little piano roll, time across and pitch up, with its mode, octaves, gate and swing; laid out by `arpBars`, which the panel now draws from too |
+| Step Sequencer | Its first pattern (A) as its panel's grid: rows down, steps across over the steps the panel shows, each as long as its length and as bright as its velocity; faint lines on the beats (`stepBars`) |
 | Slew | A jump up and back down (faint, dashed) and its output, climbing in the Rise time and falling in the Fall time at the engine's constant rate |
 
-A transfer curve gets a taller box (48 px against 30) so its slopes read. Nodes whose panel draws no curve (the
+A transfer curve or a pattern gets a taller box (48 px against 30) so its slopes or rows read. The Step Sequencer shows
+pattern A, since which pattern plays depends on the clip under the playhead; its tooltip says how many there are. Nodes whose panel draws no curve (the
 Limiter's shows gain reduction over time; Math and Quantise have knobs only) get no display: the node shows what its
 panel shows, never a second model.
 
@@ -58,7 +62,7 @@ node's tooltip says what the picture shows.
 
 ## 3. Next
 
-In the order proposed: the Oscillator's waveform, and the step sequencer's and arpeggiator's patterns.
+The proposed set is done.
 A live phase dot on the LFO and a stage marker on the ADSR need the engine to report them; they would come with a
 telemetry entry for modulation sources.
 
@@ -70,4 +74,5 @@ stable for a seed, glides in order; the Slew's rise and fall in proportion; whic
 envelope mark and zero; the ADSR drawn from its parameters; a response on the log axis, clipped at the range, with an
 M/S EQ's side behind; which nodes have a display (not the Limiter, Math or Quantise); the shapers scaled to their peak as
 their panels are; the Compressor over its dB range; the Gate's step and the Expander's 1:ratio under the threshold; the
-Bit Crusher's few levels.
+Bit Crusher's few levels; the arpeggio's notes placed by step, gate, swing and pitch; the Arpeggiator's rows over its
+octaves; the step sequencer's lit cells with their velocity and length, its beat lines, and none without patterns.

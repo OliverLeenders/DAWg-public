@@ -1,7 +1,9 @@
 import { useStore } from '@xyflow/react';
 import { NODE_TYPES, TICKS_PER_BEAT, type GraphNode, type NodeTypeInfo, type ResponseCurve } from '../bridge/protocol';
 import { useResponse } from '../dock/analysis';
+import { arpBars, arpSteps, arpStepsShown, EXAMPLE_KEYS, type PatternBar } from '../dock/arpPattern';
 import { transfer as crushed } from '../dock/bitCrusher';
+import { patternName, shownSteps, stepBars } from '../dock/stepGrid';
 import { CLOSED_DB, expanderGainChangeDb, gateFloorDb } from '../dock/dynamicsCurves';
 import { outputRange } from '../dock/SaturatorPanel';
 import { lfoEnvelope, lfoSynced } from './lfo';
@@ -49,6 +51,8 @@ export const hasDisplay = (type: string) =>
   type === NODE_TYPES.gate ||
   type === NODE_TYPES.expander ||
   type === NODE_TYPES.bitcrusher ||
+  type === NODE_TYPES.arpeggiator ||
+  type === NODE_TYPES.stepSequencer ||
   type === NODE_TYPES.lfo ||
   type === NODE_TYPES.adsr ||
   type === NODE_TYPES.modCurve ||
@@ -66,6 +70,8 @@ export interface Display {
   tone?: 'mod' | 'audio';
   /** A transfer curve, input across and output up, which takes a taller box so its slopes read. */
   transfer?: boolean;
+  /** Notes in place of a line: a pattern, in the taller box, from the top down (PatternBar). */
+  bars?: PatternBar[];
   label: string;
 }
 
@@ -133,6 +139,33 @@ export function crusherDisplay(params: Record<string, number>): Display {
   return transferPicture(line, [[0, 0], [1, 1]], 0.5, 'The bit crusher\u2019s steps: input across, output up');
 }
 
+const noShape: Shape = { line: [], zero: null, marks: [] };
+
+/** The Arpeggiator's pattern from C E G, as its panel shows until keys are held: mode, octaves, gate and swing. */
+export function arpDisplay(value: (id: string) => number): Display {
+  const mode = Math.round(value('mode'));
+  const octaves = Math.round(value('octaves'));
+  const steps = arpSteps(EXAMPLE_KEYS, mode, octaves, arpStepsShown(mode, EXAMPLE_KEYS.length, octaves));
+  const beats = steps.length;
+  return {
+    shape: { ...noShape, marks: Array.from({ length: Math.floor((beats - 1) / 4) }, (_, i) => ((i + 1) * 4) / beats) },
+    bars: arpBars(steps, value('gate') / 100, value('swing') / 100),
+    label: 'The arpeggio from C E G: time across, pitch up',
+  };
+}
+
+/** The step sequencer's first pattern, as its panel's grid: rows down, steps across, brighter for louder. */
+export function sequencerDisplay(node: GraphNode): Display | null {
+  const steps = node.steps;
+  if (!steps || steps.patterns.length === 0) return null;
+  const count = shownSteps(steps, 0);
+  return {
+    shape: { ...noShape, marks: Array.from({ length: Math.floor((count - 1) / 4) }, (_, i) => ((i + 1) * 4) / count) },
+    bars: stepBars(steps, 0),
+    label: `Pattern ${patternName(0)}: rows down, steps across${steps.patterns.length > 1 ? ` (of ${steps.patterns.length} patterns)` : ''}`,
+  };
+}
+
 /** The display for a Filter or EQ from its response curve: 0 dB across the middle, faint marks at 100 Hz, 1k and 10k. */
 export function responseDisplay(type: string, curve: ResponseCurve): Display {
   const eq = type === NODE_TYPES.eq;
@@ -162,6 +195,8 @@ export function displayFor(node: GraphNode, info: NodeTypeInfo | undefined): Dis
   const shape = node.modulationShape && node.modulationShape.length > 0 ? node.modulationShape : null;
 
   if (node.type === NODE_TYPES.gate || node.type === NODE_TYPES.expander) return dynamicsDisplay(node.type, (id) => value(id));
+  if (node.type === NODE_TYPES.arpeggiator) return arpDisplay((id) => value(id));
+  if (node.type === NODE_TYPES.stepSequencer) return sequencerDisplay(node);
   if (node.type === NODE_TYPES.bitcrusher)
     return crusherDisplay(Object.fromEntries((info?.params ?? []).map((p) => [p.id, value(p.id)])));
   if (node.type === NODE_TYPES.lfo) {
@@ -253,7 +288,7 @@ function ResponseDisplay({ node, info }: { node: GraphNode; info: NodeTypeInfo |
 
 function Picture({ display }: { display: Display }) {
   const { shape } = display;
-  const height = display.transfer ? TRANSFER_HEIGHT : HEIGHT;
+  const height = display.transfer || display.bars ? TRANSFER_HEIGHT : HEIGHT;
   const y = (level: number) => INSET + (1 - level) * (height - 2 * INSET);
   const line = toSvg(shape.line, height);
   const floor = y(shape.zero ?? 0);
@@ -261,7 +296,7 @@ function Picture({ display }: { display: Display }) {
   const last = shape.line[shape.line.length - 1]?.[0] ?? 1;
   return (
     <svg
-      className={`node-display${display.tone === 'audio' ? ' audio' : ''}${display.transfer ? ' transfer' : ''}`}
+      className={`node-display${display.tone === 'audio' || display.bars ? ' audio' : ''}${display.transfer || display.bars ? ' transfer' : ''}`}
       viewBox={`0 0 ${WIDTH} ${height}`}
       preserveAspectRatio="none"
       role="img"
@@ -276,7 +311,18 @@ function Picture({ display }: { display: Display }) {
         <polygon className="node-display-fill" points={`${line} ${(last * WIDTH).toFixed(2)},${floor} ${(first * WIDTH).toFixed(2)},${floor}`} />
       )}
       {display.behind && <polyline className="node-display-behind" points={toSvg(display.behind, height)} />}
-      <polyline className="node-display-line" points={line} />
+      {display.bars?.map((bar, i) => (
+        <rect
+          key={i}
+          className="node-display-bar"
+          x={bar.x * WIDTH}
+          y={bar.y * height}
+          width={bar.width * WIDTH}
+          height={bar.height * height}
+          fillOpacity={bar.level === undefined ? undefined : 0.3 + 0.7 * bar.level}
+        />
+      ))}
+      {shape.line.length > 0 && <polyline className="node-display-line" points={line} />}
     </svg>
   );
 }
