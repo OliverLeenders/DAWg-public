@@ -8,9 +8,10 @@ import { dispatch, projectActions, reportError, useDawg } from '../store/store';
 import { IconButton } from '../ui/controls';
 import { ChoiceSlot, Knob, ParamField, SlotToggle } from './Knob';
 import type { PanelProps } from './panels';
-import { basicShapeAt, BUILTIN_FRAMES, snapPosition, TABLES, waveCycle, waveShapeOf } from './oscillatorWave';
+import { basicShapeAt, snapPosition, TABLES, waveShapeOf } from './oscillatorWave';
 import { Section } from './Section';
 import { useParam } from './useParam';
+import { WavetableLandscape } from './WavetableLandscape';
 
 // The Oscillator's panel (docs/design/phase12-voice-scope.md), dense the way a synth's oscillator is: a picture of the
 // wave it plays on the left, its controls in small knobs and fields beside it.
@@ -20,8 +21,9 @@ import { useParam } from './useParam';
 // the sound explorer, cut into frames of its frame size (A7). Its source is the row above the picture. Noise is a node of
 // its own (NoisePanel.tsx).
 //
-// The picture (OscillatorWave) stacks a built-in table's frames, the one its Position plays in front, each as the engine
-// shapes it, Fold and Phase distortion included. Dragging across it sets the Position, as its knob beside it does, and
+// The picture (OscillatorWave) shows a built-in table as a landscape (WavetableLandscape.tsx): phase along one side,
+// Position along the other, the value as height, so the crossfade between frames shapes the surface; each frame is as
+// the engine shapes it, Fold and Phase distortion included, and the cycle the Position plays is a line across it. Dragging across it sets the Position, as its knob beside it does, and
 // on Basic shapes snaps to the four pure shapes. The drawn cycle's picture is its curve in the LFO's curve editor.
 //
 // The controls in sections by what they do: Pitch a knob, since it's what gets modulated, its coarse and fine offsets
@@ -90,32 +92,7 @@ export function OscillatorPanel({ track, node, info }: PanelProps) {
   );
 }
 
-// The picture's cycle is this many points across, and a wavetable shows this many of its frames.
-const POINTS = 160;
-const STACKED_FRAMES = 10;
-
-// A wavetable's frames in perspective, the first in front and the last at the back: a frame at depth z (0..1) is the
-// front frame shrunk towards the vanishing point by 1 / (1 + DEPTH z), so later frames recede up and to the right.
-// The front frame's cycle spans FRONT_LEFT..FRONT_RIGHT across, around FRONT_ZERO with FRONT_HEIGHT either side.
-const DEPTH = 0.3;
-const VANISH = { x: 176, y: -90 };
-const FRONT_LEFT = 4;
-const FRONT_RIGHT = 72;
-const FRONT_ZERO = 66;
-const FRONT_HEIGHT = 27;
-
-/** Where phase t (0..1) at value v (-1..1) of the frame at depth z lands in the picture (0..100 both ways). */
-function project(t: number, v: number, z: number) {
-  const scale = 1 / (1 + DEPTH * z);
-  const x = FRONT_LEFT + t * (FRONT_RIGHT - FRONT_LEFT);
-  const y = FRONT_ZERO - v * FRONT_HEIGHT;
-  return { x: VANISH.x + (x - VANISH.x) * scale, y: VANISH.y + (y - VANISH.y) * scale };
-}
-
-const pathOf = (points: Array<{ x: number; y: number }>) =>
-  points.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('');
-
-/** A built-in table's frames, the one its Position plays in front, which a drag across sets the Position of. */
+/** A built-in table as a landscape, the cycle its Position plays across it, which a drag across sets the Position of. */
 function OscillatorWave({ track, node, info }: PanelProps) {
   const param = (id: string) => info.params.find((p) => p.id === id)!;
   const shape = waveShapeOf(node.params);
@@ -125,17 +102,6 @@ function OscillatorWave({ track, node, info }: PanelProps) {
   const drag = useRef<{ x: number; value: number; fine: boolean; last: number } | null>(null);
   // The value being dragged shows at once, before the engine has it.
   const shown = { ...shape, position: position.value };
-  // A frame stands at its depth in the stack.
-  const toPath = (values: number[], z: number) =>
-    pathOf(values.map((v, i) => project(i / (values.length - 1), v, z)));
-  const cycle = (frame?: number) => {
-    const values = waveCycle(shown, POINTS, frame);
-    // A cycle closes on its first value, as it plays on.
-    return [...values, values[0]];
-  };
-  // What plays, between two frames as often as not, sits in the stack where its Position puts it.
-  const depth = Math.min(100, Math.max(0, shown.position)) / 100;
-  const rail = (t: number) => pathOf([project(t, 0, 0), project(t, 0, 1)]);
   const pure = shown.table === TABLES.basic ? basicShapeAt(shown.position) : undefined;
   const label = fileTable
     ? `File wavetable · ${formatParam(positionParam, shown.position)}`
@@ -170,23 +136,7 @@ function OscillatorWave({ track, node, info }: PanelProps) {
       onLostPointerCapture={end}
       onDoubleClick={() => position.set(positionParam.default)}
     >
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-        {!fileTable && (
-          <>
-            {/* The floor the frames stand on: the zero line of the first and last frames, and the rails between. */}
-            <path d={`${toPath([0, 0], 0)}${toPath([0, 0], 1)}${rail(0)}${rail(1)}`} className="osc-wave-zero" />
-            {Array.from({ length: STACKED_FRAMES + 1 }, (_, i) => (STACKED_FRAMES - i) / STACKED_FRAMES).map((z) => (
-              <path
-                key={z}
-                d={toPath(cycle(Math.round(z * (BUILTIN_FRAMES - 1))), z)}
-                className="osc-wave-frame"
-                style={{ strokeOpacity: 0.32 - 0.22 * z }}
-              />
-            ))}
-            <path d={toPath(cycle(), depth)} className="osc-wave-line" />
-          </>
-        )}
-      </svg>
+      {!fileTable && <WavetableLandscape shape={shown} />}
       <span className={`osc-wave-label ${fileTable ? '' : 'left'}`}>{label}</span>
     </div>
   );
