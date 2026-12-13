@@ -265,7 +265,10 @@ double Spectrogram::latencySeconds() const noexcept
     return latest / m_settings.sampleRate;
 }
 
-double Spectrogram::rowOf (double hz) const noexcept { return (std::log (hz) - m_logLow) * m_rowsPerLog; }
+double Spectrogram::rowOf (double hz) const noexcept
+{
+    return (std::log (hz) - m_logLow) * m_rowsPerLog;
+}
 
 double Spectrogram::crossoverHz() const noexcept
 {

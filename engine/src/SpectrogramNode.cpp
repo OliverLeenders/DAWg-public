@@ -50,26 +50,81 @@ constexpr std::array<ParamInfo, 11> spectrogramParams { {
       false },
     { "fftSize", "FFT size", 0.0f, 5.0f, 4.0f, ParamKind::choice, "", 0.0f, sizeChoices, ModulationPolarity::bipolar,
       false },
-    { "multiRes", "Multi-resolution", 0.0f, 1.0f, 1.0f, ParamKind::toggle, "", 0.0f, {}, ModulationPolarity::bipolar,
+    { "multiRes",
+      "Multi-resolution",
+      0.0f,
+      1.0f,
+      1.0f,
+      ParamKind::toggle,
+      "",
+      0.0f,
+      {},
+      ModulationPolarity::bipolar,
       false },
-    { "cleanup", "Clean-up", 0.0f, 2.0f, 1.0f, ParamKind::choice, "", 0.0f, cleanupChoices,
-      ModulationPolarity::bipolar, false },
-    { "speed", "Speed", 20.0f, 200.0f, 80.0f, ParamKind::continuous, "/s", 0.0f, {}, ModulationPolarity::bipolar,
+    { "cleanup", "Clean-up", 0.0f, 2.0f, 1.0f, ParamKind::choice, "", 0.0f, cleanupChoices, ModulationPolarity::bipolar,
       false },
-    { "low", "Low", 20.0f, 2000.0f, 20.0f, ParamKind::continuous, "Hz", 200.0f, {}, ModulationPolarity::bipolar,
+    { "speed",
+      "Speed",
+      20.0f,
+      200.0f,
+      80.0f,
+      ParamKind::continuous,
+      "/s",
+      0.0f,
+      {},
+      ModulationPolarity::bipolar,
       false },
-    { "high", "High", 200.0f, 24000.0f, 20000.0f, ParamKind::continuous, "Hz", 2000.0f, {},
-      ModulationPolarity::bipolar, false },
-    { "floor", "Floor", -150.0f, -30.0f, -100.0f, ParamKind::continuous, "dB", 0.0f, {}, ModulationPolarity::bipolar,
+    { "low",
+      "Low",
+      20.0f,
+      2000.0f,
+      20.0f,
+      ParamKind::continuous,
+      "Hz",
+      200.0f,
+      {},
+      ModulationPolarity::bipolar,
       false },
-    { "ceiling", "Ceiling", -60.0f, 12.0f, 0.0f, ParamKind::continuous, "dB", 0.0f, {}, ModulationPolarity::bipolar,
+    { "high",
+      "High",
+      200.0f,
+      24000.0f,
+      20000.0f,
+      ParamKind::continuous,
+      "Hz",
+      2000.0f,
+      {},
+      ModulationPolarity::bipolar,
+      false },
+    { "floor",
+      "Floor",
+      -150.0f,
+      -30.0f,
+      -100.0f,
+      ParamKind::continuous,
+      "dB",
+      0.0f,
+      {},
+      ModulationPolarity::bipolar,
+      false },
+    { "ceiling",
+      "Ceiling",
+      -60.0f,
+      12.0f,
+      0.0f,
+      ParamKind::continuous,
+      "dB",
+      0.0f,
+      {},
+      ModulationPolarity::bipolar,
       false },
     { "colours", "Colours", 0.0f, 3.0f, 0.0f, ParamKind::choice, "", 0.0f, colourChoices, ModulationPolarity::bipolar,
       false },
 } };
 
-const NodeDescriptor spectrogramDescriptor { nodetype::spectrogram, "Spectrogram", spectrogramPort, spectrogramPort,
-                                             spectrogramParams,      true,          NodeCategory::utility };
+const NodeDescriptor spectrogramDescriptor { nodetype::spectrogram, "Spectrogram",     spectrogramPort,
+                                             spectrogramPort,       spectrogramParams, true,
+                                             NodeCategory::utility };
 
 // Rows of the picture, log-spaced from Low to High: about 4.5 per semitone over the full range.
 constexpr int pictureRows = 512;
@@ -172,14 +227,15 @@ public:
                 m_bytes[i] = static_cast<juce::uint8> (
                     std::clamp (std::lround ((m_columns[i] - byteFloorDb) / byteStepDb), 0L, 255L));
 
-            result = makeObject ({ { "view", "spectrogram" },
-                                   { "count", count },
-                                   { "rows", pictureRows },
-                                   { "columns", juce::Base64::toBase64 (m_bytes.data(), m_bytes.size()) }, // standard base64, for atob()
-                                   { "byteFloor", byteFloorDb },
-                                   { "byteStep", byteStepDb },
-                                   { "latency", m_spectrogram.latencySeconds() },
-                                   { "crossover", m_spectrogram.crossoverHz() } });
+            result = makeObject (
+                { { "view", "spectrogram" },
+                  { "count", count },
+                  { "rows", pictureRows },
+                  { "columns", juce::Base64::toBase64 (m_bytes.data(), m_bytes.size()) }, // standard base64, for atob()
+                  { "byteFloor", byteFloorDb },
+                  { "byteStep", byteStepDb },
+                  { "latency", m_spectrogram.latencySeconds() },
+                  { "crossover", m_spectrogram.crossoverHz() } });
         }
         else
         {
@@ -187,7 +243,8 @@ public:
         }
 
         // Time spent here, smoothed, for the panel's read-out and the design doc's measurements.
-        const auto ms = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - started) * 1000.0;
+        const auto ms =
+            juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - started) * 1000.0;
         m_cost = m_cost * 0.9 + ms * 0.1;
 
         if (auto* object = result.getDynamicObject())

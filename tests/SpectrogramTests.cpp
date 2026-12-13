@@ -98,8 +98,8 @@ namespace
     {
         double best = -1000.0;
 
-        for (auto row = static_cast<int> (std::floor (grid.rowOf (from))); row <= static_cast<int> (std::ceil (grid.rowOf (to)));
-             ++row)
+        for (auto row = static_cast<int> (std::floor (grid.rowOf (from)));
+             row <= static_cast<int> (std::ceil (grid.rowOf (to))); ++row)
             best = std::max (best, profile[static_cast<size_t> (row)]);
 
         return best;
@@ -123,37 +123,37 @@ TEST_CASE ("reassignment moves a pure tone's energy onto its frequency", "[spect
     // Frequencies between bins, at least eight bins up (near DC the negative frequencies' image pulls a little).
     for (const auto& [order, frequency] : { std::pair { 12, 123.4 }, std::pair { 12, 1234.5 }, std::pair { 12, 9876.5 },
                                             std::pair { 14, 41.3 }, std::pair { 14, 61.7 }, std::pair { 14, 1234.5 } })
+    {
+        CAPTURE (order, frequency);
+        ReassignmentFrame frame (order);
+        const auto signal = tones ({ { frequency, 1.0 } }, frame.size());
+        frame.analyse (signal, sampleRate);
+        const auto binHz = sampleRate / frame.size();
+        const auto peak = static_cast<int> (std::lround (frequency / binHz));
+        double total = 0.0;
+
+        // Every bin of the main lobe lands within a hundredth of a bin of the tone, at the frame's centre.
+        for (int bin = peak - 1; bin <= peak + 1; ++bin)
         {
-            CAPTURE (order, frequency);
-            ReassignmentFrame frame (order);
-            const auto signal = tones ({ { frequency, 1.0 } }, frame.size());
-            frame.analyse (signal, sampleRate);
-            const auto binHz = sampleRate / frame.size();
-            const auto peak = static_cast<int> (std::lround (frequency / binHz));
-            double total = 0.0;
-
-            // Every bin of the main lobe lands within a hundredth of a bin of the tone, at the frame's centre.
-            for (int bin = peak - 1; bin <= peak + 1; ++bin)
-            {
-                const auto point = frame.point (bin);
-                CHECK_THAT (point.frequency, WithinAbs (frequency, 0.01 * binHz));
-                CHECK_THAT (point.time * sampleRate, WithinAbs (0.0, 1.0));
-                CHECK_THAT (point.slope, WithinAbs (0.0, 0.05));
-            }
-
-            // The whole main lobe holds the sine's energy: 1 for a full-scale sine.
-            for (int bin = peak - 3; bin <= peak + 3; ++bin)
-                total += frame.point (bin).power;
-
-            CHECK_THAT (total, WithinAbs (1.0, 0.01));
-            // Synchrosqueezing's complex sum over the lobe has the sine's amplitude.
-            std::complex<double> sum;
-
-            for (int bin = peak - 3; bin <= peak + 3; ++bin)
-                sum += frame.value (bin);
-
-            CHECK_THAT (std::abs (sum), WithinAbs (1.0, 0.01));
+            const auto point = frame.point (bin);
+            CHECK_THAT (point.frequency, WithinAbs (frequency, 0.01 * binHz));
+            CHECK_THAT (point.time * sampleRate, WithinAbs (0.0, 1.0));
+            CHECK_THAT (point.slope, WithinAbs (0.0, 0.05));
         }
+
+        // The whole main lobe holds the sine's energy: 1 for a full-scale sine.
+        for (int bin = peak - 3; bin <= peak + 3; ++bin)
+            total += frame.point (bin).power;
+
+        CHECK_THAT (total, WithinAbs (1.0, 0.01));
+        // Synchrosqueezing's complex sum over the lobe has the sine's amplitude.
+        std::complex<double> sum;
+
+        for (int bin = peak - 3; bin <= peak + 3; ++bin)
+            sum += frame.value (bin);
+
+        CHECK_THAT (std::abs (sum), WithinAbs (1.0, 0.01));
+    }
 }
 
 TEST_CASE ("reassignment moves a click's energy onto its time", "[spectrogram][dsp]")
@@ -196,8 +196,9 @@ TEST_CASE ("a pure tone draws one thin line at 0 dB", "[spectrogram][dsp]")
 
         CHECK (std::abs (static_cast<int> (loudest) - static_cast<int> (row)) <= 1);
         // The two rows around 440 Hz hold the tone between them: 0 dB together.
-        CHECK_THAT (10.0 * std::log10 (std::pow (10.0, profile[row - 1] / 10.0) + std::pow (10.0, profile[row] / 10.0)
-                                       + std::pow (10.0, profile[row + 1] / 10.0)),
+        CHECK_THAT (10.0
+                        * std::log10 (std::pow (10.0, profile[row - 1] / 10.0) + std::pow (10.0, profile[row] / 10.0)
+                                      + std::pow (10.0, profile[row + 1] / 10.0)),
                     WithinAbs (0.0, 0.5));
         // A semitone away there is nothing to speak of.
         CHECK (profile[static_cast<size_t> (std::lround (grid->rowOf (440.0 * 1.0595)))] < -60.0);
@@ -272,11 +273,13 @@ TEST_CASE ("the Spectrogram's measurements for the design doc", "[spectrogram][m
     std::printf ("%-6s %-16s %8s %8s %8s\n", "order", "method", "off", "l+h", "lines");
 
     for (const auto order : { 12, 13, 14, 15 })
-        for (const auto method : { SpectrogramMethod::stft, SpectrogramMethod::reassigned, SpectrogramMethod::synchrosqueezed })
+        for (const auto method :
+             { SpectrogramMethod::stft, SpectrogramMethod::reassigned, SpectrogramMethod::synchrosqueezed })
         {
             std::array<double, 3> dips {};
 
-            for (const auto cleanup : { SpectrogramCleanup::off, SpectrogramCleanup::linesAndHits, SpectrogramCleanup::lines })
+            for (const auto cleanup :
+                 { SpectrogramCleanup::off, SpectrogramCleanup::linesAndHits, SpectrogramCleanup::lines })
             {
                 SpectrogramSettings settings;
                 settings.sampleRate = sampleRate;
@@ -285,11 +288,13 @@ TEST_CASE ("the Spectrogram's measurements for the design doc", "[spectrogram][m
                 settings.method = method;
                 settings.cleanup = cleanup;
                 const auto columns = columnsOf (settings, signal);
-                dips[static_cast<size_t> (cleanup)] = dipDb (averageDb (columns, columns.size() / 2), *gridFor (settings), 50.0, 55.0);
+                dips[static_cast<size_t> (cleanup)] =
+                    dipDb (averageDb (columns, columns.size() / 2), *gridFor (settings), 50.0, 55.0);
             }
 
             static constexpr std::array<const char*, 3> names { "stft", "reassigned", "synchrosqueezed" };
-            std::printf ("%-6d %-16s %8.1f %8.1f %8.1f\n", 1 << order, names[static_cast<size_t> (method)], dips[0], dips[1], dips[2]);
+            std::printf ("%-6d %-16s %8.1f %8.1f %8.1f\n", 1 << order, names[static_cast<size_t> (method)], dips[0],
+                         dips[1], dips[2]);
         }
 
     // One frame's analysis alone (three FFTs and the ratios), per window size.
@@ -325,15 +330,17 @@ TEST_CASE ("the Spectrogram's measurements for the design doc", "[spectrogram][m
         const auto start = juce::Time::getHighResolutionTicks();
         static_cast<void> (columnsOf (settings, noise));
         const auto seconds = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - start);
-        std::printf ("cost: N=%d, %.0f columns/s, multi-resolution %s: %.1f ms per second of noise (%.2f %% of a core)\n",
-                     1 << order, speed, multi ? "on" : "off", seconds / 4.0 * 1000.0, seconds / 4.0 * 100.0);
+        std::printf (
+            "cost: N=%d, %.0f columns/s, multi-resolution %s: %.1f ms per second of noise (%.2f %% of a core)\n",
+            1 << order, speed, multi ? "on" : "off", seconds / 4.0 * 1000.0, seconds / 4.0 * 100.0);
     }
 }
 
 TEST_CASE ("the Spectrogram's columns keep time with the signal", "[spectrogram][dsp]")
 {
     // Ten seconds at 100 columns per second make about 1000 columns, less the latency, whatever the window.
-    for (const auto method : { SpectrogramMethod::stft, SpectrogramMethod::reassigned, SpectrogramMethod::synchrosqueezed })
+    for (const auto method :
+         { SpectrogramMethod::stft, SpectrogramMethod::reassigned, SpectrogramMethod::synchrosqueezed })
     {
         SpectrogramSettings settings;
         settings.sampleRate = sampleRate;

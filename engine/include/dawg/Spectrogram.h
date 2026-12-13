@@ -134,7 +134,7 @@ public:
 private:
     int m_size;
     juce::dsp::FFT m_fft;
-    std::vector<float> m_timed;                          // (m - N/2) h(m) / (N/2), rotated to start at the centre
+    std::vector<float> m_timed;                         // (m - N/2) h(m) / (N/2), rotated to start at the centre
     std::vector<juce::dsp::Complex<float>> m_in, m_out; // the frame plus i times the time-weighted frame, and its FFT
     std::vector<std::complex<double>> m_x;              // the unwindowed spectrum, bins -1 to N/2 + 1
     std::vector<std::complex<double>> m_h;              // the Hann-windowed spectrum
