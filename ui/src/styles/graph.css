@@ -10,16 +10,19 @@
 /* The graph's header: an icon for the view, the path to the graph shown, a warning chip, the flow, help. */
 .graph-header { gap: var(--space-4); }
 .graph-header-icon { flex: none; color: var(--text-dim); }
-.graph-breadcrumb { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden; }
+/* Shrinks to an ellipsis on a narrow canvas, but keeps the start of where you are in view. */
+.graph-breadcrumb { display: inline-flex; align-items: center; gap: var(--space-2); min-width: min(14ch, max-content); overflow: hidden; }
 .graph-crumb { min-width: 0; padding: 0; border: none; background: none; color: var(--text-dim); font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .graph-crumb:hover { color: var(--text); text-decoration: underline; }
 .graph-crumb.current { color: var(--text); font-weight: 600; cursor: default; }
 .graph-crumb.current:hover { text-decoration: none; }
 .graph-breadcrumb-separator { flex: none; color: var(--text-faint); }
 .graph-warning {
-  display: inline-flex; align-items: center; gap: var(--space-2); padding: 1px var(--space-3); white-space: nowrap;
+  display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 1px var(--space-3); white-space: nowrap;
   border: 1px solid var(--warn-rule); border-radius: var(--radius); background: var(--warn-surface); color: var(--warn); font-size: var(--text-xs);
 }
+.graph-warning svg { flex: none; }
+.graph-warning-text { overflow: hidden; text-overflow: ellipsis; }
 .graph-canvas { position: relative; flex: 1; min-height: 0; outline: none; }
 .graph-canvas .react-flow {
   --xy-background-color: var(--bg);
