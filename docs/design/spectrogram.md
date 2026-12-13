@@ -118,9 +118,9 @@ ring, then draws the newest columns into view with at most two `drawImage` calls
 shows the **loudest** of the grid rows it covers, so a line one row thin never falls between pixels when 512 rows
 are shown in 200. The colours run from Floor (the map's darkest) to Ceiling (its lightest); changing either, or the
 map, recolours the ring from the stored bytes. **Colours** picks the map. The default, **DAWg**, is built from the
-app's tokens (design-system.md): the display well's dark (`--lcd`), through the accent's blue (`--accent`,
-`--accent-ink`), to the text's white (`--text`), so the picture sits in the app's palette. Every step is lighter than
-the last, so it reads as level the way a perceptual map does. **Magma** and **Viridis** are the perceptually uniform
+app's tokens (design-system.md): the display well's dark (`--lcd`) rising to the accent's blue (`--accent`), which
+the Ceiling reaches and nothing passes, so the picture sits in the app's palette and never goes white. It grows
+lighter all the way, so it reads as level the way a perceptual map does. **Magma** and **Viridis** are the perceptually uniform
 maps from matplotlib (Viridis also for any colour vision), with more hues to tell close levels apart; **Grey** runs
 black to white. The choice is a parameter of the node, saved with the project, though it never changes the analysis. The panel subscribes to the analysis store so that
 it sees every frame, not only those a render happens to see.
@@ -210,7 +210,7 @@ loudest) and waveform columns; it never allocates while processing.
 
 UI (`ui/src/dock/spectrogram.test.ts`): decoding, the column ring (including frames longer than the ring), the row
 grid against the engine's, pixel pooling (every row lands in a pixel and a one-row line survives), the colour maps
-(each grows lighter with level, the app's map follows its tokens, floor darkest, ceiling lightest), the read-out's frequency, note, level and time, and the frequency marks.
+(each grows lighter with level, the app's map runs from its well to its accent, floor darkest, ceiling lightest), the read-out's frequency, note, level and time, and the frequency marks.
 
 ## 8. Later
 

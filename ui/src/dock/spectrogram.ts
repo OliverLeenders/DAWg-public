@@ -131,15 +131,12 @@ export const VIRIDIS: Palette = ['#440154', '#472d7b', '#3b528b', '#2c728e', '#2
 export const GREY: Palette = [[0, 0, 0], [255, 255, 255]];
 
 /**
- * The app's own map, from its tokens (docs/design/design-system.md): the display well's dark, through the accent's
- * blue, to the text's white. Each step is lighter than the last, so the map reads as level the way a perceptual
- * one does, and the picture sits in the app's palette rather than beside it.
+ * The app's own map, from its tokens (docs/design/design-system.md): the display well's dark rising to the accent's
+ * blue, which the loudest parts reach and never pass, so nothing goes white. It grows lighter all the way, so it
+ * reads as level the way a perceptual map does, and the picture sits in the app's palette rather than beside it.
  */
-export function dawgPalette(tokens: { lcd: string; accent: string; accentInk: string; text: string }): Palette {
-  const [well, accent, ink, text] = [tokens.lcd, tokens.accent, tokens.accentInk, tokens.text].map(rgb);
-  const between = (a: number[], b: number[], t: number) =>
-    [0, 1, 2].map((k) => Math.round(a[k] + (b[k] - a[k]) * t)) as [number, number, number];
-  return [well, between(well, accent, 0.2), between(well, accent, 0.5), accent, ink, text];
+export function dawgPalette(tokens: { lcd: string; accent: string }): Palette {
+  return [rgb(tokens.lcd), rgb(tokens.accent)];
 }
 
 /** The Colours choices, in the node's order; the first is the app's map. */

@@ -98,11 +98,11 @@ describe('the spectrogram panel', () => {
   });
 
   it('offers maps that all grow lighter with level, the app\'s own first', () => {
-    const tokens = { lcd: '#10171f', accent: '#74aee2', accentInk: '#a6ccee', text: '#e5ebf2' };
+    const tokens = { lcd: '#10171f', accent: '#74aee2' };
     const dawg = dawgPalette(tokens);
-    expect(dawg[0]).toEqual([16, 23, 31]);
-    expect(dawg[dawg.length - 1]).toEqual([229, 235, 242]);
-    expect(dawg).toContainEqual([116, 174, 226]);
+    // From the well's dark to the accent's blue, which the ceiling reaches: no white.
+    expect(colourAt(dawg, 0)).toEqual([16, 23, 31]);
+    expect(colourAt(dawg, 1)).toEqual([116, 174, 226]);
     expect(paletteFor(0, tokens)).toEqual(dawg);
     expect(paletteFor(1, tokens)).toBe(MAGMA);
     expect(paletteFor(2, tokens)).toBe(VIRIDIS);
