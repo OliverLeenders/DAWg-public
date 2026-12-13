@@ -270,7 +270,7 @@
 .compressor-legend .segmented button { padding: 1px 7px; font-size: var(--text-xs); }
 /* Gate and Expander (docs/design/gate-expander.md, N14): the Compressor's layout, the Detector under Timing (beside it
    when the body is too short for both), the open light. */
-@container (height < 176px) { .dynamics-panel .dynamics-sections { flex-direction: row; gap: var(--space-6); } }
+@container (height < 124px) { .dynamics-panel .dynamics-sections { flex-direction: row; gap: var(--space-6); } }
 .dynamics-sections > .panel-section { min-width: max-content; }
 .dynamics-sections .panel-section-items.column { gap: var(--space-4); align-items: flex-start; }
 .dynamics-sections .segmented button { padding: 1px var(--space-4); font-size: var(--text-xs); }
@@ -346,17 +346,21 @@
 input.stepper-value { width: 34px; }
 /* A control that does nothing in the current mode (1.8). */
 .knob.inactive { opacity: 0.4; }
-/* Dense controls (the Oscillator's panel, the sources' editors in the modulation column): knobs, menus, switches and
+/* Dense controls (the Oscillator, Comb, Formant and Voice Instrument, Bit Crusher, the reverbs, Gate and Expander, the
+   modulation effects, the sources' editors in the modulation column): knobs, menus, switches and
    fields 24 px high that name themselves, a knob showing its value (to type into) while pointed at, so twice as many
    fit in the same room. */
 :is(.dense-controls, .mod-editor > .device-panel) .panel-section { gap: var(--space-2); }
-:is(.dense-controls, .mod-editor > .device-panel) .panel-section-items { gap: 0 2px; align-items: flex-end; }
-:is(.dense-controls, .mod-editor > .device-panel) .knob { width: 44px; }
+:is(.dense-controls, .mod-editor > .device-panel) .panel-section-items { gap: 0 4px; align-items: flex-end; }
+/* A knob is as wide as its name (44 px at least); its value, while pointed at, lies over the name, so the knob keeps
+   its width. */
+:is(.dense-controls, .mod-editor > .device-panel) .knob { position: relative; width: auto; min-width: 44px; }
 :is(.dense-controls, .mod-editor > .device-panel) .knob svg { width: 24px; height: 24px; }
-:is(.dense-controls, .mod-editor > .device-panel) .knob-label { max-width: 44px; line-height: 14px; }
+:is(.dense-controls, .mod-editor > .device-panel) .knob-label { max-width: none; line-height: 14px; }
 :is(.dense-controls, .mod-editor > .device-panel) .midi-learnable:not(.contents) { line-height: 14px; }
-:is(.dense-controls, .mod-editor > .device-panel) .knob-value-text { display: none; font-size: var(--text-xs); line-height: 14px; }
-:is(.dense-controls, .mod-editor > .device-panel) .knob:is(:hover, :focus-within):has(.knob-value-text) .knob-label { display: none; }
+:is(.dense-controls, .mod-editor > .device-panel) .knob-value-text { display: none; position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); font-size: var(--text-xs);
+  line-height: 14px; white-space: nowrap; }
+:is(.dense-controls, .mod-editor > .device-panel) .knob:is(:hover, :focus-within):has(.knob-value-text) .knob-label { visibility: hidden; }
 :is(.dense-controls, .mod-editor > .device-panel) .knob:is(:hover, :focus-within) .knob-value-text { display: block; }
 :is(.dense-controls, .mod-editor > .device-panel) .knob.segmented-knob { width: auto; }
 :is(.dense-controls, .mod-editor > .device-panel) :is(.segmented-slot, .stepper-slot, .slot-toggle, .choice-slot) { height: 24px; }
@@ -421,8 +425,8 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .convolution-rt { flex: none; color: var(--text-dim); font-size: var(--text-xs); font-variant-numeric: tabular-nums; margin-left: 6px; }
 .convolution-groups { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--space-4); }
 .convolution-row { display: flex; gap: var(--space-6); }
-/* Too short for two rows of knobs (each about 84 px): one row, and the card grows to fit it (device-strip.md, D5). */
-@container (height < 176px) {
+/* Too short for two rows of knobs (each about 56 px): one row, and the card grows to fit it (device-strip.md, D5). */
+@container (height < 124px) {
   .convolution-groups { flex-direction: row; gap: var(--space-6); }
 }
 
@@ -437,7 +441,7 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .modfx-sections > .panel-section { min-width: max-content; }
 .modfx-select { flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-left: 8px; }
 .modfx-select select { height: var(--control); font-size: var(--text-xs); }
-@container (height < 176px) {
+@container (height < 124px) {
   .modfx-sections { grid-template-columns: none; grid-auto-flow: column; }
   .modfx-sections > .panel-section:last-child { grid-column: auto; }
 }
@@ -465,7 +469,7 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .bitcrusher-panel .panel-canvas { border: none; }
 .bitcrusher-sections { flex: none; display: grid; grid-template-columns: auto auto; gap: var(--space-5) var(--space-7); align-content: start; }
 .bitcrusher-sections > .panel-section { min-width: max-content; }
-@container (height < 176px) {
+@container (height < 124px) {
   .bitcrusher-sections { grid-template-columns: none; grid-auto-flow: column; }
 }
 .waveshaper-panel .panel-main { flex: 1 1 auto; min-width: 120px; }

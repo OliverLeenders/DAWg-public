@@ -152,7 +152,7 @@ export function BitCrusherPanel({ track, node, info }: PanelProps) {
   const knobs = (ids: string[]) => ids.map((id) => <Knob key={id} track={track} node={node} param={param(id)} />);
 
   return (
-    <div className="device-panel bitcrusher-panel">
+    <div className="device-panel bitcrusher-panel dense-controls">
       <div className="panel-main">
         <canvas ref={canvas.ref} className="panel-canvas" />
       </div>

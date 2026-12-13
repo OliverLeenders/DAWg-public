@@ -222,7 +222,7 @@ export function GatePanel({ track, node, info }: PanelProps) {
   const rangeText = isGate && range <= CLOSED_DB ? '−∞ dB' : formatParam(param('range'), range);
 
   return (
-    <div ref={panel} className={`device-panel compressor-panel dynamics-panel fit-${fit.mode}`}>
+    <div ref={panel} className={`device-panel compressor-panel dynamics-panel dense-controls fit-${fit.mode}`}>
       <div className="panel-main" style={{ width: fit.curve }}>
         <canvas
           ref={canvas.ref}

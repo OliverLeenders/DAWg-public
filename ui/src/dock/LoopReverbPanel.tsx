@@ -144,7 +144,7 @@ export function LoopReverbPanel({ track, node, info }: PanelProps) {
   });
 
   return (
-    <div className="device-panel loop-reverb-panel">
+    <div className="device-panel loop-reverb-panel dense-controls">
       <div className="panel-main">
         <canvas ref={canvas.ref} className="panel-canvas" />
         <Seed props={{ track, node, info }} />
