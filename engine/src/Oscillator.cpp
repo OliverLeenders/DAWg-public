@@ -381,8 +381,9 @@ public:
 
         // Copies all in the middle play the same on both sides: only the left is rendered and filtered, then copied.
         // The right is still written to by the full path, and ignored.
-        const auto mono = std::ranges::all_of (unison.gains.begin(), unison.gains.begin() + unison.count,
-                                               [] (const std::array<float, 2>& g) { return g[0] == g[1]; });
+        const auto mono =
+            std::ranges::all_of (unison.gains.begin(), unison.gains.begin() + unison.count,
+                                 [] (const std::array<float, 2>& g) { return juce::exactlyEqual (g[0], g[1]); });
 
         // The parameters, read once a block: each sample takes its modulated value where there is one, else these.
         const Fixed fixed { params().get (pitchParam),    params().get (fineParam),
@@ -451,7 +452,7 @@ public:
                     static_cast<double> (signals.position != nullptr ? signals.position[s] : fixed.position) / 100.0,
                     0.0, 1.0);
 
-                if (shape.position != framesPosition)
+                if (! juce::exactlyEqual (shape.position, framesPosition))
                 {
                     framesPosition = shape.position;
 
@@ -670,7 +671,11 @@ private:
             return;
 
         const auto any = [numSamples] (const float* values)
-        { return values != nullptr && std::any_of (values, values + numSamples, [] (float x) { return x != 0.0f; }); };
+        {
+            return values != nullptr
+                   && std::any_of (values, values + numSamples,
+                                   [] (float x) { return ! juce::exactlyEqual (x, 0.0f); });
+        };
         const auto fmOn = any (signals.fmAmount) || params().get (fmAmountParam) > 0.0f;
         const auto feedbackOn = any (signals.feedback) || params().get (feedbackParam) > 0.0f;
         const auto shapingOn = any (signals.fold) || params().get (foldParam) > 0.0f || any (signals.distortion)
@@ -771,7 +776,7 @@ private:
 
             for (size_t s = 0; s < count; ++s)
             {
-                if (m_frequencies[s] != known)
+                if (! juce::exactlyEqual (m_frequencies[s], known))
                 {
                     known = m_frequencies[s];
                     step = std::min (0.49, known * unison.ratios[i] / rate);
@@ -783,7 +788,7 @@ private:
                 {
                     const auto now = position (s);
 
-                    if (now != shape.position)
+                    if (! juce::exactlyEqual (now, shape.position))
                     {
                         shape.position = now;
                         frames = framesOf (shape, level);

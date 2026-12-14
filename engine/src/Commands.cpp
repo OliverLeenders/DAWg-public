@@ -530,13 +530,13 @@ struct NodePorts
         };
 
         if (node.component != nullptr)
-            return { typesOf (node.component->inputs), typesOf (node.component->outputs) };
+            return { typesOf (node.component->inputs), typesOf (node.component->outputs), {} };
 
         if (owner == nullptr)
             return {};
 
-        return node.type == nodetype::componentInput ? NodePorts { {}, typesOf (owner->inputs) }
-                                                     : NodePorts { typesOf (owner->outputs), {} };
+        return node.type == nodetype::componentInput ? NodePorts { {}, typesOf (owner->inputs), {} }
+                                                     : NodePorts { typesOf (owner->outputs), {}, {} };
     }
 
     const auto compiled = descriptorOf (node);

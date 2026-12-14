@@ -1317,7 +1317,10 @@ void migrateVersion17Oscillator (juce::DynamicObject& node, const juce::var& con
         case Version17Waveform::custom:
             params.setProperty ("table", drawnTable);
             break;
-        default: // the wavetable, whose Table and Position were already its own
+        case Version17Waveform::wavetable: // its Table and Position were already its own
+        case Version17Waveform::noise:     // the noises became Noise nodes above
+        case Version17Waveform::pink:
+        case Version17Waveform::brown:
             params.setProperty ("position", paramOr (params, "position", 0.0));
             break;
     }

@@ -102,7 +102,7 @@ void HalfBand::interpolate (const std::array<const float*, 2>& from, const std::
 
     const auto active = load (m_lastActive);
     const auto passive = Lanes::expand (1.0f) - active;
-    const auto partial = m_lastActive[1] == 0.0f;
+    const auto partial = juce::exactlyEqual (m_lastActive[1], 0.0f);
     const auto full = partial ? m_stages - 1 : m_stages;
     const auto* left = from[0];
     const auto* right = channels > 1 ? from[1] : from[0];
@@ -139,7 +139,7 @@ void HalfBand::decimate (const std::array<const float*, 2>& from, const std::arr
 
     const auto active = load (m_lastActive);
     const auto passive = Lanes::expand (1.0f) - active;
-    const auto partial = m_lastActive[1] == 0.0f;
+    const auto partial = juce::exactlyEqual (m_lastActive[1], 0.0f);
     const auto full = partial ? m_stages - 1 : m_stages;
     const auto* left = from[0];
     const auto* right = channels > 1 ? from[1] : from[0];
