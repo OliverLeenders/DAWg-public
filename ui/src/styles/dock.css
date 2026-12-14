@@ -136,6 +136,8 @@
 .device-card { padding-top: var(--space-1); }
 .device-card.selected { box-shadow: inset 0 2px 0 var(--accent), var(--shadow-card); }
 .device-card.linked:not(.selected) { box-shadow: inset 0 2px 0 var(--text-faint), var(--shadow-card); }
+/* Its node is under the pointer in the graph view (the node gets the same ring). */
+.device-card.paired { border-color: var(--accent); outline: 3px solid var(--accent-soft); }
 .device-card-loop { color: var(--warn); font-size: var(--text-s); line-height: 1; }
 .device-card-header { flex: none; display: flex; align-items: center; gap: var(--space-2); height: 20px; padding: 0 var(--space-3); }
 .device-card-header > * { flex: none; }

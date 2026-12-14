@@ -3,7 +3,6 @@ import { DoorOpen, ExternalLink, Layers, RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { call } from '../bridge/bridge';
 import { NODE_TYPES, type Connection, type GraphNode, type NodeTypeInfo, type NodeWidths, type ParamDescriptor, type PortDescriptor, type Track } from '../bridge/protocol';
-import { nodeName } from '../components/chain';
 import { DragNumber } from '../components/DragNumber';
 import { drumParamLabel } from '../dock/drumSynth';
 import { ParamSwitch } from '../dock/Knob';
@@ -15,7 +14,7 @@ import { Power } from '../ui/controls';
 import { depthSpan, depthStep, formatDepth, formatParam } from './params';
 import { actions, dispatch, newGestureId, useDawg } from '../store/store';
 import type { GraphDirection } from '../store/layoutStore';
-import { ui } from '../store/uiStore';
+import { ui, useUi } from '../store/uiStore';
 import { paramTaper } from './params';
 import { FOLD_TITLE, isFolded, isMono, portChannels, portTitle, PORT_WIDTHS } from './widths';
 import { BandSplitView } from './BandSplitView';
@@ -39,6 +38,8 @@ export interface GraphNodeData extends Record<string, unknown> {
   owner?: number;
   /** The one holding that one, if one does. */
   ownerParent?: number;
+  /** Its name, numbered when another node in the graph shares it (nodeLabels); its dock card shows the same. */
+  label: string;
 }
 
 /** A port of a component's Input or Output: double-click its name to rename it. */
@@ -357,6 +358,8 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
   const limiting = useDawg((s) => node.type === NODE_TYPES.feedback && !!s.telemetry.loops?.[`${trackId}:${node.id}`]?.limiting);
   const voices = useDawg((s) => (node.type === NODE_TYPES.voiceInstrument ? (s.telemetry.voices?.[`${trackId}:${node.id}`] ?? 0) : 0));
   const category = info?.category ?? 'effect';
+  // Its dock card is under the pointer.
+  const paired = useUi((s) => s.hoveredNode?.from === 'dock' && s.hoveredNode.trackId === trackId && s.hoveredNode.nodeId === node.id);
   const fixed = info ? !info.userEditable : false;
   const pluginParameterState = usePluginParameters(trackId, node.id, !!node.plugin && status?.status === 'ready');
   const wheel = useRef(0);
@@ -474,17 +477,19 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
 
   return (
     <div
-      className={`graph-node ${category} ${node.bypassed ? 'bypassed' : ''} ${selected ? 'selected' : ''} ${
+      className={`graph-node ${category} ${node.bypassed ? 'bypassed' : ''} ${selected ? 'selected' : ''} ${paired ? 'paired' : ''} ${
         node.type === NODE_TYPES.filter ? 'nowheel' : ''
       }`}
       onWheel={onWheel}
+      onPointerEnter={() => ui.hoverNode(trackId, node.id, 'graph', true)}
+      onPointerLeave={() => ui.hoverNode(trackId, node.id, 'graph', false)}
       onMouseLeave={() => {
         wheel.current = 0;
       }}
     >
       <div className="graph-node-header">
         <span className="graph-node-name" title={node.plugin ? `${node.plugin.name} (${node.plugin.manufacturer})` : undefined}>
-          {nodeName(node, types)}
+          {data.label}
         </span>
         {limiting && <span className="graph-node-limit" title="This loop is at its limit" />}
         {oscillator && <OscillatorTableChip trackId={trackId} node={node} info={info} />}

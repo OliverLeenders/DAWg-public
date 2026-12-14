@@ -1,7 +1,7 @@
 import { ChevronLeft, Code, CornerLeftUp, ExternalLink, Music, Plus, RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NODE_TYPES, type GraphNode, type Track } from '../bridge/protocol';
-import { isInstrument, nodeName, reorderIndex, trackChain } from '../components/chain';
+import { isInstrument, nodeLabels, nodeName, reorderIndex, trackChain } from '../components/chain';
 import { DeviceMenu, isRemovable, removeDevice } from '../components/DeviceMenu';
 import { addToTrack, chainRole, draggedPaletteNode, isPaletteDrag } from '../components/paletteDrag';
 import { PluginPicker, pickedComponent, type PickedNode } from '../components/PluginPicker';
@@ -107,6 +107,8 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
     return scope === undefined ? { ...all, devices: all.devices.filter((n) => !isInstrument(n)) } : all;
   }, [shown, types, scope]);
   const links = useMemo(() => (simple ? [] : stripLinks(shown, devices, types)), [simple, shown, devices, types]);
+  // Numbered as the graph view numbers them, so a card and its node have the same name.
+  const labels = useMemo(() => nodeLabels(Object.values(shown.graph.nodes), types), [shown, types]);
   const [hovered, setHovered] = useState<number | null>(null);
   // Modulation counts too: hovering an LFO marks what it modulates.
   const focus = useMemo(
@@ -183,6 +185,21 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
       ?.querySelector(`[data-node="${selected}"]`)
       ?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
   }, [selected]);
+
+  // A node the pointer rests on in the graph view brings its card into view, so the ring around it can be seen. The
+  // short wait keeps the strip still while the pointer only crosses nodes on its way somewhere.
+  const graphHover = useUi((s) => (s.hoveredNode?.from === 'graph' && s.hoveredNode.trackId === track.id ? s.hoveredNode.nodeId : null));
+  useEffect(() => {
+    if (graphHover === null) return;
+    const timer = window.setTimeout(
+      () =>
+        scroller.current
+          ?.querySelector(`[data-node="${graphHover}"]`)
+          ?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }),
+      300,
+    );
+    return () => window.clearTimeout(timer);
+  }, [graphHover]);
 
   // Plain knobs, plugin cards and collapsed cards draw no analysis.
   useWatchNodes(
@@ -303,7 +320,11 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
       onCollapse={() => layout.toggleDeviceCollapsed(collapseKey(node))}
       selected={selected === node.id}
       linked={linkedTo(node.id)}
-      onHover={(over) => setHovered((current) => (over ? node.id : current === node.id ? null : current))}
+      label={labels.get(node.id) ?? nodeName(node, types)}
+      onHover={(over) => {
+        setHovered((current) => (over ? node.id : current === node.id ? null : current));
+        ui.hoverNode(track.id, node.id, 'dock', over);
+      }}
       onSelect={() => {
         selectedHere.current = node.id;
         ui.selectNode({ trackId: track.id, nodeId: node.id });
@@ -506,6 +527,7 @@ function DeviceCard({
   onCollapse,
   selected,
   linked,
+  label,
   onHover,
   onSelect,
   onMenu,
@@ -521,6 +543,8 @@ function DeviceCard({
   selected: boolean;
   /** Connected to the hovered card. */
   linked: boolean;
+  /** Its name, numbered as in the graph view (nodeLabels). */
+  label: string;
   onHover: (over: boolean) => void;
   onSelect: () => void;
   /** The device menu every view shares. */
@@ -548,7 +572,9 @@ function DeviceCard({
   const named = node.plugin !== undefined;
   const isFaust = node.type === NODE_TYPES.faust;
   const editing = useUi((s) => s.centre === 'code' && s.codeNode?.trackId === track.id && s.codeNode.nodeId === node.id);
-  const name = nodeName(node, types);
+  const name = label;
+  // Its node is under the pointer in the graph view.
+  const paired = useUi((s) => s.hoveredNode?.from === 'graph' && s.hoveredNode.trackId === track.id && s.hoveredNode.nodeId === node.id);
   const power = info?.userEditable && (
     <Power
       size="s"
@@ -557,7 +583,7 @@ function DeviceCard({
       onChange={(on) => dispatch({ command: 'setNodeBypass', args: { trackId: track.id, nodeId: node.id, bypassed: !on } })}
     />
   );
-  const classes = `device-card ${selected ? 'selected' : ''} ${linked ? 'linked' : ''} ${node.bypassed ? 'bypassed' : ''} ${drag?.dragging ? 'dragging' : ''}`;
+  const classes = `device-card ${selected ? 'selected' : ''} ${linked ? 'linked' : ''} ${paired ? 'paired' : ''} ${node.bypassed ? 'bypassed' : ''} ${drag?.dragging ? 'dragging' : ''}`;
   const dropHere = drag ? { onDragOver: drag.over, onDrop: drag.drop } : {};
   const dragFrom = drag ? { draggable: true, onDragStart: drag.start, onDragEnd: drag.end } : {};
 

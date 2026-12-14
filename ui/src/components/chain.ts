@@ -262,6 +262,20 @@ export function nodeName(node: GraphNode, types?: Record<string, NodeTypeInfo>) 
   return node.type.replace(/^dawg\./, '');
 }
 
+/** The names a graph's nodes show in the graph view and the dock: nodeName, numbered in the order they were added when
+    two or more in the graph share it ("Oscillator 1", "Oscillator 2"), so a node and its dock card can be told from
+    their neighbours by the same name in both places. */
+export function nodeLabels(nodes: GraphNode[], types?: Record<string, NodeTypeInfo>): Map<number, string> {
+  const byName = new Map<string, GraphNode[]>();
+  for (const node of [...nodes].sort((a, b) => a.id - b.id)) {
+    const name = nodeName(node, types);
+    byName.set(name, [...(byName.get(name) ?? []), node]);
+  }
+  const labels = new Map<number, string>();
+  for (const [name, same] of byName) same.forEach((node, index) => labels.set(node.id, same.length > 1 ? `${name} ${index + 1}` : name));
+  return labels;
+}
+
 /** What clicking a device in the inspector does to a plugin's own editor: a ready plugin's editor opens, or closes
     if it is open; other nodes (and plugins still loading or failed) have none. */
 export function pluginEditorAction(node: GraphNode, status: PluginNodeStatus | undefined): 'open' | 'close' | null {

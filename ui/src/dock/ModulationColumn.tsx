@@ -20,6 +20,7 @@ import { OutputChips } from './OutputChips';
 import { panelFor } from './panels';
 import { IconButton } from '../ui/controls';
 import { Menu } from '../ui/overlays';
+import { ui } from '../store/uiStore';
 
 // The dock's modulation column (docs/design/macros-and-modulation-column.md, MC11 to MC13, MC17): the track's macro knobs, a
 // chip per modulation source at the level the strip shows (the track's graph, or a Voice Instrument's or component's),
@@ -135,7 +136,11 @@ export function ModulationColumn({ track, scope }: { track: Track; scope?: numbe
             draggable={node.type !== NODE_TYPES.macros}
             onDragStart={(event) => sourceDrag.start(event, { trackId: track.id, nodeId: node.id, port: 0 })}
             onDragEnd={sourceDrag.end}
-            onPointerEnter={() => modulationUi.hover({ trackId: track.id, nodeId: node.id })}
+            onPointerEnter={() => {
+              modulationUi.hover({ trackId: track.id, nodeId: node.id });
+              ui.hoverNode(track.id, node.id, 'dock', true);
+            }}
+            onPointerLeave={() => ui.hoverNode(track.id, node.id, 'dock', false)}
             onClick={() => modulationUi.openSource(track.id, open?.id === node.id ? null : node.id)}
             onContextMenu={(event) => {
               event.preventDefault();

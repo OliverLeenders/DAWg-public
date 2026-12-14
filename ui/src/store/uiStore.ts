@@ -104,6 +104,9 @@ interface UiState {
   /** The Voice Instrument whose voice graph the graph view shows, or null for the track's graph
       (docs/design/phase12-voice-scope.md, section 6). */
   graphScope: { trackId: number; nodeId: number } | null;
+  /** The node under the pointer in the graph view or the dock, which the other one outlines so a node and its card can
+      be matched up (docs/ui-review-2026-12-14.md, 1.1). */
+  hoveredNode: { trackId: number; nodeId: number; from: 'graph' | 'dock' } | null;
 }
 
 export const useUi = create<UiState>()(() => ({
@@ -131,6 +134,7 @@ export const useUi = create<UiState>()(() => ({
   codeNode: null,
   codeReturn: 'arrangement',
   graphScope: null,
+  hoveredNode: null,
 }));
 
 export const ui = {
@@ -144,6 +148,14 @@ export const ui = {
         ? s
         : { selectedNode },
     ),
+  /** The pointer entered (`over`) or left a node in the graph view or a card in the dock. Leaving clears only the
+      node it left, so moving straight from one to the next doesn't lose the new one. */
+  hoverNode: (trackId: number, nodeId: number, from: 'graph' | 'dock', over: boolean) =>
+    useUi.setState((s) => {
+      if (over) return { hoveredNode: { trackId, nodeId, from } };
+      const h = s.hoveredNode;
+      return h && h.trackId === trackId && h.nodeId === nodeId && h.from === from ? { hoveredNode: null } : s;
+    }),
   /** Opens a Faust node's script in the code view (double-click in the graph, the Code button in the dock or the
       inspector). */
   editCode: (trackId: number, nodeId: number) =>

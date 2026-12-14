@@ -34,7 +34,7 @@ import { detachment, graphAfter, insertionCables, makeRoom, ShakeDetector, type 
 import { PATCHES, patchCommand } from './patches';
 import { closesLoop, connectionProblem, feedbackChips, feedbackNodes, isLoopBack, loopNodePosition } from './validate';
 import { findNode, graphOf, ownerChain, runsPerVoice } from './voice';
-import { isModulationSource, nodeName } from '../components/chain';
+import { isModulationSource, nodeLabels, nodeName } from '../components/chain';
 import { DeviceMenu } from '../components/DeviceMenu';
 import { openInstrument } from '../components/instrumentWindow';
 import { HelpButton } from '../components/HelpMenu';
@@ -112,6 +112,7 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
       const selected = new Set(current.filter((n) => n.selected).map((n) => n.id));
       if (selectedNode?.trackId === track.id) selected.add(String(selectedNode.nodeId));
       const chips = feedbackChips(graph);
+      const labels = nodeLabels(Object.values(graph.nodes), types);
       const flowAt = (id: number | undefined) => {
         const n = id === undefined ? undefined : graph.nodes[String(id)];
         return n && (direction === 'vertical' ? { x: n.y, y: n.x } : { x: n.x, y: n.y });
@@ -125,7 +126,7 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
           id: String(node.id),
           type: 'dawg',
           position: direction === 'vertical' ? { x: node.y, y: node.x } : { x: node.x, y: node.y },
-          data: { trackId: track.id, node, info, connections: Object.values(graph.connections), direction, chip: chip && chipFacing(flowAt(chip.into.fromNode), flowAt(chip.out.toNode), direction === 'vertical'), owner: voiceNodeId, ownerParent },
+          data: { trackId: track.id, node, info, connections: Object.values(graph.connections), direction, chip: chip && chipFacing(flowAt(chip.into.fromNode), flowAt(chip.out.toNode), direction === 'vertical'), owner: voiceNodeId, ownerParent, label: labels.get(node.id) ?? nodeName(node, types) },
           selected: selected.has(String(node.id)),
           deletable: info?.userEditable ?? true,
         };

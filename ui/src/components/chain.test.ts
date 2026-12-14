@@ -6,7 +6,7 @@ import {
   type PortDescriptor,
   type Track,
 } from '../bridge/protocol';
-import { inspectorGroups, pluginEditorAction, reorderIndex, trackChain } from './chain';
+import { inspectorGroups, nodeLabels, pluginEditorAction, reorderIndex, trackChain } from './chain';
 
 const node = (id: number, type: string, name?: string): GraphNode => ({
   id,
@@ -261,5 +261,21 @@ describe('pluginEditorAction', () => {
     expect(pluginEditorAction(plugin, undefined)).toBeNull();
     expect(pluginEditorAction(plugin, { status: 'loading', error: '' })).toBeNull();
     expect(pluginEditorAction(node(5, NODE_TYPES.faust), ready)).toBeNull();
+  });
+});
+
+describe('nodeLabels', () => {
+  const types = { [NODE_TYPES.oscillator]: { name: 'Oscillator' }, [NODE_TYPES.filter]: { name: 'Filter' } } as unknown as Record<string, NodeTypeInfo>;
+
+  it('numbers nodes that share a name, in the order they were added', () => {
+    const labels = nodeLabels([node(9, NODE_TYPES.oscillator), node(4, NODE_TYPES.oscillator), node(5, NODE_TYPES.filter)], types);
+    expect(labels.get(4)).toBe('Oscillator 1');
+    expect(labels.get(9)).toBe('Oscillator 2');
+    expect(labels.get(5)).toBe('Filter');
+  });
+
+  it('numbers plugins by their own name', () => {
+    const labels = nodeLabels([node(1, NODE_TYPES.pluginEffect, 'Pro-Q'), node(2, NODE_TYPES.pluginEffect, 'Pro-Q'), node(3, NODE_TYPES.pluginEffect, 'Pro-L')], types);
+    expect([labels.get(1), labels.get(2), labels.get(3)]).toEqual(['Pro-Q 1', 'Pro-Q 2', 'Pro-L']);
   });
 });
