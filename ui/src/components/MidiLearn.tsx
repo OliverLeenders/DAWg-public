@@ -53,7 +53,7 @@ export function MidiLearnable({ target, children, contents }: { target: MidiTarg
 
   return (
     <span
-      className={`midi-learnable ${contents ? 'contents' : ''} ${learning ? 'midi-learning' : ''} ${mapping ? 'midi-mapped' : ''} ${drop.over ? 'mod-drop' : ''}`}
+      className={`midi-learnable ${contents ? 'contents' : ''} ${learning ? 'midi-learning' : ''} ${mapping ? 'midi-mapped' : ''} ${drop.over ? 'mod-drop' : ''} ${drop.marked ? 'mod-target' : ''}`}
       {...drop.handlers}
       title={mapping ? `MIDI: CC ${mapping.controller}, channel ${mapping.channel}${mapping.device ? ` (${mapping.device})` : ''}` : undefined}
       onContextMenu={(e) => {

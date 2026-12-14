@@ -6,6 +6,7 @@ import { NODE_TYPES, type Connection, type GraphNode, type NodeTypeInfo, type No
 import { DragNumber } from '../components/DragNumber';
 import { drumParamLabel } from '../dock/drumSynth';
 import { ParamSwitch } from '../dock/Knob';
+import { useSourceDrop } from '../dock/sourceDrop';
 import { paramApplies } from './lfo';
 import { filterSlopeSteps, stepFilterSlope } from './filterWheel';
 import type { Side } from './layout';
@@ -198,6 +199,8 @@ function usePluginParameters(trackId: number, nodeId: number, enabled: boolean) 
 function ExposedControl({ trackId, node, param, name }: { trackId: number; node: GraphNode; param: ParamDescriptor; name: string }) {
   const value = node.params[param.id] ?? param.default;
   const set = (next: number) => dispatch({ command: 'setNodeParam', args: { trackId, nodeId: node.id, param: param.id, value: next } });
+  // A modulation source from the column dropped on it, as on its knob in the dock.
+  const drop = useSourceDrop({ trackId, nodeId: node.id, param: param.id });
 
   // A choice is picked from its names and a toggle switched, not dragged as a number (docs/ui-review-2026-11-10.md, 1.2).
   if (param.kind === 'choice' || param.kind === 'toggle') {
@@ -221,7 +224,7 @@ function ExposedControl({ trackId, node, param, name }: { trackId: number; node:
 
   const whole = param.kind !== 'continuous';
   return (
-    <div className="graph-exposed">
+    <div className={`graph-exposed ${drop.over ? 'mod-drop' : ''} ${drop.marked ? 'mod-target' : ''}`} {...drop.handlers}>
       <span title={name}>{name}</span>
       <DragNumber
         className="graph-mod-depth nodrag"

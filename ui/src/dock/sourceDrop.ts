@@ -3,8 +3,8 @@ import type { GraphNode, Track } from '../bridge/protocol';
 import { infoOf } from '../graph/nodeInfo';
 import { findNode } from '../graph/voice';
 import { useDawg } from '../store/store';
-import { assignSource, mappable } from './assign';
-import { sourceDrag } from './modulationStore';
+import { acceptsSource, assignSource, mappable } from './assign';
+import { sourceDrag, useModulationUi } from './modulationStore';
 
 // A modulation source dragged from the column onto any control of a parameter (docs/design/macros-and-modulation-column.md,
 // MC13): a knob, a number field, or a value under a panel's graph such as a filter's cutoff. A control that takes drops
@@ -28,6 +28,17 @@ export function droppable(target: ParamTarget): { track: Track; node: GraphNode 
   if (!track || !node) return null;
   const param = infoOf(track.id, node, s.nodeTypes, s.nodes)?.params.find((p) => p.id === target.param);
   return param && mappable(node, param.modulatable) ? { track, node } : null;
+}
+
+/** Whether the source being dragged from the column can be dropped on the parameter, to mark it while the drag lasts. */
+export function useDropTarget(target: ParamTarget) {
+  return useModulationUi((s) => {
+    if (s.dragging === null || s.dragging.trackId !== target.trackId) return false;
+    const end = droppable(target);
+    if (!end) return false;
+    const param = infoOf(end.track.id, end.node, useDawg.getState().nodeTypes, useDawg.getState().nodes)?.params.find((p) => p.id === target.param);
+    return !!param && acceptsSource(end.track, s.dragging, end.node, param.modulatable);
+  });
 }
 
 /** Drop handlers for a parameter's control, and whether a source is over it. With `nested`, a control inside one that
@@ -55,5 +66,6 @@ export function useSourceDrop(target: ParamTarget, nested = false) {
       assignSource(end.track, source, end.node, target.param);
     },
   };
-  return { over, handlers };
+  const marked = useDropTarget(target);
+  return { over, marked, handlers };
 }

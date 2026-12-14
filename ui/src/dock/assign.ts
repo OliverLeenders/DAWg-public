@@ -16,6 +16,15 @@ export function mapToMacro(trackId: number, nodeId: number, param: string, knob:
   dispatch({ command: 'mapMacro', args: { trackId, nodeId, param, macro: knob, depth } });
 }
 
+/** Whether a dropped source would modulate the parameter (what assignSource does without refusing): a macro knob takes
+    any parameter on its track, any other source only those in its own graph. */
+export function acceptsSource(track: Track, source: DraggedSource, node: GraphNode, modulatable: boolean) {
+  if (source.trackId !== track.id || !mappable(node, modulatable)) return false;
+  const macros = macrosOf(track);
+  if (macros && source.nodeId === macros.id) return true;
+  return !!graphOf(track, ownerOf(track, node.id)?.id)?.nodes[String(source.nodeId)];
+}
+
 /** A source dropped on a parameter: a macro knob maps it; an LFO, ADSR or Expression output is cabled to a free modulation
     input of the node, when both are in one graph, and targets the parameter. */
 export function assignSource(track: Track, source: DraggedSource, node: GraphNode, param: string) {

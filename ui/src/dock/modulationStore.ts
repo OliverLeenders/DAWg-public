@@ -16,9 +16,11 @@ interface ModulationUi {
   linking: ParamAddress | null;
   /** The parameters marked while a link's mark is under the pointer (L16). */
   marked: ParamAddress[];
+  /** The source being dragged from the column: every parameter it can be dropped on is marked. */
+  dragging: DraggedSource | null;
 }
 
-export const useModulationUi = create<ModulationUi>()(() => ({ open: {}, hovered: null, mapping: null, linking: null, marked: [] }));
+export const useModulationUi = create<ModulationUi>()(() => ({ open: {}, hovered: null, mapping: null, linking: null, marked: [], dragging: null }));
 
 // Escape ends Link mode wherever the pointer is.
 const endLinkingOnEscape = (event: KeyboardEvent) => {
@@ -68,9 +70,12 @@ export const sourceDrag = {
     dragged = source;
     event.dataTransfer.effectAllowed = 'link';
     event.dataTransfer.setData(SOURCE_DRAG_TYPE, JSON.stringify(source));
+    // After the drag has begun: changing the page during dragstart can cancel it.
+    window.setTimeout(() => dragged === source && useModulationUi.setState({ dragging: source }));
   },
   end: () => {
     dragged = null;
+    useModulationUi.setState({ dragging: null });
   },
   current: (event: React.DragEvent): DraggedSource | null => (event.dataTransfer.types.includes(SOURCE_DRAG_TYPE) ? dragged : null),
 };

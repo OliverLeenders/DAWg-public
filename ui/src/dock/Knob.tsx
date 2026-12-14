@@ -7,7 +7,7 @@ import { formatParam, fromPosition, noteHint, parseNumber, parseParam, toPositio
 import { DragNumber } from '../components/DragNumber';
 import { paramHint, ValueText } from '../components/ValueText';
 import { MidiLearnable } from '../components/MidiLearn';
-import { assignSource, mappable } from './assign';
+import { acceptsSource, assignSource, mappable } from './assign';
 import { drivenBy, macrosOf, slotLinks, swingOf, type SlotLink, type Swing } from './macros';
 import { ownerOf } from '../graph/voice';
 import { dispatch, newGestureId } from '../store/store';
@@ -46,6 +46,8 @@ export function useModulationLink(track: Track, node: GraphNode, param: ParamDes
   );
   const mapping = useModulationUi((s) => s.mapping?.trackId === track.id && mappable(node, param.modulatable));
   const [over, setOver] = useState(false);
+  // A source being dragged from the column that this parameter takes.
+  const target = useModulationUi((s) => s.dragging !== null && acceptsSource(track, s.dragging, node, param.modulatable));
   const accepts = mappable(node, param.modulatable);
   const drop = accepts
     ? {
@@ -65,7 +67,7 @@ export function useModulationLink(track: Track, node: GraphNode, param: ParamDes
         },
       }
     : {};
-  const classes = `${driven ? 'mod-driven' : ''} ${over ? 'mod-drop' : ''} ${mapping ? 'mod-mapping' : ''}`;
+  const classes = `${driven ? 'mod-driven' : ''} ${over ? 'mod-drop' : ''} ${mapping ? 'mod-mapping' : ''} ${target ? 'mod-target' : ''}`;
   // The modulation an Alt-drag sets the depth of: the one whose source is open in the modulation column, or else the
   // newest (docs/design/macros-and-modulation-column.md, MC16).
   const open = useModulationUi((s) => s.open[track.id]);
@@ -180,7 +182,7 @@ export function ParamField({ track, node, param, label }: SlotProps) {
   const drop = useSourceDrop({ trackId: track.id, nodeId: node.id, param: param.id });
   return (
     <label
-      className={`param-field ${inactiveClass(node, param)} ${drop.over ? 'mod-drop' : ''}`}
+      className={`param-field ${inactiveClass(node, param)} ${drop.over ? 'mod-drop' : ''} ${drop.marked ? 'mod-target' : ''}`}
       inert={locked(node, param)}
       title={note ? `${param.name}: ${note}` : param.name}
       {...{ [MOD_DROP_ATTRIBUTE]: '' }}
