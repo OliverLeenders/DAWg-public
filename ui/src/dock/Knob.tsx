@@ -512,7 +512,7 @@ export function ParamSlot({ track, node, param, label }: { track: Track; node: G
   return <Knob track={track} node={node} param={param} label={label} />;
 }
 
-/** An on/off switch for a toggle parameter where a row has room for a word, not a knob slot (the node inspector, a
+/** An on/off switch for a toggle parameter where a row has room for a word, not a knob slot (a
     component's node). */
 export function ParamSwitch({ name, on, onChange, className = '' }: { name: string; on: boolean; onChange: (on: boolean) => void; className?: string }) {
   return (

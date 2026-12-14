@@ -51,6 +51,9 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.slew]: { initial: 220, min: 200 },
   [NODE_TYPES.voiceInfo]: { initial: 300, min: 220 },
   [NODE_TYPES.envelopeFollower]: { initial: 280, min: 220 },
+  [NODE_TYPES.bandSplit]: { initial: 460, min: 420 },
+  [NODE_TYPES.stereoSplit]: { initial: 160, min: 150 },
+  [NODE_TYPES.stereoMerge]: { initial: 160, min: 150 },
 };
 
 /** The dock's modulation column (docs/design/macros-and-modulation-column.md, MC12): four macro knobs to a row, and the

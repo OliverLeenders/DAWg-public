@@ -295,11 +295,6 @@
 .inspector-instrument { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-1) 0 var(--space-2); }
 .inspector-instrument-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .inspector-instrument-row > .text-button:last-child { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-2); }
-.inspector-knobs { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-/* The dock's knob slot (58 px), so a 12 px value such as -12.0 dB fits on one line; four still fit across. */
-.inspector-knobs .knob { width: 58px; }
-.inspector-knobs .knob-label { display: block; max-width: 58px; }
-.inspector-knobs .knob > .midi-learnable:not(.contents) { max-width: 100%; overflow: hidden; }
 .instrument-knobs { display: flex; flex-wrap: wrap; gap: var(--space-5) var(--space-4); align-content: flex-start; }
 .inspector-macros .mod-macros { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .inspector:empty { display: none; }

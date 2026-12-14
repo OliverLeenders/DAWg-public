@@ -7,6 +7,7 @@ import { endName, linkDriving, linksFrom, removeLinks } from '../dock/links';
 import { modulationUi } from '../dock/modulationStore';
 import { droppable, useSourceDrop } from '../dock/sourceDrop';
 import { MACRO_COUNT, macroName, macrosOf } from '../dock/macros';
+import { componentHolding } from '../graph/voice';
 import { actions, dispatch, useDawg } from '../store/store';
 import { Menu } from '../ui/overlays';
 
@@ -26,11 +27,23 @@ const same = (a: MidiTarget | null, b: MidiTarget) =>
 /** The track a target is on, when its parameter can be mapped to a macro (macros-and-modulation-column.md, MC9). */
 const macroTarget = (target: MidiTarget): Track | null => droppable(target)?.track ?? null;
 
+/** The component holding a parameter's node, and whether the parameter is shown on it (docs/design/component-nodes.md,
+    N6). Undefined for a node that no component holds. */
+function exposure(target: MidiTarget) {
+  if (target.nodeId === 0) return undefined;
+  const project = useDawg.getState().project;
+  const track = project?.master?.id === target.trackId ? project.master : project?.tracks[String(target.trackId)];
+  const holder = track && componentHolding(track, target.nodeId);
+  if (!track || !holder?.component) return undefined;
+  const shown = holder.component.exposed.some((e) => e.nodeId === target.nodeId && e.param === target.param);
+  return { args: { trackId: track.id, nodeId: holder.id, target: target.nodeId, param: target.param }, shown };
+}
+
 /** `contents`: the wrapper takes no room of its own, for a control (a knob's dial) rather than a label. */
 export function MidiLearnable({ target, children, contents }: { target: MidiTarget; children: ReactNode; contents?: boolean }) {
   const learning = useDawg((s) => same(s.learning, target));
   const mapping = useDawg((s) => s.project?.midiMappings?.find((m) => same(m, target)));
-  const [menu, setMenu] = useState<{ x: number; y: number; track: Track | null } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; track: Track | null; exposure: ReturnType<typeof exposure> } | null>(null);
   const [macrosOpen, setMacrosOpen] = useState(false);
   const project = useDawg((s) => s.project);
   const driving = target.nodeId !== 0 ? linkDriving(project, target) : undefined;
@@ -47,7 +60,7 @@ export function MidiLearnable({ target, children, contents }: { target: MidiTarg
         e.preventDefault();
         e.stopPropagation();
         setMacrosOpen(false);
-        setMenu({ x: e.clientX, y: e.clientY, track: macroTarget(target) });
+        setMenu({ x: e.clientX, y: e.clientY, track: macroTarget(target), exposure: exposure(target) });
       }}
     >
       {children}
@@ -77,6 +90,18 @@ export function MidiLearnable({ target, children, contents }: { target: MidiTarg
                   </div>
                 )}
               </div>
+            )}
+            {menu.exposure && (
+              <button
+                className="menu-item"
+                onClick={() => {
+                  setMenu(null);
+                  const { args, shown } = menu.exposure!;
+                  dispatch(shown ? { command: 'unexposeParam', args } : { command: 'exposeParam', args });
+                }}
+              >
+                {menu.exposure.shown ? 'Take it off the component' : 'Show on the component'}
+              </button>
             )}
             {target.nodeId !== 0 && (
               <button

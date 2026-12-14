@@ -8,20 +8,17 @@ import { ClipInspector } from './ClipInspector';
 import { AudioTrackInspector } from './AudioTrackInspector';
 import { InspectorMacros } from './InstrumentSection';
 import { trackChain } from './chain';
-import { NodeInspector } from './NodeInspector';
 import { SendsInspector } from './SendsInspector';
-import { findNode } from '../graph/voice';
 import { IconButton } from '../ui/controls';
 
 // The left panel: the selected track's instrument and inserts, sends, clip and timing (docs/design/phase6-arrangement.md,
-// section 7). Track headers live in the arrangement.
+// section 7). Track headers live in the arrangement. A device's own settings are never here: they live on its card in the
+// device dock (docs/ui-review-2026-12-14.md, 1.1).
 
 export function Inspector() {
   const project = useDawg((s) => s.project);
   const selectedTrackId = useUi((s) => s.selectedTrackId);
   const selectedClips = useUi((s) => s.selectedClips);
-  const selectedNode = useUi((s) => s.selectedNode);
-  const centre = useUi((s) => s.centre);
   const id = selectedTrackId ?? project?.trackOrder[0];
   const master = project?.master ?? null;
   const track = id === undefined ? undefined : master?.id === id ? master : project?.tracks[String(id)];
@@ -43,11 +40,6 @@ export function Inspector() {
               <div className="track-colour" style={{ background: track.colour }} />
               <span className="track-name">{track.name}</span>
             </div>
-            {(() => {
-              // In the graph view, the selected node's parameters come first (phase8-node-graph.md, section 5).
-              const node = centre === 'graph' && selectedNode?.trackId === track.id ? findNode(track, selectedNode.nodeId) : undefined;
-              return node ? <NodeInspector track={track} node={node} /> : null;
-            })()}
             {track.kind === 'instrument' && <TrackInspector track={track} />}
             {track.kind === 'audio' && <AudioTrackInspector track={track} />}
             {/* A simple chain's inspector shows the macros under its instrument; others here (MC11). */}

@@ -27,6 +27,7 @@ import { ChorusPanel, FlangerPanel, PhaserPanel } from './ModulationEffectPanels
 import { SamplerPanel } from './SamplerPanel';
 import { SaturatorPanel } from './SaturatorPanel';
 import { SpectrogramPanel } from './SpectrogramPanel';
+import { BandSplitPanel, StereoSplitPanel } from './SplitPanels';
 import { UtilityPanel } from './UtilityPanel';
 import { VoiceInstrumentPanel } from './VoiceInstrumentPanel';
 import { WaveshaperPanel } from './WaveshaperPanel';
@@ -84,6 +85,9 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.slew]: SlewPanel,
   [NODE_TYPES.voiceInfo]: VoiceInfoPanel,
   [NODE_TYPES.envelopeFollower]: FollowerPanel,
+  [NODE_TYPES.bandSplit]: BandSplitPanel,
+  [NODE_TYPES.stereoSplit]: StereoSplitPanel,
+  [NODE_TYPES.stereoMerge]: StereoSplitPanel,
 };
 
 export const panelFor = (type: string): ComponentType<PanelProps> | null => PANELS[type] ?? null;
