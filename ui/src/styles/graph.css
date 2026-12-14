@@ -71,6 +71,23 @@
 /* Its dock card is under the pointer (the card gets the same ring). */
 .graph-node.paired { box-shadow: 0 0 0 3px var(--accent-soft), 0 2px 8px rgba(0, 0, 0, 0.35); border-color: var(--accent); }
 .graph-node.bypassed { opacity: 0.55; }
+/* Zoomed out (GraphView, ZOOMED_OUT): the node keeps its size, so no port or cable moves, and its name covers the rest
+   in type that stays about 11 px on screen. Only the ports' dots show through. */
+.graph-node-face { display: none; }
+.zoomed-out .graph-node { position: relative; }
+.zoomed-out .graph-node-face {
+  display: flex; align-items: center; justify-content: center; position: absolute; inset: 0; z-index: 3; padding: 4px 10px;
+  border-top: 3px solid var(--category, var(--category-io)); border-radius: var(--radius); background: var(--bg-panel);
+  overflow: hidden; pointer-events: none; container-type: size;
+}
+/* Smaller in a small node, so whole words fit: two lines of about twelve letters. */
+.graph-node-face > span {
+  font-size: min(calc(11px / var(--graph-zoom)), 14cqw, 42cqh); font-weight: 600; line-height: 1.1; text-align: center;
+  color: var(--text);
+}
+.zoomed-out .graph-node .graph-handle { z-index: 4; }
+/* The controls under the name take no clicks, so a press anywhere on the node drags it; cables still start at the dots. */
+.zoomed-out .graph-node :is(button, input, select, label, .nodrag):not(.react-flow__handle) { pointer-events: none; }
 .graph-node-header {
   display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius) 5px 0 0;
   border-bottom: 1px solid var(--border); border-top: 3px solid var(--category, var(--category-io));

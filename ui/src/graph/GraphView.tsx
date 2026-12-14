@@ -10,13 +10,14 @@ import {
   applyEdgeChanges,
   applyNodeChanges,
   useReactFlow,
+  useStore,
   type Connection as FlowConnection,
   type Edge,
   type EdgeChange,
   type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { NODE_TYPES, type Command, type Connection, type GraphNode, type Track, type TrackGraph } from '../bridge/protocol';
 import { PluginPicker, pickedComponent, type PickedNode } from '../components/PluginPicker';
 import { actions, dispatch, newGestureId, reportError, useDawg } from '../store/store';
@@ -45,6 +46,9 @@ import { dotOffset, firstPort, firstPortOf, GRID, MAJOR, snapLayout, snapNode } 
 import { align, type AlignKind, type AlignNode } from './align';
 import { Menu } from '../ui/overlays';
 import { VoiceHeader, voiceInstrumentOf } from './VoiceHeader';
+
+/** The zoom below which nodes show only their names. */
+const ZOOMED_OUT = 0.6;
 
 // The node graph view (docs/design/phase8-node-graph.md): the selected track's graph, or the master track's,
 // on a React Flow canvas, in place of the arrangement's timeline beside the track headers. Every edit is a model command; the canvas only keeps node positions locally while
@@ -92,6 +96,9 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
   const selectedNode = useUi((s) => s.selectedNode);
   const direction = useLayout((s) => s.graphDirection);
   const flow = useReactFlow();
+  // Below ZOOMED_OUT a node shows only its name, large enough to read (docs/ui-review-2026-12-14.md, 1.4). The zoom is
+  // rounded so the canvas re-renders in steps, not on every frame of a zoom.
+  const zoomedOut = useStore((s) => (s.transform[2] < ZOOMED_OUT ? Math.round(s.transform[2] * 20) / 20 : null));
   const [nodes, setNodes] = useState<GraphFlowNode[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number; flowX: number; flowY: number } | null>(null);
   const [nodeMenu, setNodeMenu] = useState<{ node: GraphNode; x: number; y: number } | null>(null);
@@ -693,7 +700,8 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
 
   return (
     <div
-      className={`graph-canvas ${direction}`}
+      className={`graph-canvas ${direction} ${zoomedOut !== null ? 'zoomed-out' : ''}`}
+      style={zoomedOut !== null ? ({ '--graph-zoom': Math.max(zoomedOut, 0.2) } as CSSProperties) : undefined}
       ref={wrapper}
       tabIndex={0}
       onKeyDown={(e) => {

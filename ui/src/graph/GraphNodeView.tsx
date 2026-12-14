@@ -490,6 +490,10 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
         wheel.current = 0;
       }}
     >
+      {/* What it shows zoomed out, over the rest, which keeps its size so no cable moves (GraphView, ZOOMED_OUT). */}
+      <div className="graph-node-face" aria-hidden>
+        <span>{data.label}</span>
+      </div>
       <div className="graph-node-header">
         <span className="graph-node-name" title={node.plugin ? `${node.plugin.name} (${node.plugin.manufacturer})` : undefined}>
           {data.label}
