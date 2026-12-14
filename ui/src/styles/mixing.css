@@ -9,7 +9,15 @@
 }
 .meter-clip.on { background: var(--danger); border-color: var(--danger); }
 .track-mix { display: flex; align-items: baseline; gap: var(--space-4); }
-.track-header .track-pan { font-family: var(--mono); font-size: var(--text-s); color: var(--text-dim); min-width: 30px; cursor: ew-resize; }
+.track-header .track-pan { font-family: var(--mono); font-size: var(--text-s); color: var(--text-dim); min-width: 44px; cursor: ew-resize; }
+/* The pan bar: a fill from the centre to the pan position and a centre tick, under the value. */
+.track-header .track-pan {
+  background:
+    linear-gradient(to right, transparent calc(50% - 0.5px), var(--border-strong) calc(50% - 0.5px), var(--border-strong) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to right, transparent var(--pan-from), color-mix(in srgb, var(--accent) 45%, transparent) var(--pan-from), color-mix(in srgb, var(--accent) 45%, transparent) var(--pan-to), transparent var(--pan-to)),
+    var(--bg);
+}
+.track-header .track-pan:not(.centred) { color: var(--text); }
 /* The meter lines up with the header's content, past its groups' spines (and a group arm's own spine). */
 .track-header .track-meter { position: absolute; left: calc(var(--indent, 0px) + 12px); right: 6px; bottom: 4px; width: auto; }
 .group-arm .track-meter { left: calc(var(--indent, 0px) + 16px); }

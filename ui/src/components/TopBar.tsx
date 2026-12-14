@@ -108,7 +108,6 @@ export function TopBar() {
                   DAW<span>g</span>
                 </span>
               </div>
-              <ProjectName />
             </>
           ),
         },
@@ -316,6 +315,9 @@ export function TopBar() {
           ),
         },
         { key: 'spacer', grow: true, node: <div className="spacer" /> },
+        // The project's name after the spacer, so its length never moves the menus and transport
+        // (docs/ui-review-2026-12-14.md, 1.3).
+        { key: 'name', node: <ProjectName /> },
         {
           key: 'status',
           fold: 5,

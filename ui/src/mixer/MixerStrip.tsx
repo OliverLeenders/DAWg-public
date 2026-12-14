@@ -106,12 +106,21 @@ function StripIo({ track }: { track: Track }) {
     <div className="strip-section strip-io">
       {track.kind === 'audio' ? (
         <>
-          <InputSelect track={track} className="strip-select" />
-          <MonitorSelect track={track} className="strip-select" />
+          <label className="strip-io-row">
+            <span className="strip-io-label">In</span>
+            <InputSelect track={track} className="strip-select" />
+          </label>
+          <label className="strip-io-row">
+            <span className="strip-io-label" title="Monitoring">Mon</span>
+            <MonitorSelect track={track} className="strip-select" />
+          </label>
         </>
       ) : (
         <>
-          <span className="strip-io-none">{track.kind === 'instrument' ? 'MIDI' : track.kind === 'master' ? 'Mix' : 'Bus'}</span>
+          <span className="strip-io-row">
+            <span className="strip-io-label">In</span>
+            <span className="strip-io-none">{track.kind === 'instrument' ? 'MIDI' : track.kind === 'master' ? 'Mix' : 'Bus'}</span>
+          </span>
           <span className="strip-io-none" />
         </>
       )}

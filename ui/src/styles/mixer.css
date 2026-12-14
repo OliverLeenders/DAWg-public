@@ -21,9 +21,9 @@
 .mixer-gap { flex: 0 0 22px; display: grid; place-items: center; }
 .mixer-gap { color: var(--text-faint); align-items: start; padding-top: var(--space-4); }
 
-/* A strip (X3): wide 96 px, narrow 56 px (X5). */
+/* A strip (X3): wide 104 px, so the common effect names (Compressor, Loop Reverb) fit an insert row; narrow 56 px (X5). */
 .mixer-strip {
-  flex: 0 0 96px; width: 96px; display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; padding: var(--space-3) var(--space-3) 0;
+  flex: 0 0 104px; width: 104px; display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; padding: var(--space-3) var(--space-3) 0;
   background: var(--bg-raised); border: 1px solid var(--border); border-bottom: none; border-radius: var(--radius) var(--radius) 0 0;
 }
 .mixer-strip.narrow { flex-basis: 56px; width: 56px; padding: var(--space-3) var(--space-2) 0; }
@@ -42,6 +42,10 @@
   width: 100%; min-width: 0; height: 20px; font-size: var(--text-xs); padding: 0 var(--space-1);
   background: var(--lcd); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
 }
+.strip-io-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.strip-io-row .strip-select, .strip-io-row .strip-io-none { flex: 1; min-width: 0; }
+/* What the select next to it sets: the input, the monitoring. */
+.strip-io-label { flex: none; width: 22px; font-size: var(--text-xs); color: var(--text-faint); }
 .strip-io-none { height: 20px; line-height: 20px; font-size: var(--text-xs); color: var(--text-faint); padding: 0 var(--space-2); }
 .strip-output {
   font-size: var(--text-xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 var(--space-2);
@@ -55,6 +59,7 @@
   background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius); cursor: grab;
 }
 .mixer-strip.narrow .insert-slot { justify-content: center; cursor: pointer; }
+.mixer-strip.narrow .strip-io-label { display: none; }
 .insert-slot:hover { border-color: var(--border-strong); }
 .insert-slot.selected { border-color: var(--accent); background: var(--accent-soft); }
 .insert-slot.instrument { cursor: default; }
@@ -64,7 +69,6 @@
 .insert-slot.drop-before, .insert-add.drop-before { box-shadow: 0 -2px 0 var(--accent); }
 /* The mixer's insert rows are 18 px: their power switch is the one in ui/controls.css, a size smaller. */
 .power.insert-power { width: 14px; height: 14px; border: none; }
-.insert-slot.bypassed .insert-name { text-decoration: line-through; }
 .slot .slot-remove { margin-left: 4px; opacity: 0; }
 .slot:hover .slot-remove, .slot .slot-remove:focus-visible { opacity: 1; }
 .insert-name, .send-name {

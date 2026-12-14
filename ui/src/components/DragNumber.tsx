@@ -24,6 +24,8 @@ interface Props {
   onChange: (value: number, gesture: string) => void;
   title?: string;
   className?: string;
+  /** Inline style for the field (a header's pan bar sets its fill through custom properties). */
+  style?: React.CSSProperties;
   /** Drag direction: 'y' (up increases, the default) or 'x' (right increases). */
   axis?: 'x' | 'y';
   /** When set, double-click resets to this value instead of typing a number. */
@@ -48,6 +50,7 @@ export function DragNumber({
   onChange,
   title,
   className,
+  style,
   axis = 'y',
   resetValue,
   onGestureStart,
@@ -115,6 +118,7 @@ export function DragNumber({
     <span
       ref={field}
       className={`drag-number ${className ?? ''}`}
+      style={style}
       title={title ?? (resetValue === undefined ? 'Drag to change (Shift for fine), click to type, click and scroll to nudge' : 'Drag to change, double-click to reset')}
       onDoubleClick={() => {
         if (resetValue !== undefined && value !== resetValue) onChange(resetValue, newGestureId());

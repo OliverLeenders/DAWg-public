@@ -168,7 +168,7 @@ function StepperSlot({ track, node, param, label }: SlotProps) {
 }
 
 /** A parameter as a labelled number field, its label above a box to drag or click and type: for offsets and counts
-    where a knob would be more than they need (an oscillator's coarse and fine, its unison voices). */
+    where a knob would be more than they need (an oscillator's transpose and fine, its unison voices). */
 export function ParamField({ track, node, param, label }: SlotProps) {
   const edit = useParam(track, node, param);
   const dragging = useRef(false);
@@ -274,7 +274,9 @@ function RotaryKnob({ track, node, param, label }: SlotProps) {
           }
           const next = Math.min(1, Math.max(0, d.position + (d.y - e.clientY) / scale));
           d.last = next;
-          edit.drag(fromPosition(param, next));
+          // A pitch in semitones steps in whole ones; Shift drags freely (docs/ui-review-2026-12-14.md, 1.3).
+          const value = fromPosition(param, next);
+          edit.drag(param.unit === 'st' && !d.fine ? Math.round(value) : value);
         }}
         onPointerUp={() => {
           const wasDepth = drag.current?.depth !== undefined;

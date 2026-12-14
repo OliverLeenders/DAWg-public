@@ -63,8 +63,10 @@ constexpr std::array<const char*, 3> qualityChoices { "1x", "2x", "4x" };
 constexpr std::array<ParamInfo, 20> oscillatorParams { {
     { "table", "Table", 0.0f, static_cast<float> (tableChoices.size() - 1), 0.0f, ParamKind::choice, "", 0.0f,
       tableChoices },
+    // Pitch spans pitchSignalRange so the note's pitch signal lands on it one to one (Modulation.h): far too wide to
+    // transpose by hand, which Transpose (whole semitones) and Fine are for (docs/ui-review-2026-12-14.md, 1.3).
     { "pitch", "Pitch", -120.0f, 120.0f, 0.0f, ParamKind::continuous, "st" },
-    { "coarse", "Coarse", -48.0f, 48.0f, 0.0f, ParamKind::integer, "st" },
+    { "coarse", "Transpose", -48.0f, 48.0f, 0.0f, ParamKind::integer, "st" },
     { "fine", "Fine", -100.0f, 100.0f, 0.0f, ParamKind::continuous, "ct" },
     { "position", "Position", 0.0f, 100.0f, 200.0f / 3.0f, ParamKind::continuous, "%" },
     { "level", "Level", -60.0f, 0.0f, -12.0f, ParamKind::continuous, "dB" },

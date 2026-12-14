@@ -46,6 +46,9 @@ function GainAndPan({ track }: { track: Track }) {
   const panLane = laneFor(track, trackTarget('pan'))?.id;
   const gainPlayed = useDawg((s) => playedPosition(track.automationMode === 0 ? undefined : s.telemetry.automation, gainLane));
   const panPlayed = useDawg((s) => playedPosition(track.automationMode === 0 ? undefined : s.telemetry.automation, panLane));
+  const pan = panPlayed !== undefined ? panPlayed * 2 - 1 : track.pan;
+  // Pan as a small bar from the centre, as in the mixer, with its value over it (docs/ui-review-2026-12-14.md, 1.3).
+  const panBar = { '--pan-from': `${50 + Math.min(0, pan) * 50}%`, '--pan-to': `${50 + Math.max(0, pan) * 50}%` } as React.CSSProperties;
 
   return (
     <div className="track-mix">
@@ -64,8 +67,9 @@ function GainAndPan({ track }: { track: Track }) {
       </MidiLearnable>
       <MidiLearnable target={{ trackId: track.id, nodeId: 0, param: 'pan' }}>
       <DragNumber
-        className="track-pan"
-        value={panPlayed !== undefined ? panPlayed * 2 - 1 : track.pan}
+        className={`track-pan ${pan === 0 ? 'centred' : ''}`}
+        style={panBar}
+        value={pan}
         min={-1}
         max={1}
         quantum={0.01}

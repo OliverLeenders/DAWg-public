@@ -31,8 +31,8 @@ import { WavetableLandscape } from './WavetableLandscape';
 // (ParamSlider.tsx), and on Basic shapes snaps to the four pure shapes. The drawn cycle's picture is its curve in the
 // LFO's curve editor.
 //
-// The controls in sections by what they do: Pitch a knob, since it's what gets modulated, its coarse and fine offsets
-// fields to type or drag; the unison voices with their detune and spread; FM amount and Feedback (C2), which set how far
+// The controls in sections by what they do: Pitch a knob, where the note's pitch and other modulation land, then the
+// Transpose and Fine offsets as fields to type or drag; the unison voices with their detune and spread; FM amount and Feedback (C2), which set how far
 // the FM input and the oscillator's own output move its phase (the FM and Sync inputs themselves are cabled in the
 // graph, C2, C3); Fold and Phase distortion (C7); the level and the Quality (2x or 4x oversampling, A8); the start
 // phase; the seed of the random phases, the same for a note on every play unless they're new per play
