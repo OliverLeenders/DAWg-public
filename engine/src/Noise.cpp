@@ -152,7 +152,7 @@ public:
 
         for (int s = 0; s < context.numSamples; ++s)
         {
-            if (levels != nullptr && levels[s] != lastDb)
+            if (levels != nullptr && ! juce::exactlyEqual (levels[s], lastDb))
             {
                 lastDb = levels[s];
                 target = dbToGain (lastDb);

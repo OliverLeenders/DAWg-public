@@ -34,6 +34,7 @@ target_sources(dawg_tests PRIVATE
     RealtimeTests.cpp
     SaturatorTests.cpp
     ClipperTests.cpp
+    SpectrogramTests.cpp
     ClipOpsTests.cpp
     BounceTests.cpp
     CrossfadeTests.cpp

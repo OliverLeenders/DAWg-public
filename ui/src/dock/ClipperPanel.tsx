@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react';
+import { Segmented } from '../ui/controls';
 import { font, readTheme } from '../canvas/theme';
 import { useCanvas } from '../canvas/useCanvas';
 import { formatParam } from '../graph/params';
@@ -127,21 +128,16 @@ export function ClipperPanel({ track, node, info }: PanelProps) {
   return (
     <div className="device-panel clipper-panel">
       <div className="panel-main">
-        <div className="segmented" title="Oversampling: less aliasing and brighter highs, more latency and CPU">
-          {oversampling.choices.map((label, i) => (
-            <button
-              key={label}
-              className={Math.round(value('oversampling')) === i ? 'active' : ''}
-              onClick={() => {
-                edit.begin(['oversampling']);
-                edit.set({ oversampling: i });
-                edit.end();
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Oversampling: less aliasing and brighter highs, more latency and CPU"
+          options={oversampling.choices.map((label, i) => ({ value: i, label }))}
+          value={Math.round(value('oversampling'))}
+          onChange={(i) => {
+            edit.begin(['oversampling']);
+            edit.set({ oversampling: i });
+            edit.end();
+          }}
+        />
         <div className="clipper-plot">
           <canvas ref={canvas.ref} className="panel-canvas" />
           {side > 0 && (

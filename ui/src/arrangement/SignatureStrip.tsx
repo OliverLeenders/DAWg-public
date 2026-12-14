@@ -6,7 +6,7 @@ import { tickToX, xToTick, type View } from '../pianoroll/geometry';
 import { useCanvas } from '../canvas/useCanvas';
 import { dispatch, useDawg } from '../store/store';
 import type { TempoMap } from '../time/tempoMap';
-import { Button, IconButton } from '../ui/controls';
+import { Button, IconButton, Segmented } from '../ui/controls';
 import { Dialog } from '../ui/overlays';
 
 // The signature strip under the ruler (docs/design/tempo-map.md, TM12): a flag like "7/8" on each bar where the time
@@ -173,13 +173,12 @@ export function SignaturePrompt({
         </label>
         <div className="modal-field">
           <span>Beat</span>
-          <div className="segmented">
-            {DENOMINATORS.map((d) => (
-              <button key={d} type="button" className={d === denominator ? 'active' : ''} onClick={() => setDenominator(d)}>
-                1/{d}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Beat"
+            value={denominator}
+            onChange={setDenominator}
+            options={DENOMINATORS.map((d) => ({ value: d, label: `1/${d}` }))}
+          />
         </div>
       </div>
       <div className="modal-buttons">

@@ -270,14 +270,13 @@
 .key-switches { display: flex; gap: var(--space-2); }
 .key-switches .text-button { padding: 1px var(--space-4); font-size: var(--text-xs); }
 .key-late { font-size: var(--text-xs); color: var(--warn); }
-.compressor-legend .segmented { margin-left: auto; }
-.compressor-legend .segmented button { padding: 1px 7px; font-size: var(--text-xs); }
+.compressor-legend .choice-menu { margin-left: auto; }
 /* Gate and Expander (docs/design/gate-expander.md, N14): the Compressor's layout, the Detector under Timing (beside it
    when the body is too short for both), the open light. */
 @container (height < 124px) { .dynamics-panel .dynamics-sections { flex-direction: row; gap: var(--space-6); } }
 .dynamics-sections > .panel-section { min-width: max-content; }
 .dynamics-sections .panel-section-items.column { gap: var(--space-4); align-items: flex-start; }
-.dynamics-sections .segmented button { padding: 1px var(--space-4); font-size: var(--text-xs); }
+
 .dynamics-lookahead { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .dynamics-lookahead select { height: var(--control); font-size: var(--text-xs); }
 .key-knobs { display: flex; gap: 0 4px; }
@@ -477,13 +476,13 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
   flex: 0 1 calc(100cqh - 26px); min-width: min(120px, calc(100cqh - 26px)); max-width: calc(100cqh - 26px);
 }
 .saturator-panel .panel-canvas { flex: none; width: 100%; height: auto; aspect-ratio: 1; }
-.saturator-panel .segmented { align-self: flex-start; height: 22px; box-sizing: border-box; }
+.saturator-panel .choice-menu { align-self: flex-start; }
 .clipper-panel .panel-main { flex: 1 1 auto; min-width: 120px; }
 .clipper-plot { position: relative; flex: 1 1 0; min-height: 0; display: flex; }
 .clipper-panel .panel-canvas { flex: 1 1 0; width: 100%; border: none; }
 .clipper-plot .upright-slider { position: absolute; top: 0; }
 .clipper-panel .panel-sections { flex: none; }
-.clipper-panel .segmented { align-self: flex-start; }
+.clipper-panel .choice-menu { align-self: flex-start; }
 /* Bit Crusher panel: the graph (transfer curve and scope) beside two rows of sections (Bits and Rate over Output and
    Filters), one row when the body is too short for two rows of knobs (docs/design/bit-crusher.md, section 4). */
 .bitcrusher-panel .panel-main { flex: 1 1 auto; min-width: 176px; }
@@ -492,6 +491,29 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .bitcrusher-sections > .panel-section { min-width: max-content; }
 @container (height < 124px) {
   .bitcrusher-sections { grid-template-columns: none; grid-auto-flow: column; }
+}
+.spectrogram-panel .panel-main { flex: 1 1 auto; min-width: 240px; display: flex; flex-direction: column; gap: var(--space-2); }
+.spectrogram-header { display: flex; align-items: center; gap: var(--space-4); font-size: var(--text-xs); color: var(--text-dim); min-width: 0; }
+.spectrogram-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.spectrogram-legend { flex: none; display: flex; align-items: center; gap: var(--space-2); font-family: var(--mono); }
+.spectrogram-legend-bar { width: 72px; height: 8px; border-radius: var(--radius-s); }
+.spectrogram-plot { position: relative; flex: 1 1 0; min-height: 0; }
+.spectrogram-plot .panel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+.spectrogram-tooltip {
+  position: absolute; pointer-events: none; display: flex; flex-direction: column; gap: 1px; padding: var(--space-2) 7px;
+  background: color-mix(in srgb, var(--bg-float) 92%, transparent); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  font-family: var(--mono); font-size: var(--text-s); color: var(--text); white-space: nowrap;
+}
+.spectrogram-tooltip-title { font-weight: 600; color: var(--accent-ink); }
+/* The controls stack in one narrow column beside the picture, which takes the rest of the width. A dock too short
+   for the stack folds it into two columns, and one shorter still into a single row. */
+.spectrogram-sections { flex: none; display: grid; grid-auto-flow: row; gap: var(--space-4); align-content: start; }
+.spectrogram-sections > .panel-section { min-width: max-content; }
+@container (height < 300px) {
+  .spectrogram-sections { grid-template-columns: auto auto; gap: var(--space-4) var(--space-6); }
+}
+@container (height < 176px) {
+  .spectrogram-sections { grid-template-columns: none; grid-auto-flow: column; }
 }
 /* Wide enough for the Shape and the oversampling on one row, so a short dock leaves the plot room. */
 .waveshaper-panel .panel-main { flex: 1 1 auto; min-width: 196px; }

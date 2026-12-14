@@ -761,6 +761,7 @@ void registerBuiltinNodes (NodeRegistry& registry)
     registerOscillator (registry);
     registerNoise (registry);
     registerRingMod (registry);
+    registerSpectrogram (registry);
     registerCombAndFormant (registry);
     registerVoiceNodes (registry);
     registerSampler (registry);

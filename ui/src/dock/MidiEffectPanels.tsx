@@ -4,10 +4,9 @@ import { tempoMapOf } from '../time/tempoMap';
 import { CHORD_NOTE_PARAMS, CUSTOM_SHAPE, chordNotes, toggledNotes } from '../music/chords';
 import { SCALES, inScale } from '../music/scales';
 import { isBlackKey, pitchName } from '../pianoroll/geometry';
-import { swungLine } from '../time/swing';
 import { dispatch, useDawg } from '../store/store';
 import { useNodeAnalysis } from './analysis';
-import { arpSteps, arpStepsShown, type ArpStep } from './arpPattern';
+import { arpBars, arpSteps, arpStepsShown, EXAMPLE_KEYS, type ArpStep } from './arpPattern';
 import { ParamSlot } from './Knob';
 import type { PanelProps } from './panels';
 import { usePlaneDrag } from './planeDrag';
@@ -118,43 +117,30 @@ export function ArpeggiatorPanel(props: PanelProps) {
   );
 }
 
-/** The picture's top, in %, kept for its label. */
-const LABEL = 14;
-
-/** The keys the picture shows until some are held: C major from C4. */
-const EXAMPLE_KEYS = [60, 64, 67];
+/** The picture's top, as a share of its height, kept for its label. */
+const LABEL = 0.14;
 
 /**
- * The steps as a little piano roll: time across (each step on the swung grid, a note as long as the gate, which past
- * 100 % runs into the next step), pitch up. The notes of the key playing now are lit.
+ * The steps as a little piano roll (arpBars, which the graph node shares): time across, pitch up, the notes of the key
+ * playing now lit.
  */
 function ArpPicture({ steps, gate, swing, playing, example }: { steps: ArpStep[]; gate: number; swing: number; playing: number; example: boolean }) {
-  const all = steps.flatMap((s) => s.pitches);
-  const low = Math.min(...all);
-  const high = Math.max(...all);
-  // At least an octave's rows, so a few keys don't make tall bars, under the label's line (the top LABEL %).
-  const rows = Math.max(13, high - low + 1);
-  const row = (100 - LABEL) / rows;
-  const top = LABEL + ((rows - (high - low + 1)) / 2) * row;
   const width = 100 / steps.length;
-  const at = (i: number) => swungLine(i, 1, swing) * width;
   return (
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" className={example ? 'example' : ''}>
       {steps.map((_, i) => (
         <line key={i} x1={i * width} x2={i * width} y1={0} y2={100} className={`arp-grid ${i % 4 === 0 ? 'beat' : ''}`} />
       ))}
-      {steps.flatMap((step, i) =>
-        step.pitches.map((pitch, j) => (
-          <rect
-            key={`${i}-${j}`}
-            x={at(i)}
-            y={top + (high - pitch) * row + row * 0.1}
-            width={Math.max(0.4, Math.min(100 - at(i), gate * width))}
-            height={row * 0.8}
-            className={`arp-note ${playing >= 0 && step.key === playing ? 'lit' : ''}`}
-          />
-        )),
-      )}
+      {arpBars(steps, gate, swing, LABEL).map((bar, i) => (
+        <rect
+          key={i}
+          x={bar.x * 100}
+          y={bar.y * 100}
+          width={bar.width * 100}
+          height={bar.height * 100}
+          className={`arp-note ${playing >= 0 && bar.key === playing ? 'lit' : ''}`}
+        />
+      ))}
     </svg>
   );
 }

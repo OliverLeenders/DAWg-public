@@ -103,6 +103,26 @@ void AnalyserTap::read (std::span<float> left, std::span<float> right) const noe
     }
 }
 
+size_t AnalyserTap::readSince (size_t& position, std::span<float> left, std::span<float> right) const noexcept
+{
+    const auto end = m_written.load (std::memory_order_acquire);
+
+    if (position > end)
+        position = end;
+
+    const auto count = std::min ({ end - position, left.size(), right.size(), capacity });
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto index = (end - count + i) & (capacity - 1);
+        left[i] = m_left[index].load (std::memory_order_relaxed);
+        right[i] = m_right[index].load (std::memory_order_relaxed);
+    }
+
+    position = end;
+    return count;
+}
+
 void Node::setTapEnabled (bool enabled)
 {
     if (enabled && m_tap == nullptr)

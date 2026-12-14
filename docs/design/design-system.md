@@ -121,8 +121,8 @@ three times (`.panel-tab`, `.lane-tab`, the browser's); popovers four times (`.c
    tracks. A user can follow a colour from a port to a cable to a knob's ring.
 4. **Every value is direct and exact.** Knobs and graphs for the gesture, a boxed or underlined number to drag or
    type for precision, one drag rule for all of them (`dragScale.ts`).
-5. **The control fits the data.** Choices are segments or menus, switches are switches, small integers are steppers
-   (ParamSlot, review 1.1–1.6).
+5. **The control fits the data.** Choices in words are menus, choices in pictures are segments (DS14), switches are
+   switches, small integers are steppers (ParamSlot, review 1.1–1.6).
 6. **Labels are short, words over jargon.** Section headings in small capitals, names in sentence case, tooltips that
    explain the gesture.
 7. **Dense like a DAW.** 11 px labels, 18–24 px controls, cards that fill the dock height, container queries instead
@@ -309,7 +309,7 @@ small buttons), `--icon-l` 16 px (alone in a 24–28 px button), stroke 2 (1.5 a
 | `Toggle` | on/off: tint when on (DS11); with an icon, a word or a letter | `.slot-toggle`, `.param-switch`, `.toggle-button`, `.corner-toggle`, the mixer's section toggles |
 | `TrackSwitch` | mute, solo, arm, monitor, automation; colour plus a shape when on (DS15) | `.switch.*` |
 | `Power` | on, off, failed; same in card header, inspector row, mixer row, graph node | Three power drawings and the mixer dot |
-| `Segmented` | one of several: whole accent (DS11); words or glyphs; horizontal or vertical | `.segmented`, `.segment` |
+| `Segmented` | one of several: a menu (`Select`) when the options are words, glyphs side by side in the whole accent (DS11) when they are pictures (DS14); horizontal or vertical | `.segmented`, `.segment` |
 | `Select` | the one native `<select>` style with a drawn chevron, at the three heights | Eight per-place select rules |
 | `NumberField` | drag-number and click-to-type, boxed or underlined (in text), with unit | `DragNumber`, `ValueText`, `ParamField` look |
 | `Knob`, `Stepper` | as now; states below | — |
@@ -376,6 +376,11 @@ step grid, LFO and ADSR editors, waveshaper curve):
   knob-sized slots 58 px wide; graphs take the room left and shrink first; container queries decide between knobs
   and fields, never a scroll bar inside a card at the default dock height. A card states its minimum width
   (`panelMinWidth.ts`) and never clips a control.
+* **Choices:** one of several in words is always a menu, never a row of worded segments: a menu takes the width of
+  one name, a row the width of all of them. Only pictures (waveforms, filter types, shapes, directions) sit side by
+  side as segments, each a small square read at a glance. `Segmented` and `ChoiceSlot` decide this by themselves, so
+  no panel picks. Not choices, and so not menus: tabs (a Faust tab group), and groups of on/off toggles
+  (`.segmented.toggles`: Sync, Link, Ping-pong), where several can be on at once.
 * **Mixer strips:** as mixer.md X3/X5 (96 and 56 px). Every strip lines up section by section; the track colour bar
   stays at the bottom, by the name (DS16).
 * **Inspectors:** a two-column grid (label, control) at `--text-m`, sections in small capitals with folding for
@@ -439,7 +444,7 @@ change in `parseParam` (`graph/params.ts`), which every typed parameter goes thr
 | DS11 | Pressed: whole accent for one of several, tint plus border for on/off |
 | DS12 | One state table for every control (hover, focus, disabled, inactive, modulated, automated, learn, bypassed, failed) |
 | DS13 | One canvas theme from the tokens; no literals; 11 px floor; grid, curve and handle rules |
-| DS14 | Density per region: bars never wrap, dock cards never scroll at default height, no rotated text |
+| DS14 | Density per region: bars never wrap, dock cards never scroll at default height, no rotated text, choices in words are menus |
 | DS15 | Contrast ≥ 4.5:1 text and ≥ 3:1 boundaries, never colour alone, full keyboard, reduced motion, a contrast test |
 | DS16 | Track colour as a left bar for identity and a fill for content (the mixer's at the bottom, by the name); selection is the accent |
 | DS17 | Frequency fields accept note names (`A4`, `C#3`, `Eb4+20`), at A4 = 440 Hz |

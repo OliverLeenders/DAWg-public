@@ -1114,13 +1114,13 @@ void ReverbNode::render (const ProcessContext& context) noexcept
 
             while (next + 8 <= count)
             {
-                auto sound = false;
+                auto sound = 0;
 
-                for (size_t k = 0; k < 8; ++k)
-                    sound = sound | ! dsp::same (in[0][next + k], 0.0f)
-                            | ! dsp::same (in[1][next + k], 0.0f); // no short circuit
+                for (size_t k = 0; k < 8; ++k) // no short circuit
+                    sound |= static_cast<int> (! dsp::same (in[0][next + k], 0.0f))
+                             | static_cast<int> (! dsp::same (in[1][next + k], 0.0f));
 
-                if (sound)
+                if (sound != 0)
                     break;
 
                 next += 8;

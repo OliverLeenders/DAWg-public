@@ -128,8 +128,7 @@
 .sampler-side { grid-area: side; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); }
 .sampler-sound { flex: none; display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; overflow-y: auto; }
 .sampler-knobs { display: flex; justify-content: space-between; }
-.segmented.sampler-modes { display: flex; width: 100%; }
-.segmented.sampler-modes > button { flex: 1; padding-inline: var(--space-1); white-space: nowrap; }
+.choice-menu.sampler-modes { width: 100%; }
 .sampler-choice { display: flex; flex-direction: column; gap: var(--space-1); }
 .sampler-choice-label { font-size: var(--text-xs); color: var(--text-dim); }
 .sampler-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-xs); color: var(--text-dim); }
@@ -183,8 +182,7 @@
 }
 .audio-editor-area { flex: 1; min-width: 0; display: flex; position: relative; }
 /* The view tabs at the top of the side panel, across its width. */
-.audio-editor-views { display: flex; flex: none; }
-.audio-editor-views button { flex: 1; }
+.audio-editor-views { flex: none; }
 .audio-editor-gestures summary { cursor: pointer; font-size: var(--text-xs); color: var(--text-dim); }
 .audio-editor-gestures[open] summary { margin-bottom: var(--space-2); }
 /* What a press would do under the pointer, over the canvas's bottom-left corner. */

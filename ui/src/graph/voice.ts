@@ -15,6 +15,7 @@ const TRACK_ONLY = new Set<string>([
   NODE_TYPES.sampler,
   NODE_TYPES.drumSynth,
   NODE_TYPES.voiceInstrument,
+  NODE_TYPES.spectrogram,
 ]);
 
 /** Whether a node of this type may be added to a voice graph. */

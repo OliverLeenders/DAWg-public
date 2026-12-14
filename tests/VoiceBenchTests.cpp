@@ -25,16 +25,6 @@ using namespace dawg::test;
 
 namespace
 {
-[[nodiscard]] juce::var list (std::initializer_list<juce::var> items)
-{
-    juce::Array<juce::var> result;
-
-    for (const auto& item : items)
-        result.add (item);
-
-    return result;
-}
-
 [[nodiscard]] const GraphNode& nodeOfType (const TrackGraph& graph, const char* type)
 {
     const auto it = std::ranges::find_if (graph.nodes, [type] (const GraphNode& n) { return n.type == type; });
@@ -170,7 +160,7 @@ struct EffectSetup
                 {
                     // Once a second up and down the range, as an envelope or LFO on the parameter would move it.
                     const auto position =
-                        0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * sampleIndex / sampleRate);
+                        0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * static_cast<double> (sampleIndex) / sampleRate);
                     sweep[n] = static_cast<float> (swept->minValue + (swept->maxValue - swept->minValue) * position);
                 }
             }

@@ -14,6 +14,7 @@ import { Section } from './Section';
 import { SidechainSection } from './SidechainSection';
 import type { PanelProps } from './panels';
 import { drawHandle } from './panelDraw';
+import { Segmented } from '../ui/controls';
 
 // The Gate's and the Expander's panel (docs/design/gate-expander.md, N14), laid out as the Compressor's: the transfer
 // curve with handles, the level history (or a gain-reduction meter when narrow), the timing knobs, the detector and
@@ -308,13 +309,12 @@ export function GatePanel({ track, node, info }: PanelProps) {
           ))}
         </Section>
         <Section label="Detector" column>
-          <div className="segmented" title="Peak reacts to the first transient; RMS follows loudness more smoothly">
-            {param('detection').choices.map((label, i) => (
-              <button key={label} className={Math.round(value('detection')) === i ? 'active' : ''} onClick={() => choose('detection', i)}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Detector: peak reacts to the first transient; RMS follows loudness more smoothly"
+            value={Math.round(value('detection'))}
+            onChange={(i) => choose('detection', i)}
+            options={param('detection').choices.map((label, i) => ({ value: i, label }))}
+          />
           <label
             className="field dynamics-lookahead"
             title="Lookahead: delays the audio so the gain moves before a transient arrives. Adds that much latency."

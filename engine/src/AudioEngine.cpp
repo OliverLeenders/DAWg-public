@@ -1640,7 +1640,7 @@ void fillModulatedValues (const ModulationTarget& target, float base, std::span<
         const auto* source = inputs[static_cast<size_t> (slot->port)][0];
         const auto depth = slot->currentDepth();
 
-        if (source == nullptr || depth == 0.0f)
+        if (source == nullptr || juce::exactlyEqual (depth, 0.0f))
             continue;
 
         const auto polarity = slot->node == nullptr ? ModulationPolarity::bipolar : info.modulationPolarity;
@@ -1916,8 +1916,9 @@ void runStep (const CompiledStep& step, EventBuffer* eventBuffers, const EventBu
 
     // A modulation source whose slots are all at no depth has nothing to do (CompiledStep::skipsAtNoDepth).
     if (step.skipsAtNoDepth && step.node->activeTap() == nullptr
-        && std::ranges::none_of (step.consumerDepths, [] (const auto& state)
-                                 { return state->depth.load (std::memory_order_relaxed) != 0.0f; }))
+        && std::ranges::none_of (
+            step.consumerDepths, [] (const auto& state)
+            { return ! juce::exactlyEqual (state->depth.load (std::memory_order_relaxed), 0.0f); }))
     {
         silenceOutputs (step, sampleOffset, numSamples);
         return;

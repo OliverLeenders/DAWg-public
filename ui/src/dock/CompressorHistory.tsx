@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { font, readTheme } from '../canvas/theme';
 import { useCanvas } from '../canvas/useCanvas';
 import { useLayout } from '../store/layoutStore';
+import { Segmented } from '../ui/controls';
 import { LevelHistory, SLOT_MS, SPANS } from './levelHistory';
 
 // The compressor's level history (docs/design/phase11-faust-panels.md, P4): input as a filled area, output as a line
@@ -272,13 +273,13 @@ export function CompressorHistory({ meters, threshold, closeThreshold, minDb = -
         <span className="legend input">Input</span>
         {keyed && <span className="legend key">Sidechain</span>}
         <span className="legend reduction">GR {reduction > -0.05 ? '0.0' : reduction.toFixed(1)} dB</span>
-        <div className="segmented" title="Time span">
-          {SPANS.map((s) => (
-            <button key={s} className={s === span ? 'active' : ''} onClick={() => useLayout.setState({ compressorSpan: s })}>
-              {s}s
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Time span"
+          size="s"
+          value={span}
+          onChange={(s) => useLayout.setState({ compressorSpan: s })}
+          options={SPANS.map((s) => ({ value: s, label: `${s}s` }))}
+        />
       </div>
     </div>
   );

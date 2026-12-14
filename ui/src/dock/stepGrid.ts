@@ -1,5 +1,6 @@
 import { NODE_TYPES, STEP_RATE_PER_BEAT, TICKS_PER_BEAT, type Clip, type GraphNode, type StepCell, type StepSequence, type Track } from '../bridge/protocol';
 import { swungLine } from '../time/swing';
+import type { PatternBar } from './arpPattern';
 
 // The step sequencer's grid (docs/design/step-sequencer.md, SS9): what a cell holds and where it is on the panel.
 
@@ -134,4 +135,30 @@ export function stepHits(steps: StepSequence, clip: Clip, from: number, to: numb
     });
   }
   return hits;
+}
+
+/**
+ * A pattern's lit steps in a unit box, for the graph node's picture: rows down in the panel's order, steps across over
+ * the steps the panel shows, each as long as its length (to the end of the grid at most) and as bright as its velocity.
+ */
+export function stepBars(steps: StepSequence, pattern: number): PatternBar[] {
+  const count = shownSteps(steps, pattern);
+  const rows = Math.max(1, steps.rows.length);
+  const bars: PatternBar[] = [];
+  for (let row = 0; row < steps.rows.length; row++)
+    for (let step = 0; step < count; step++) {
+      const cell = cellAt(steps, pattern, row, step);
+      if (!cell.on) continue;
+      const x = step / count;
+      bars.push({
+        x,
+        y: (row + 0.12) / rows,
+        width: Math.min(1 - x, (Math.max(0.25, cell.length) / count) * 0.92),
+        height: 0.76 / rows,
+        step,
+        key: row,
+        level: Math.max(0, Math.min(1, cell.velocity)),
+      });
+    }
+  return bars;
 }

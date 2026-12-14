@@ -16,7 +16,7 @@ import { MidiLearnable } from './MidiLearn';
 import { ParamSwitch } from '../dock/Knob';
 import { ui } from '../store/uiStore';
 import { convertToVoiceGraph } from './voiceGraph';
-import { Button, IconButton, Power } from '../ui/controls';
+import { Button, IconButton, Power, Segmented } from '../ui/controls';
 
 // The selected graph node's parameters in the inspector (docs/design/phase8-node-graph.md, section 5).
 
@@ -147,13 +147,12 @@ function BandSplitControls({ track, node }: { track: Track; node: GraphNode }) {
     <>
       <div className="inspector-field">
         <span>Bands</span>
-        <div className="segmented">
-          {[2, 3, 4].map((bands) => (
-            <button key={bands} className={bands === count ? 'active' : ''} onClick={() => dispatch({ command: 'setBandCount', args: { trackId: track.id, ...scope, nodeId: node.id, bands } })}>
-              {bands}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Bands"
+          value={count}
+          onChange={(bands) => dispatch({ command: 'setBandCount', args: { trackId: track.id, ...scope, nodeId: node.id, bands } })}
+          options={[2, 3, 4].map((bands) => ({ value: bands, label: bands }))}
+        />
       </div>
       <label className="inspector-field" title="Only one band plays, to hear it while setting the crossovers">
         <span>Solo</span>
@@ -167,18 +166,15 @@ function BandSplitControls({ track, node }: { track: Track; node: GraphNode }) {
       </label>
       <div className="inspector-field">
         <span>Phase</span>
-        <div className="segmented">
-          <button className={linear ? '' : 'active'} onClick={() => setParam('phase', 0)}>
-            Minimum
-          </button>
-          <button
-            className={linear ? 'active' : ''}
-            onClick={() => setParam('phase', 1)}
-            title="No phase turn between the bands, at the cost of about 0.1 s of latency"
-          >
-            Linear
-          </button>
-        </div>
+        <Segmented
+          label="Phase"
+          value={linear ? 1 : 0}
+          onChange={(phase) => setParam('phase', phase)}
+          options={[
+            { value: 0, label: 'Minimum' },
+            { value: 1, label: 'Linear', title: 'No phase turn between the bands, at the cost of about 0.1 s of latency' },
+          ]}
+        />
       </div>
     </>
   );
@@ -217,17 +213,15 @@ export function NodeInspector({ track, node }: { track: Track; node: GraphNode }
       {(node.type === NODE_TYPES.stereoSplit || node.type === NODE_TYPES.stereoMerge) && (
         <div className="inspector-field">
           <span>Mode</span>
-          <div className="segmented">
-            {(['midSide', 'leftRight'] as const).map((mode) => (
-              <button
-                key={mode}
-                className={(mode === 'leftRight') === isLeftRight(node) ? 'active' : ''}
-                onClick={() => dispatch({ command: 'setStereoMode', args: { trackId: track.id, ...scopeOf(track, node), nodeId: node.id, mode } })}
-              >
-                {mode === 'midSide' ? 'Mid/side' : 'Left/right'}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Mode"
+            value={isLeftRight(node) ? 'leftRight' : 'midSide'}
+            onChange={(mode) => dispatch({ command: 'setStereoMode', args: { trackId: track.id, ...scopeOf(track, node), nodeId: node.id, mode } })}
+            options={[
+              { value: 'midSide' as const, label: 'Mid/side' },
+              { value: 'leftRight' as const, label: 'Left/right' },
+            ]}
+          />
         </div>
       )}
       {node.type === NODE_TYPES.pluginEffect && (

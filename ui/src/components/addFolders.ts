@@ -123,6 +123,7 @@ const BUILTIN_FOLDERS: Record<string, FolderKey[]> = {
   'private.loopReverbClassic': ['reverb'],
   [NODE_TYPES.gain]: ['utility'],
   [NODE_TYPES.utility]: ['utility', 'spatial'],
+  [NODE_TYPES.spectrogram]: ['utility'],
   [NODE_TYPES.mix]: ['routing'],
   [NODE_TYPES.bandSplit]: ['routing'],
   [NODE_TYPES.stereoSplit]: ['routing', 'spatial'],

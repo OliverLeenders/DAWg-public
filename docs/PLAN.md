@@ -125,6 +125,12 @@ a per-note **voice graph** (receives that note's curves) feeding a monophonic **
       Reverse, Stretch, windowed-sinc resampling, normalising) and swapped with a crossfade that keeps the tail;
       Pre-delay, Low and High cut, Width, Gain and Mix in real time; a panel with the IR's envelope, the kept part and
       the reverb time. Track graphs only.
+    - **Spectrogram** ✅ (docs/design/spectrogram.md) — a pass-through utility whose panel shows the spectrum over
+      time as a scrolling heatmap: time-frequency reassignment (or synchrosqueezing, or the plain STFT to compare)
+      from three windows in one complex FFT, a long window for the bass and a quarter-length one above a crossover, a
+      clean-up that keeps lines and hits, a 512-row log grid from Low to High, magma colours from Floor to Ceiling, a
+      hover read-out of frequency, note and level, Freeze, and a scrolling waveform view. Resolves 50 Hz and 55 Hz
+      at 16384 points, where the plain STFT shows one blob. Track graphs only.
 12. **Voice-scope graph** ✅ (docs/design/phase12-voice-scope.md) — per-note curves drive per-voice nodes: a Voice
     Instrument with an editable voice graph, an oscillator, and per-note envelopes, LFOs and MPE expression as
     modulation sources. The voice graph plays and is edited in the graph view, polyphonic Faust included.

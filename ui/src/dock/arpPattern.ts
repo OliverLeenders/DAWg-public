@@ -1,6 +1,8 @@
 // The arpeggio the Arpeggiator plays from a set of keys, worked out as the engine's arpPick and playStep do
 // (engine/src/MidiEffects.cpp, ME10), for its panel's picture. Keep the two in step.
 
+import { swungLine } from '../time/swing';
+
 /** The modes, in the engine's order. */
 export const ARP_MODES = ['Up', 'Down', 'Up-Down', 'Down-Up', 'Up & Down', 'As played', 'Random', 'Chord'] as const;
 const [UP, DOWN, UP_DOWN, DOWN_UP, UP_AND_DOWN, AS_PLAYED, RANDOM, CHORD] = ARP_MODES.map((_, i) => i);
@@ -77,5 +79,49 @@ export function arpSteps(keys: number[], mode: number, octaves: number, steps: n
     const pick = arpPick(mode, ordered.length, octaves, step, random >>> 8);
     const pitches = pick.key < 0 ? ordered.map((k) => k + 12 * pick.octave) : [ordered[pick.key] + 12 * pick.octave];
     return { ...pick, pitches };
+  });
+}
+
+/** The keys a picture shows until some are held: C major from C4. */
+export const EXAMPLE_KEYS = [60, 64, 67];
+
+/** A note of a pattern's picture, in a unit box: x and width across, y (from the top) and height down, all 0 to 1. */
+export interface PatternBar {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** The step it belongs to. */
+  step: number;
+  /** The key it plays, as arpPick's (-1 for the whole chord); the step sequencer's row. */
+  key: number;
+  /** How loud, 0 to 1, where the picture shows it. */
+  level?: number;
+}
+
+/**
+ * The arpeggio as a little piano roll in a unit box, below a band of `top` kept free: time across (each step on the swung
+ * grid, a note as long as the gate, which past 100 % runs into the next step), pitch up, at least an octave's rows so
+ * a few keys don't make tall bars. The Arpeggiator's panel and its graph node both draw from this.
+ */
+export function arpBars(steps: ArpStep[], gate: number, swing: number, top = 0): PatternBar[] {
+  if (steps.length === 0) return [];
+  const all = steps.flatMap((s) => s.pitches);
+  const low = Math.min(...all);
+  const high = Math.max(...all);
+  const rows = Math.max(13, high - low + 1);
+  const row = (1 - top) / rows;
+  const first = top + ((rows - (high - low + 1)) / 2) * row;
+  const width = 1 / steps.length;
+  return steps.flatMap((step, i) => {
+    const x = swungLine(i, 1, swing) * width;
+    return step.pitches.map((pitch) => ({
+      x,
+      y: first + (high - pitch) * row + row * 0.1,
+      width: Math.max(0.004, Math.min(1 - x, gate * width)),
+      height: row * 0.8,
+      step: i,
+      key: step.key,
+    }));
   });
 }

@@ -93,6 +93,13 @@ void registerNoise (NodeRegistry& registry);
 void registerRingMod (NodeRegistry& registry);
 
 /**
+    Registers the Spectrogram (docs/design/spectrogram.md). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerSpectrogram (NodeRegistry& registry);
+
+/**
     Registers Comb and Formant (docs/design/voice-instrument-roadmap.md, E2, E3). Called by registerBuiltinNodes().
 
     @param registry  The registry to add them to.

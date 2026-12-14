@@ -4,7 +4,7 @@ import { dispatch, useDawg } from '../store/store';
 import { holdRenders } from '../timeline/stretchHold';
 import { DragNumber } from './DragNumber';
 import { logTaper } from './dragScale';
-import { Button } from '../ui/controls';
+import { Button, Segmented } from '../ui/controls';
 
 // A file's tempo drags along a log curve, 1.7 px a BPM around 120 (dragScale.ts).
 const BPM_TAPER = logTaper(5, 2000);
@@ -26,34 +26,28 @@ export function TimingSection({ clip, file }: { clip: Clip; file: AudioFile }) {
       <div className="inspector-label">Timing</div>
       <div className="inspector-field">
         <span>Mode</span>
-        <div className="segmented">
-          <button className={musical ? '' : 'active'} onClick={() => musical && setTiming({ mode: 'oneShot' })} title="Plays at its own speed">
-            One-shot
-          </button>
-          <button className={musical ? 'active' : ''} onClick={() => !musical && setTiming({ mode: 'musical' })} title="Follows the tempo">
-            Musical
-          </button>
-        </div>
+        <Segmented
+          label="Mode"
+          value={musical ? 'musical' : 'oneShot'}
+          onChange={(mode) => mode !== (musical ? 'musical' : 'oneShot') && setTiming({ mode })}
+          options={[
+            { value: 'oneShot' as const, label: 'One-shot', title: 'Plays at its own speed' },
+            { value: 'musical' as const, label: 'Musical', title: 'Follows the tempo' },
+          ]}
+        />
       </div>
       {(musical || timing.markers.length > 0) && (
         <div className="inspector-field">
           <span>Style</span>
-          <div className="segmented">
-            <button
-              className={timing.musicalStyle === 'stretch' ? 'active' : ''}
-              onClick={() => setTiming({ musicalStyle: 'stretch' })}
-              title="Keeps the pitch"
-            >
-              Stretch
-            </button>
-            <button
-              className={timing.musicalStyle === 'repitch' ? 'active' : ''}
-              onClick={() => setTiming({ musicalStyle: 'repitch' })}
-              title="Speed and pitch change together, like tape"
-            >
-              Repitch
-            </button>
-          </div>
+          <Segmented
+            label="Style"
+            value={timing.musicalStyle}
+            onChange={(musicalStyle) => setTiming({ musicalStyle })}
+            options={[
+              { value: 'stretch' as const, label: 'Stretch', title: 'Keeps the pitch' },
+              { value: 'repitch' as const, label: 'Repitch', title: 'Speed and pitch change together, like tape' },
+            ]}
+          />
         </div>
       )}
       {musical && (
