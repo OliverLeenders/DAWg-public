@@ -1,4 +1,4 @@
-import { AudioWaveform, Drum, Expand, Link, LocateFixed, Magnet, Sparkles, Spline, Split, ZoomIn, ZoomOut } from 'lucide-react';
+import { AudioWaveform, ChevronRight, Drum, Expand, Link, LocateFixed, Magnet, Sparkles, Spline, Split, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import { TICKS_PER_BEAT, type Clip, type Track } from '../bridge/protocol';
 import { actions, dispatch, reportError, useDawg } from '../store/store';
@@ -44,6 +44,7 @@ import { TextPrompt } from '../components/ConfirmDiscard';
 import { useWindowDrag, WindowControls } from '../components/WindowControls';
 import { controllerLabel, drawControllerLane, MOD_WHEEL, SUSTAIN, useControllerEditing } from './controllers';
 import { tempoMapOf } from '../time/tempoMap';
+import { clipContext } from './clipContext';
 import { PlayheadOverlay } from '../components/PlayheadOverlay';
 import { HelpButton } from '../components/HelpMenu';
 import { MenuItem } from '../components/MenuItem';
@@ -546,14 +547,7 @@ export function PianoRoll() {
         items={[
           {
             key: 'title',
-            node: (
-              <span className="roll-title" style={{ color: track.colour }}>
-                {track.name}
-                {editedClipId !== null && track.clips[String(editedClipId)]?.name
-                  ? ` · ${track.clips[String(editedClipId)].name}`
-                  : ''}
-              </span>
-            ),
+            node: <RollTitle track={track} clip={editedClipId !== null ? track.clips[String(editedClipId)] : undefined} />,
           },
           activeMidiEffects(track).length > 0 && {
             key: 'midi-effects',
@@ -1034,5 +1028,30 @@ export function PianoRoll() {
         />
       )}
     </div>
+  );
+}
+
+/** The track and the clip being edited, with where that clip is in the song: the arrangement's context, kept in the
+    roll (docs/ui-review-2026-12-14.md, 2.2). */
+function RollTitle({ track, clip }: { track: Track; clip: Clip | undefined }) {
+  const project = useDawg((s) => s.project);
+  const context = useMemo(() => (clip ? clipContext(clip, tempoMapOf(project)) : null), [clip, project]);
+  return (
+    <span className="roll-title">
+      <span style={{ color: track.colour }}>{track.name}</span>
+      {clip && context && (
+        <>
+          <ChevronRight className="roll-title-separator" size={12} aria-hidden />
+          <span>{clip.name || 'Clip'}</span>
+          <span
+            className="roll-title-where"
+            title={`Starts on bar ${context.bar}, ${context.length} long${context.loop ? `, looping every ${context.loop}` : ''}`}
+          >
+            bar {context.bar} · {context.length}
+            {context.loop && ` · loops ${context.loop}`}
+          </span>
+        </>
+      )}
+    </span>
   );
 }
