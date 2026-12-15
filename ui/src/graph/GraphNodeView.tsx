@@ -195,8 +195,9 @@ function usePluginParameters(trackId: number, nodeId: number, enabled: boolean) 
   return { params, loading, error, retry: () => setRetry((value) => value + 1) };
 }
 
-/** A parameter shown on a component's node (docs/design/component-nodes.md, N6): the inner parameter itself. */
-function ExposedControl({ trackId, node, param, name }: { trackId: number; node: GraphNode; param: ParamDescriptor; name: string }) {
+/** A parameter shown on a component's node (docs/design/component-nodes.md, N6): the inner parameter itself. Also the
+    graph header's controls while inside a component (ComponentHeader). */
+export function ExposedControl({ trackId, node, param, name }: { trackId: number; node: GraphNode; param: ParamDescriptor; name: string }) {
   const value = node.params[param.id] ?? param.default;
   const set = (next: number) => dispatch({ command: 'setNodeParam', args: { trackId, nodeId: node.id, param: param.id, value: next } });
   // A modulation source from the column dropped on it, as on its knob in the dock.

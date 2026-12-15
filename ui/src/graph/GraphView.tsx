@@ -45,7 +45,7 @@ import { Button, Segmented, Toggle } from '../ui/controls';
 import { dotOffset, firstPort, firstPortOf, GRID, MAJOR, snapLayout, snapNode } from './grid';
 import { align, type AlignKind, type AlignNode } from './align';
 import { Menu } from '../ui/overlays';
-import { VoiceHeader, voiceInstrumentOf } from './VoiceHeader';
+import { ComponentHeader, VoiceHeader, voiceInstrumentOf } from './VoiceHeader';
 
 /** The zoom below which nodes show only their names. */
 const ZOOMED_OUT = 0.6;
@@ -1203,6 +1203,7 @@ export function GraphView() {
           </nav>
         )}
         {track && voiceInstrument && voiceInfo && <VoiceHeader track={track} node={voiceInstrument} params={voiceInfo.params} />}
+        {track && owner?.component && <ComponentHeader track={track} node={owner} />}
         {unreachable > 0 && (
           <span className="graph-warning" title="They make no sound until they are connected">
             <TriangleAlert size={12} />

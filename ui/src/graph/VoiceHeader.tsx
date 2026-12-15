@@ -3,6 +3,8 @@ import { NODE_TYPES, type GraphNode, type ParamDescriptor, type Track } from '..
 import { DragNumber } from '../components/DragNumber';
 import { useParam } from '../dock/useParam';
 import { useDawg } from '../store/store';
+import { exposedControls } from './nodeInfo';
+import { ExposedControl } from './GraphNodeView';
 
 // How many voices the Voice Instrument plays, in the voice graph's header: the place you are
 // while you shape its sound, where its own card in the dock isn't shown (the owner, 2026-12-09). The count reads
@@ -51,5 +53,28 @@ function VoiceCount({ track, node, param }: { track: Track; node: GraphNode; par
         onChange={(v) => (dragging.current ? edit.drag(v) : edit.set(v))}
       />
     </label>
+  );
+}
+
+/** The controls pinned on the component whose inside is shown, in the graph header beside the breadcrumb: the ones its
+    node shows from outside, so they stay at hand while you work inside it (docs/ui-review-2026-12-14.md, 2.2). */
+export function ComponentHeader({ track, node }: { track: Track; node: GraphNode }) {
+  const types = useDawg((s) => s.nodeTypes);
+  const statuses = useDawg((s) => s.nodes);
+  if (!node.component) return null;
+  const controls = exposedControls(track, node.component, types, statuses);
+  if (controls.length === 0) return null;
+  return (
+    <div className="graph-component-header" role="group" aria-label="Component controls">
+      {controls.map((control) => (
+        <ExposedControl
+          key={`${control.exposed.nodeId}:${control.exposed.param}`}
+          trackId={track.id}
+          node={control.node}
+          param={control.param}
+          name={control.exposed.name}
+        />
+      ))}
+    </div>
   );
 }
