@@ -1,7 +1,10 @@
 import {
+  BaseEdge,
   Background,
   BackgroundVariant,
   Controls,
+  EdgeLabelRenderer,
+  getBezierPath,
   Handle,
   MiniMap,
   Position,
@@ -9,23 +12,31 @@ import {
   useReactFlow,
   useStore,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
 } from '@xyflow/react';
-import { AudioLines, ChevronDown, ChevronRight, Crown, Folder, Piano, Split, Undo2 } from 'lucide-react';
+import { AudioLines, ChevronDown, ChevronRight, Crown, Folder, Piano, Power, Split, Trash2, Undo2 } from 'lucide-react';
 import { memo, useMemo, useState, type CSSProperties } from 'react';
 import { dispatch, useDawg } from '../store/store';
 import { ui, useUi } from '../store/uiStore';
 import type { Track } from '../bridge/protocol';
 import { isModulationSource, nodeName, trackChain } from '../components/chain';
 import { Meter } from '../components/Meter';
-import { useTrackValues } from '../dock/TrackFader';
+import { DragNumber } from '../components/DragNumber';
+import { MenuItem } from '../components/MenuItem';
+import { useSendLevel } from '../components/SendsInspector';
+import { gainTaper, useTrackValues } from '../dock/TrackFader';
+import { touchProps, trackTarget } from '../automation/touch';
 import { Button } from '../ui/controls';
-import { chainLine, flowThrough, NODE_WIDTH, portY, projectGraph, type ProjectCable, type ProjectNode } from './projectGraph';
+import { Menu } from '../ui/overlays';
+import { chainLine, flowThrough, NODE_WIDTH, portY, projectGraph, routeDrop, type ProjectCable, type ProjectNode } from './projectGraph';
 
 // The project graph (docs/design/project-graph.md): the graph view's level above the tracks. A node per track, the
 // routing as cables, group frames, all laid out from the model (PG4); a double-click or the chain line opens a track's
-// graph (PG6). This first step only shows the routing: it is changed in the mixer and the inspector (section 5).
+// graph (PG6). Routing is edited by drawing cables (routeDrop, PG7): from Sends to a return or a Sidechain port adds a send,
+// from Out to a group or the master moves the track. A send's chip drags its level; a send selected by a click goes with
+// Delete, and its right-click menu has the rest.
 
 const ZOOMED_OUT = 0.6;
 
@@ -98,21 +109,51 @@ const TrackNodeView = memo(function TrackNodeView({ data }: NodeProps<TrackFlowN
           </button>
         )}
         {track.kind !== 'master' && (
-          <span className="project-node-switches" aria-hidden={!track.mute && !track.solo}>
-            <span className={`project-node-switch mute ${track.mute ? 'on' : ''}`} title={track.mute ? 'Muted' : 'Not muted'}>
+          <span className="project-node-switches">
+            <button
+              className={`project-node-switch mute nodrag ${track.mute ? 'on' : ''}`}
+              title={track.mute ? 'Muted (click to unmute)' : 'Mute'}
+              aria-pressed={track.mute}
+              onClick={(e) => {
+                e.stopPropagation();
+                dispatch({ command: 'setTrackSwitches', args: { id: track.id, mute: !track.mute } });
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
               M
-            </span>
-            <span className={`project-node-switch solo ${track.solo ? 'on' : ''}`} title={track.solo ? 'Soloed' : 'Not soloed'}>
+            </button>
+            <button
+              className={`project-node-switch solo nodrag ${track.solo ? 'on' : ''}`}
+              title={track.solo ? 'Soloed (click to unsolo)' : 'Solo'}
+              aria-pressed={track.solo}
+              onClick={(e) => {
+                e.stopPropagation();
+                dispatch({ command: 'setTrackSwitches', args: { id: track.id, solo: !track.solo } });
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
               S
-            </span>
+            </button>
           </span>
         )}
       </div>
       <div className="project-node-content">
         <div className="project-node-level">
           <Meter className="project-node-meter" left={left} right={right} title="Track level" />
-          <span className="project-node-gain" title="Gain">
-            {gainDb <= -60 ? '−∞' : `${gainDb > 0 ? '+' : gainDb < 0 ? '−' : ''}${Math.abs(gainDb).toFixed(1)}`} dB
+          <span className="project-node-gain-wrap" onDoubleClick={(e) => e.stopPropagation()}>
+            <DragNumber
+              className="project-node-gain nodrag nopan"
+              value={gainDb}
+              min={-96}
+              max={12}
+              quantum={0.1}
+              taper={gainTaper}
+              resetValue={0}
+              title="Gain: drag, double-click for 0 dB"
+              format={(v) => (v <= -96 ? '−∞ dB' : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`)}
+              onChange={(value, gesture) => dispatch({ command: 'setTrackGain', args: { id: track.id, gainDb: value } }, gesture)}
+              {...touchProps(track.id, trackTarget('gain'))}
+            />
           </span>
         </div>
         <button
@@ -128,14 +169,23 @@ const TrackNodeView = memo(function TrackNodeView({ data }: NodeProps<TrackFlowN
       </div>
       {node.inputs.map((port, index) => (
         <div key={port.handle} className="project-port in" style={{ top: portY(index) - 9 }}>
-          <Handle type="target" position={Position.Left} id={port.handle} className="graph-handle" isConnectable={false} style={{ top: 9 }} />
+          <Handle type="target" position={Position.Left} id={port.handle} className="graph-handle" isConnectableStart={false} style={{ top: 9 }} />
           {port.label}
         </div>
       ))}
       {node.outputs.map((port, index) => (
         <div key={port.handle} className="project-port out" style={{ top: portY(index) - 9 }}>
           {port.label}
-          <Handle type="source" position={Position.Right} id={port.handle} className="graph-handle" isConnectable={false} style={{ top: 9 }} />
+          <Handle
+            type="source"
+            position={Position.Right}
+            id={port.handle}
+            className="graph-handle"
+            isConnectable={port.handle === 'out' || port.handle === 'sends'}
+            isConnectableEnd={false}
+            title={port.handle === 'sends' ? 'Drag to a return or a Sidechain port to add a send' : port.handle === 'out' ? 'Drag to a group to move the track into it, or to the master' : undefined}
+            style={{ top: 9 }}
+          />
         </div>
       ))}
     </div>
@@ -151,6 +201,54 @@ function FrameView({ data }: NodeProps<FrameFlowNode>) {
 }
 
 const nodeTypes = { track: TrackNodeView, frame: FrameView };
+
+interface SendData extends Record<string, unknown> {
+  cable: ProjectCable;
+}
+
+/** A send on its own: a dashed cable with its level as a chip that drags (PG7), "pre" when before the fader. */
+function SendEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected }: EdgeProps<Edge<SendData>>) {
+  const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  const ref = data!.cable.send!;
+  const track = useDawg((s) => s.project?.tracks[String(ref.trackId)]);
+  const send = track?.sends[String(ref.sendId)];
+  return (
+    <>
+      <BaseEdge id={id} path={path} interactionWidth={14} />
+      {track && send && (
+        <EdgeLabelRenderer>
+          <div
+            className={`project-send-chip nodrag nopan ${selected ? 'selected' : ''} ${send.active ? '' : 'off'}`}
+            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
+          >
+            <SendLevel track={track} send={send} />
+            {send.preFader && <span className="project-send-pre">pre</span>}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+}
+
+function SendLevel({ track, send }: { track: Track; send: Track['sends'][string] }) {
+  const level = useSendLevel(track, send);
+  return (
+    <DragNumber
+      className="project-send-level"
+      value={level}
+      min={-96}
+      max={12}
+      quantum={0.1}
+      taper={gainTaper}
+      resetValue={0}
+      title="Send level: drag, double-click for 0 dB"
+      format={(v) => (v <= -96 ? '−∞' : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`)}
+      onChange={(levelDb, gesture) => dispatch({ command: 'setSend', args: { trackId: track.id, sendId: send.id, levelDb } }, gesture)}
+    />
+  );
+}
+
+const edgeTypes = { send: SendEdge };
 
 const dbText = (db: number) => (db <= -60 ? '−∞ dB' : `${db > 0 ? '+' : db < 0 ? '−' : ''}${Math.abs(Math.round(db * 10) / 10)} dB`);
 
@@ -168,6 +266,9 @@ export function ProjectGraphCanvas() {
   const statuses = useDawg((s) => s.nodes);
   const selectedTrackId = useUi((s) => s.selectedTrackId);
   const [hovered, setHovered] = useState<number | null>(null);
+  const [selectedCable, setSelectedCable] = useState<string | null>(null);
+  const [cableMenu, setCableMenu] = useState<{ cable: ProjectCable; x: number; y: number } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const flow = useReactFlow();
   const zoomedOut = useStore((s) => (s.transform[2] < ZOOMED_OUT ? Math.round(s.transform[2] * 20) / 20 : null));
 
@@ -216,8 +317,22 @@ export function ProjectGraphCanvas() {
   const edges = useMemo<Edge[]>(() => {
     if (!graph) return [];
     return graph.cables.map((cable) => {
-      const label = chipOf(cable);
       const faded = lit ? !lit.cables.has(cable.id) : false;
+      const className = `project-cable ${cable.kind} ${cable.active === false ? 'off' : ''} ${faded ? 'faded' : lit ? 'lit' : ''}`;
+      if (cable.send)
+        return {
+          id: cable.id,
+          type: 'send',
+          source: String(cable.from),
+          sourceHandle: cable.fromHandle,
+          target: String(cable.to),
+          targetHandle: cable.toHandle,
+          selected: cable.id === selectedCable,
+          focusable: false,
+          className,
+          data: { cable },
+        };
+      const label = chipOf(cable);
       return {
         id: cable.id,
         source: String(cable.from),
@@ -226,14 +341,14 @@ export function ProjectGraphCanvas() {
         targetHandle: cable.toHandle,
         selectable: false,
         focusable: false,
-        className: `project-cable ${cable.kind} ${cable.active === false ? 'off' : ''} ${faded ? 'faded' : lit ? 'lit' : ''}`,
+        className,
         label,
         labelShowBg: true,
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 3,
       };
     });
-  }, [graph, lit]);
+  }, [graph, lit, selectedCable]);
 
   // Opening shows the selected track's flow, readable, rather than the whole project shrunk (Fit graph shows that).
   const [opening] = useState(() => ({
@@ -245,11 +360,28 @@ export function ProjectGraphCanvas() {
 
   if (!project || !graph) return <p className="empty">No project open.</p>;
   const empty = project.trackOrder.length === 0;
+  const cableById = (id: string | null) => graph.cables.find((c) => c.id === id && c.send);
+  const removeSend = (cable: ProjectCable | undefined) => {
+    if (!cable?.send) return;
+    dispatch({ command: 'removeSend', args: cable.send });
+    setSelectedCable(null);
+  };
+  const setSend = (cable: ProjectCable, args: { preFader?: boolean; active?: boolean }) =>
+    cable.send && dispatch({ command: 'setSend', args: { ...cable.send, ...args } });
+  const drop = (c: { source: string | null; sourceHandle?: string | null; target: string | null; targetHandle?: string | null }) =>
+    routeDrop(project, { track: Number(c.source), handle: c.sourceHandle ?? '' }, { track: Number(c.target), handle: c.targetHandle ?? '' });
 
   return (
     <div
       className={`graph-canvas project-graph ${zoomedOut !== null ? 'zoomed-out' : ''}`}
       style={zoomedOut !== null ? ({ '--graph-zoom': Math.max(zoomedOut, 0.2) } as CSSProperties) : undefined}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if ((e.key === 'Delete' || e.key === 'Backspace') && selectedCable && !(e.target instanceof HTMLInputElement)) {
+          e.preventDefault();
+          removeSend(cableById(selectedCable));
+        } else if (e.key === 'Escape') setSelectedCable(null);
+      }}
     >
       <ReactFlow
         role="application"
@@ -257,14 +389,38 @@ export function ProjectGraphCanvas() {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         colorMode="dark"
         fitView
         fitViewOptions={opening}
         minZoom={0.2}
         maxZoom={2}
-        nodesConnectable={false}
         nodesDraggable={false}
         elementsSelectable={false}
+        isValidConnection={(c) => 'command' in drop(c)}
+        onConnect={(c) => {
+          const result = drop(c);
+          if ('command' in result) dispatch(result.command);
+        }}
+        onConnectStart={() => setProblem(null)}
+        onConnectEnd={(_e, state) => {
+          // Let go on a port that refuses: say why (the cursor already showed it couldn't go there).
+          if (state.isValid || !state.fromHandle || !state.toHandle) return setProblem(null);
+          const result = drop({ source: state.fromHandle.nodeId, sourceHandle: state.fromHandle.id, target: state.toHandle.nodeId, targetHandle: state.toHandle.id });
+          setProblem('refused' in result ? result.refused : null);
+        }}
+        onEdgeClick={(_e, edge) => setSelectedCable(edge.type === 'send' ? edge.id : null)}
+        onEdgeContextMenu={(e, edge) => {
+          const cable = cableById(edge.id);
+          if (!cable) return;
+          e.preventDefault();
+          setSelectedCable(cable.id);
+          setCableMenu({ cable, x: e.clientX, y: e.clientY });
+        }}
+        onPaneClick={() => {
+          setSelectedCable(null);
+          setProblem(null);
+        }}
         deleteKeyCode={null}
         // The nodes don't drag, so the pane would take a double-click on one as its own zoom.
         zoomOnDoubleClick={false}
@@ -279,6 +435,23 @@ export function ProjectGraphCanvas() {
         <MiniMap pannable zoomable className="graph-minimap" />
       </ReactFlow>
       {empty && <p className="project-graph-hint">Add a track to see its routing</p>}
+      {problem && <div className="graph-problem">{problem}</div>}
+      {cableMenu && (
+        <Menu onClose={() => setCableMenu(null)} at={{ x: cableMenu.x, y: cableMenu.y }} onClick={() => setCableMenu(null)}>
+          <MenuItem
+            label="Pre-fader"
+            checked={!!cableMenu.cable.preFader}
+            title="Before the track's fader, so the fader doesn't change what it sends"
+            onClick={() => setSend(cableMenu.cable, { preFader: !cableMenu.cable.preFader })}
+          />
+          <MenuItem
+            icon={Power}
+            label={cableMenu.cable.active === false ? 'Turn on' : 'Turn off'}
+            onClick={() => setSend(cableMenu.cable, { active: cableMenu.cable.active === false })}
+          />
+          <MenuItem icon={Trash2} label="Remove send" shortcut="Del" danger onClick={() => removeSend(cableMenu.cable)} />
+        </Menu>
+      )}
       <div className="graph-actions">
         <Button onClick={() => flow.fitView({ padding: 0.2, duration: 180, maxZoom: 1 })}>Fit graph</Button>
       </div>

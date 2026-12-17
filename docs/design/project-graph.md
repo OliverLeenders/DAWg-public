@@ -1,6 +1,6 @@
 # Design: the project graph
 
-Status: **accepted; step 1 (read-only) built** (2026-12-17). Step 8 of the UI review (docs/ui-review-2026-12-14.md,
+Status: **accepted; built** (2026-12-17: step 1, read-only, then step 2, editing). Step 8 of the UI review (docs/ui-review-2026-12-14.md,
 2.4). The decisions are numbered PG1–PG12. The owner took every recommendation in section 7, and section 8 records
 where the build differs from this design.
 
@@ -228,4 +228,26 @@ Answered (2026-12-17): the recommendation to each, with read-only first.
 * **Node content.** Mute and solo show as lit letters, and gain is a number. Making them controls is step 2. The chain
   line is the instrument and effects of a simple chain. For any other graph it lists its sound nodes from left to right.
 * **Opening.** The view fits the selected track's flow at 60 % or more. Fit graph shows the whole project.
-* **Not built yet:** PG6's double-click on a Sidechain port, the played send levels of PG9, and everything in step 2.
+* **Not built yet:** PG6's double-click on a Sidechain port.
+
+## 9. As built (step 2)
+
+* **Drawing cables.** `routeDrop` in projectGraph.ts decides what a cable does, with a test for each case and each
+  refusal:
+  * Sends to a return's In, or to a Sidechain port, is `addSend`.
+  * Out to a group's In is `moveTracks` into it, and Out to the master's In is `moveTracks` with parent 0.
+  * Everything else is refused.
+  * Every node but the master has a Sends port, so the first send can be drawn.
+  * Only Out and Sends start a cable. The ports of a track with output tracks don't: those follow its Output to track
+    nodes.
+  * A refused drop is explained in the canvas's problem line ("Bass Drum 1 already goes there"), as in track graphs.
+    The engine's own checks, such as feedback through returns, report their errors as usual.
+* **Dropping on a frame** to move a track into a group isn't built: the group's In does it.
+* **Send cables.**
+  * A single send's chip is a drag number (`setSend`). It shows the played level while the level is automated (PG9),
+    as the inspector does.
+  * A click selects the cable, and Delete removes it.
+  * The right-click menu has Pre-fader, Turn off/on and Remove send.
+  * Bundled sends from a folded group aren't editable: unfold it to edit one.
+* **Node controls.** Gain is a drag number, and M and S are switches. Below 60 % zoom the node's face covers them, as
+  it covers graph nodes' controls.

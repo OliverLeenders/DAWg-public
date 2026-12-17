@@ -1,4 +1,4 @@
-import { NODE_TYPES, type GraphNode, type PluginNodeStatus, type Project, type Track } from '../bridge/protocol';
+import { NODE_TYPES, type Command, type GraphNode, type PluginNodeStatus, type Project, type Track } from '../bridge/protocol';
 import { hasKeyDetector } from '../dock/KeySelector';
 
 // The project graph (docs/design/project-graph.md): a node per track and the routing between them as cables. Main
@@ -41,6 +41,8 @@ export interface ProjectCable {
   active?: boolean;
   /** Cables from tracks folded away, which a folded group bundles into one: how many it stands for. */
   count?: number;
+  /** Sends drawn on their own (not bundled): which send it is, on which track, to edit it (PG7). */
+  send?: { trackId: number; sendId: number };
 }
 
 /** A group's members, with the group's node at the right edge. */
@@ -157,14 +159,18 @@ export function projectGraph(
     const outs: ProjectPort[] = [];
     const outTracks = outputTracks.get(track.id);
     if (outTracks) for (const out of outTracks) outs.push({ handle: `out:${out.id}`, label: out.mainOutput ? 'Main' : out.name });
-    else if (track.kind !== 'master') outs.push({ handle: 'out', label: 'Out' });
+    else if (track.kind !== 'master') {
+      outs.push({ handle: 'out', label: 'Out' });
+      // Where a new send is dragged from (PG7).
+      outs.push({ handle: 'sends', label: 'Sends' });
+    }
     outputs.set(track.id, outs);
   }
 
   // Cables, between the nodes the tracks are drawn as. A folded group's members' cables to inside it disappear; those
   // leaving it are bundled, one cable for those with the same ends.
   const cables = new Map<string, ProjectCable>();
-  const addCable = (cable: Omit<ProjectCable, 'id' | 'count'>) => {
+  const addCable = (cable: Omit<ProjectCable, 'id' | 'count' | 'send'>, send?: ProjectCable['send']) => {
     const from = shownAs.get(cable.from);
     const to = shownAs.get(cable.to);
     if (from === undefined || to === undefined || from === to) return;
@@ -177,7 +183,7 @@ export function projectGraph(
       existing.count = (existing.count ?? 1) + 1;
       return;
     }
-    cables.set(id, { ...cable, id, from, fromHandle, to, toHandle, ...(bundled ? { count: 1 } : {}) });
+    cables.set(id, { ...cable, id, from, fromHandle, to, toHandle, ...(bundled ? { count: 1 } : send ? { send } : {}) });
   };
 
   for (const track of all) {
@@ -202,7 +208,7 @@ export function projectGraph(
         levelDb: send.levelDb,
         preFader: send.preFader,
         active: send.active,
-      });
+      }, { trackId: track.id, sendId: send.id });
     }
   }
   // A Sends port on each node a send leaves from.
@@ -214,6 +220,7 @@ export function projectGraph(
     if ((cable.count ?? 1) > 1) {
       delete cable.levelDb;
       delete cable.preFader;
+      delete cable.send;
     }
 
   // Columns: sources at 0, an output track one past its source, a group one past its furthest member.
@@ -321,4 +328,51 @@ export function chainLine(names: string[], max = 3): string {
   if (names.length === 0) return '';
   const shown = names.slice(0, max).join(' · ');
   return names.length > max ? `${shown} +${names.length - max}` : shown;
+}
+
+/** One end of a cable being drawn: a track's node and the port's handle. */
+export interface PortEnd {
+  track: number;
+  handle: string;
+}
+
+/** What drawing a cable from one port to another does (PG7): the command, or why it can't. Only these: Sends to a
+    return's In or to a Sidechain port adds a send; Out to a group's In moves the track into the group, and to the
+    master's In takes it out of its groups. */
+export function routeDrop(project: Project, from: PortEnd, to: PortEnd): { command: Command } | { refused: string } {
+  const track = (id: number) => (project.master?.id === id ? project.master : project.tracks[String(id)]);
+  const source = track(from.track);
+  const target = track(to.track);
+  if (!source || !target) return { refused: 'That track is gone' };
+
+  if (from.handle === 'sends') {
+    if (source.id === target.id) return { refused: 'A track keys its own nodes in its graph, not through a send' };
+    const sends = Object.values(source.sends ?? {});
+    if (to.handle === 'in') {
+      if (target.kind !== 'return') return { refused: 'Sends go to a return, or to a Sidechain port' };
+      if (sends.some((s) => s.target === target.id && !s.targetNode)) return { refused: `${source.name} already sends to ${target.name}` };
+      return { command: { command: 'addSend', args: { trackId: source.id, target: target.id } } };
+    }
+    const key = /^key:(\d+)$/.exec(to.handle);
+    if (key) {
+      const targetNode = Number(key[1]);
+      if (sends.some((s) => s.target === target.id && s.targetNode === targetNode)) return { refused: `${source.name} already keys that` };
+      return { command: { command: 'addSend', args: { trackId: source.id, target: target.id, targetNode } } };
+    }
+    return { refused: 'Sends go to a return, or to a Sidechain port' };
+  }
+
+  if (from.handle === 'out') {
+    if (to.handle !== 'in' || (target.kind !== 'group' && target.kind !== 'master'))
+      return { refused: "A track's output goes to a group or the master" };
+    if (source.kind === 'return') return { refused: 'Returns go to the master' };
+    const parent = target.kind === 'master' ? 0 : target.id;
+    const current = source.parent && project.tracks[String(source.parent)]?.kind === 'group' ? source.parent : 0;
+    if (parent === current) return { refused: `${source.name} already goes there` };
+    for (let at: Track | undefined = target; at; at = at.parent ? project.tracks[String(at.parent)] : undefined)
+      if (at.id === source.id) return { refused: 'A group can\'t go inside itself' };
+    return { command: { command: 'moveTracks', args: { ids: [source.id], parent } } };
+  }
+
+  return { refused: "An output track plays its Output to track node: change that in the track's graph" };
 }

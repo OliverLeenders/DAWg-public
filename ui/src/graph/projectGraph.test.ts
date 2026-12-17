@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, type GraphNode, type Project, type Send, type Track } from '../bridge/protocol';
-import { chainLine, flowThrough, NODE_WIDTH, projectGraph } from './projectGraph';
+import { chainLine, flowThrough, NODE_WIDTH, projectGraph, routeDrop } from './projectGraph';
 
 const track = (id: number, kind: Track['kind'], parent = 0, more: Partial<Track> = {}): Track =>
   ({ id, name: `T${id}`, kind, parent, folded: false, sends: {}, clips: {}, graph: { nodes: {}, connections: {} }, ...more }) as unknown as Track;
@@ -87,7 +87,7 @@ describe('projectGraph', () => {
     expect(ends(graph)).toEqual(['main 1:out>9:in', 'main 7:out>9:in', 'main 8:out>9:in', 'send 1:sends>7:in', 'send 1:sends>8:in']);
     expect(byId(graph, 1).outputs.map((p) => p.handle)).toEqual(['out', 'sends']);
     const off = graph.cables.find((c) => c.to === 8 && c.kind === 'send')!;
-    expect(off).toMatchObject({ active: false, preFader: true, levelDb: -12 });
+    expect(off).toMatchObject({ active: false, preFader: true, levelDb: -12, send: { trackId: 1, sendId: 2 } });
     expect(byId(graph, 7).x).toBe(byId(graph, 8).x);
     expect(byId(graph, 7).x).toBeGreaterThan(byId(graph, 1).x);
     expect(byId(graph, 9).x).toBeGreaterThan(byId(graph, 7).x);
@@ -144,6 +144,7 @@ describe('projectGraph', () => {
     expect(byId(graph, 2).inputs[0].label).toBe('In · 3 tracks');
     expect(ends(graph)).toEqual(['main 2:out>9:in', 'main 7:out>9:in', 'send 2:sends>7:in x2']);
     expect(graph.cables.find((c) => c.kind === 'send')!.levelDb).toBeUndefined();
+    expect(graph.cables.find((c) => c.kind === 'send')!.send).toBeUndefined();
   });
 });
 
@@ -162,5 +163,49 @@ describe('chainLine', () => {
     expect(chainLine([])).toBe('');
     expect(chainLine(['EQ', 'Comp'])).toBe('EQ · Comp');
     expect(chainLine(['A', 'B', 'C', 'D', 'E'])).toBe('A · B · C +2');
+  });
+});
+
+describe('routeDrop', () => {
+  // 1 { in group 2 }, group 4 { group 5 }, 3 keys nothing yet, return 7 that 3 sends to; 6 has a compressor (node 8).
+  const routed = project([
+    track(2, 'group'),
+    track(1, 'instrument', 2),
+    track(3, 'audio', 0, { sends: { 1: send(1, 7) } }),
+    track(4, 'group'),
+    track(5, 'group', 4),
+    track(6, 'instrument', 0, { graph: { nodes: { 8: node(8, NODE_TYPES.compressor) }, connections: {} } } as Partial<Track>),
+    track(7, 'return'),
+    track(10, 'output', 0, { source: 6 }),
+  ]);
+  const drop = (from: number, fromHandle: string, to: number, toHandle: string) =>
+    routeDrop(routed, { track: from, handle: fromHandle }, { track: to, handle: toHandle });
+
+  it('adds a send from Sends to a return, and a key send to a Sidechain port', () => {
+    expect(drop(1, 'sends', 7, 'in')).toEqual({ command: { command: 'addSend', args: { trackId: 1, target: 7 } } });
+    expect(drop(1, 'sends', 6, 'key:8')).toEqual({ command: { command: 'addSend', args: { trackId: 1, target: 6, targetNode: 8 } } });
+  });
+
+  it('refuses a send to what is not a return, to the same return twice, and to its own track', () => {
+    expect(drop(1, 'sends', 2, 'in')).toHaveProperty('refused');
+    expect(drop(3, 'sends', 7, 'in')).toEqual({ refused: 'T3 already sends to T7' });
+    expect(drop(6, 'sends', 6, 'key:8')).toHaveProperty('refused');
+    expect(drop(7, 'sends', 7, 'in')).toHaveProperty('refused');
+  });
+
+  it('moves a track into a group by its Out, and out of its groups onto the master', () => {
+    expect(drop(3, 'out', 2, 'in')).toEqual({ command: { command: 'moveTracks', args: { ids: [3], parent: 2 } } });
+    expect(drop(1, 'out', 9, 'in')).toEqual({ command: { command: 'moveTracks', args: { ids: [1], parent: 0 } } });
+    expect(drop(1, 'out', 4, 'in')).toEqual({ command: { command: 'moveTracks', args: { ids: [1], parent: 4 } } });
+  });
+
+  it('refuses moves that change nothing, a group into itself, returns, and outputs onto anything else', () => {
+    expect(drop(1, 'out', 2, 'in')).toHaveProperty('refused');
+    expect(drop(3, 'out', 9, 'in')).toHaveProperty('refused');
+    expect(drop(4, 'out', 5, 'in')).toEqual({ refused: "A group can't go inside itself" });
+    expect(drop(7, 'out', 2, 'in')).toHaveProperty('refused');
+    expect(drop(3, 'out', 7, 'in')).toHaveProperty('refused');
+    expect(drop(3, 'out', 6, 'key:8')).toHaveProperty('refused');
+    expect(drop(6, 'out:10', 2, 'in')).toHaveProperty('refused');
   });
 });
