@@ -295,3 +295,52 @@ span.osc-node-chip { cursor: default; }
 }
 .graph-component-header .graph-exposed { display: flex; flex: none; gap: var(--space-2); padding: 1px 2px; }
 .graph-component-header .graph-exposed > span { max-width: 90px; }
+
+/* The project graph (docs/design/project-graph.md): a node per track, sized by projectGraph.ts (NODE_HEADER,
+   NODE_CONTENT, PORT_ROW), so the ports sit where the layout put them. */
+.project-node { position: relative; min-width: 0; --category: var(--track-colour); cursor: default; }
+.project-node.faded, .project-frame.faded, .project-cable.faded { opacity: 0.3; }
+.project-node.lit:not(.selected) { border-color: var(--text-dim); }
+.project-node-header {
+  display: flex; align-items: center; gap: var(--space-2); height: 26px; padding: 0 var(--space-3); box-sizing: border-box;
+  border-top: 3px solid var(--track-colour); border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0;
+}
+.project-node-kind { flex: none; color: var(--text-dim); }
+.project-node-fold { display: inline-flex; padding: 0; border: none; background: none; color: var(--text-dim); cursor: pointer; }
+.project-node-fold:hover { color: var(--text); }
+.project-node-switches { display: inline-flex; gap: 2px; }
+.project-node-switch {
+  width: 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border);
+  border-radius: 2px; font-size: 9px; font-weight: 600; color: var(--text-faint);
+}
+.project-node-switch.mute.on { border-color: var(--mute); color: var(--mute); background: color-mix(in srgb, var(--mute) 18%, var(--bg-panel)); }
+.project-node-switch.solo.on { border-color: var(--solo); color: var(--solo); background: color-mix(in srgb, var(--solo) 18%, var(--bg-panel)); }
+.project-node-content { display: flex; flex-direction: column; justify-content: center; gap: 3px; height: 40px; padding: 0 var(--space-3); box-sizing: border-box; }
+.project-node-level { display: flex; align-items: center; gap: var(--space-2); }
+.project-node-meter { flex: 1; height: 6px; }
+.project-node-gain { flex: none; min-width: 7ch; text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.project-node-chain {
+  padding: 0; border: none; background: none; color: var(--text-dim); font: inherit; text-align: left; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.project-node-chain:hover { color: var(--text); text-decoration: underline; }
+.project-port {
+  position: absolute; height: 18px; display: flex; align-items: center; gap: var(--space-2); max-width: 48%;
+  font-size: 10px; color: var(--text-dim); white-space: nowrap;
+}
+.project-port.in { left: 0; padding-left: var(--space-3); }
+.project-port.out { right: 0; padding-right: var(--space-3); justify-content: flex-end; }
+.project-port .react-flow__handle { pointer-events: none; }
+.project-frame {
+  width: 100%; height: 100%; box-sizing: border-box; border: 1px dashed color-mix(in srgb, var(--track-colour) 60%, transparent);
+  border-radius: 8px; background: color-mix(in srgb, var(--track-colour) 7%, transparent); pointer-events: none;
+}
+.project-frame-name { position: absolute; top: 4px; left: 10px; font-size: var(--text-xs); font-weight: 600; color: var(--text-dim); }
+.project-cable .react-flow__edge-path { stroke: var(--text-dim); stroke-width: 1.5; }
+.project-cable.lit .react-flow__edge-path { stroke: var(--text); stroke-width: 2; }
+.project-cable:is(.send, .key) .react-flow__edge-path { stroke-dasharray: 5 4; }
+.project-cable.key .react-flow__edge-path { stroke: var(--accent); }
+.project-cable.off { opacity: 0.35; }
+.project-cable .react-flow__edge-text { font-size: 10px; fill: var(--text-dim); }
+.project-cable .react-flow__edge-textbg { fill: var(--bg-raised); }
+.project-graph-hint { position: absolute; top: 40%; left: 0; right: 0; text-align: center; color: var(--text-dim); pointer-events: none; }

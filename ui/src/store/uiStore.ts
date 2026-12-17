@@ -104,6 +104,9 @@ interface UiState {
   /** The Voice Instrument whose voice graph the graph view shows, or null for the track's graph
       (docs/design/phase12-voice-scope.md, section 6). */
   graphScope: { trackId: number; nodeId: number } | null;
+  /** Whether the graph view shows the project graph, the routing between tracks, above every track's graph
+      (docs/design/project-graph.md, PG1). */
+  projectGraph: boolean;
   /** The node under the pointer in the graph view or the dock, which the other one outlines so a node and its card can
       be matched up (docs/ui-review-2026-12-14.md, 1.1). */
   hoveredNode: { trackId: number; nodeId: number; from: 'graph' | 'dock' } | null;
@@ -134,6 +137,7 @@ export const useUi = create<UiState>()(() => ({
   codeNode: null,
   codeReturn: 'arrangement',
   graphScope: null,
+  projectGraph: false,
   hoveredNode: null,
 }));
 
@@ -167,7 +171,14 @@ export const ui = {
     })),
   /** Shows what a Voice Instrument or component holds in the graph view (double-click, or Edit voice graph). */
   enterGraph: (trackId: number, nodeId: number) =>
-    useUi.setState({ centre: 'graph', graphScope: { trackId, nodeId }, selectedNode: null }),
+    useUi.setState({ centre: 'graph', graphScope: { trackId, nodeId }, projectGraph: false, selectedNode: null }),
+  /** Shows the project graph (its breadcrumb crumb). */
+  showProjectGraph: () => useUi.setState({ centre: 'graph', projectGraph: true, graphScope: null }),
+  /** Opens a track's graph from the project graph (PG6). */
+  openTrackGraph: (trackId: number) => {
+    ui.selectTrack(trackId);
+    useUi.setState({ centre: 'graph', projectGraph: false, graphScope: null, selectedNode: null });
+  },
   /** Leaves the graph shown for the one holding it, or with no `parent` the track's (the breadcrumb, and the exit door). */
   leaveGraph: (parent?: number) =>
     useUi.setState((s) => ({

@@ -1,7 +1,8 @@
 # Design: the project graph
 
-Status: **proposed**. Step 8 of the UI review (docs/ui-review-2026-12-14.md, 2.4). The decisions are numbered
-PG1–PG12, and section 7 lists the questions for the owner.
+Status: **accepted; step 1 (read-only) built** (2026-12-17). Step 8 of the UI review (docs/ui-review-2026-12-14.md,
+2.4). The decisions are numbered PG1–PG12. The owner took every recommendation in section 7, and section 8 records
+where the build differs from this design.
 
 ## 1. Goals and non-goals
 
@@ -203,3 +204,28 @@ two things.
 4. **Node content (PG2):** meter, gain, mute and solo, and the chain as text (recommended)? Or names only, leaving every
    control to the mixer?
 5. **Steps (section 5):** read-only first, then editing (recommended)?
+
+Answered (2026-12-17): the recommendation to each, with read-only first.
+
+## 8. As built (step 1)
+
+* **Scope.** `graphScope` is unchanged. A separate `projectGraph` flag in the UI store shows the project graph;
+  `ui.showProjectGraph` sets it, and `ui.openTrackGraph` and `ui.enterGraph` clear it. The breadcrumb always starts with
+  Project.
+* **Layout.** It isn't ELK. Main outputs form a tree to the master, so `projectGraph` lays out columns and rows itself,
+  synchronously:
+  * Columns: sources at 0, an output track one past its source, a group one past its furthest member, then the returns,
+    then the master.
+  * Rows: the mixer's order, depth first, so a group's members are together and its frame is a box around them.
+  * The order is the one PG4 asks for, and it is easy to test.
+* **Folding.** A folded group's members are hidden, and cables from outside to them end at the group's In, whose label
+  counts them ("In · 3 tracks"). Their sends leave from the group's Sends, one cable for each target, with a chip
+  counting them ("2 sends"). The fold switch is on the group's node. It is the same `setTrackFolded` the arrangement
+  uses.
+* **Sidechain ports.** A track has one for each node that another track sends a key to, and for each dynamics
+  processor and plugin with a sidechain bus. A modulation source's audio trigger gets one only once it is keyed, so a
+  synth with many LFOs doesn't grow a column of ports.
+* **Node content.** Mute and solo show as lit letters, and gain is a number. Making them controls is step 2. The chain
+  line is the instrument and effects of a simple chain. For any other graph it lists its sound nodes from left to right.
+* **Opening.** The view fits the selected track's flow at 60 % or more. Fit graph shows the whole project.
+* **Not built yet:** PG6's double-click on a Sidechain port, the played send levels of PG9, and everything in step 2.

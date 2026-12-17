@@ -46,6 +46,7 @@ import { dotOffset, firstPort, firstPortOf, GRID, MAJOR, snapLayout, snapNode } 
 import { align, type AlignKind, type AlignNode } from './align';
 import { Menu } from '../ui/overlays';
 import { ComponentHeader, VoiceHeader, voiceInstrumentOf } from './VoiceHeader';
+import { ProjectGraphCanvas } from './ProjectGraphView';
 
 /** The zoom below which nodes show only their names. */
 const ZOOMED_OUT = 0.6;
@@ -1131,6 +1132,7 @@ export function GraphView() {
   const types = useDawg((s) => s.nodeTypes);
   const statuses = useDawg((s) => s.nodes);
   const graphScope = useUi((s) => s.graphScope);
+  const atProject = useUi((s) => s.projectGraph);
 
   // The voice graph shown, while its Voice Instrument is on the shown track; otherwise the track's graph.
   const voiceGraph = track && graphScope?.trackId === track.id ? graphOf(track, graphScope.nodeId) : undefined;
@@ -1178,8 +1180,18 @@ export function GraphView() {
       {/* Where you are, what is wrong, how it reads: three parts apart, with as few words as do (the owner, 2026-11-15). */}
       <div className="roll-toolbar graph-header">
         <Workflow className="graph-header-icon" size={14} aria-label="Graph" />
-        {track && (
+        {atProject ? (
           <nav className="graph-breadcrumb" aria-label="Graph of">
+            <span className="graph-crumb current" aria-current="page">
+              Project
+            </span>
+          </nav>
+        ) : track && (
+          <nav className="graph-breadcrumb" aria-label="Graph of">
+            <button className="graph-crumb" title="The project graph: the routing between tracks" onClick={ui.showProjectGraph}>
+              Project
+            </button>
+            <ChevronRight className="graph-breadcrumb-separator" size={12} aria-hidden />
             {[{ id: null as number | null, name: track.kind === 'master' ? 'Master' : track.name }, ...path.map((node) => ({ id: node.id as number | null, name: nodeName(node, types) }))].map(
               (step, index, steps) => (
                 <Fragment key={step.id ?? 'track'}>
@@ -1202,9 +1214,9 @@ export function GraphView() {
             )}
           </nav>
         )}
-        {track && voiceInstrument && voiceInfo && <VoiceHeader track={track} node={voiceInstrument} params={voiceInfo.params} />}
-        {track && owner?.component && <ComponentHeader track={track} node={owner} />}
-        {unreachable > 0 && (
+        {!atProject && track && voiceInstrument && voiceInfo && <VoiceHeader track={track} node={voiceInstrument} params={voiceInfo.params} />}
+        {!atProject && track && owner?.component && <ComponentHeader track={track} node={owner} />}
+        {!atProject && unreachable > 0 && (
           <span className="graph-warning" title="They make no sound until they are connected">
             <TriangleAlert size={12} />
             <span className="graph-warning-text">
@@ -1213,29 +1225,38 @@ export function GraphView() {
           </span>
         )}
         <span className="spacer" />
-        <Toggle
-          on={signalOnly}
-          onChange={layout.setGraphSignalOnly}
-          title="Signal only: hide the modulation sources and their cables (they stay in the dock's modulation column)"
-        >
-          Signal only
-        </Toggle>
-        <Toggle on={snap} onChange={layout.setGraphSnap} title="Snap nodes and cable bends to the grid (hold Shift while dragging to skip it)">
-          Snap
-        </Toggle>
-        <Segmented
-          label="Flow"
-          className="graph-direction"
-          value={direction}
-          onChange={(next) => layout.setGraphDirection(next)}
-          options={[
-            { value: 'horizontal', label: <ArrowRight size={13} />, title: 'Flow: left to right' },
-            { value: 'vertical', label: <ArrowDown size={13} />, title: 'Flow: top to bottom' },
-          ]}
-        />
+        {/* The project graph's layout is always computed, left to right (PG12). */}
+        {!atProject && (
+          <>
+            <Toggle
+              on={signalOnly}
+              onChange={layout.setGraphSignalOnly}
+              title="Signal only: hide the modulation sources and their cables (they stay in the dock's modulation column)"
+            >
+              Signal only
+            </Toggle>
+            <Toggle on={snap} onChange={layout.setGraphSnap} title="Snap nodes and cable bends to the grid (hold Shift while dragging to skip it)">
+              Snap
+            </Toggle>
+            <Segmented
+              label="Flow"
+              className="graph-direction"
+              value={direction}
+              onChange={(next) => layout.setGraphDirection(next)}
+              options={[
+                { value: 'horizontal', label: <ArrowRight size={13} />, title: 'Flow: left to right' },
+                { value: 'vertical', label: <ArrowDown size={13} />, title: 'Flow: top to bottom' },
+              ]}
+            />
+          </>
+        )}
         <HelpButton area="Graph" />
       </div>
-      {track && graph ? (
+      {atProject ? (
+        <ReactFlowProvider key="project">
+          <ProjectGraphCanvas />
+        </ReactFlowProvider>
+      ) : track && graph ? (
         <ReactFlowProvider key={`${track.id}:${voiceNodeId ?? ''}`}>
           <Canvas track={track} graph={graph} voiceNodeId={voiceNodeId} />
         </ReactFlowProvider>
