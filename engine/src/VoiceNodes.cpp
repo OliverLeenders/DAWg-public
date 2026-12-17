@@ -143,6 +143,10 @@ public:
         for (auto& slot : m_slots)
             slot = Slot {};
         m_active.store (0);
+        m_shownSlots.store (0);
+
+        for (auto& state : m_states)
+            state.store (0);
         m_controllers = {};
         m_lastPitch.reset();
         m_notesStarted = 0;
@@ -203,10 +207,13 @@ public:
 
             finishBlock (i, context.numSamples, m_peaks[i]);
             m_voices.setLevel (i, m_peaks[i]);
-            active += m_voices.voices()[i].state != VoiceState::free ? 1 : 0;
+            const auto state = m_voices.voices()[i].state;
+            active += state != VoiceState::free ? 1 : 0;
+            m_states[i].store (static_cast<std::uint8_t> (state), std::memory_order_relaxed);
         }
 
         m_active.store (active);
+        m_shownSlots.store (static_cast<int> (m_count), std::memory_order_relaxed);
 
         // Bypassed, it's muted like any instrument; its notes go on, so unbypassing joins them where they are.
         if (m_bypassed.load())
@@ -221,6 +228,17 @@ public:
     {
         juce::var result (new juce::DynamicObject());
         result.getDynamicObject()->setProperty ("voices", m_active.load());
+
+        // Each voice's state, for the panel's voice lights (docs/ui-review-2026-12-14.md, 1.3): 0 free, 1 held,
+        // 2 releasing, 3 choking (its note was choked or its voice stolen).
+        juce::Array<juce::var> states;
+        const auto shown = std::min (static_cast<size_t> (std::max (m_shownSlots.load (std::memory_order_relaxed), 0)),
+                                     m_states.size());
+
+        for (size_t i = 0; i < shown; ++i)
+            states.add (static_cast<int> (m_states[i].load (std::memory_order_relaxed)));
+
+        result.getDynamicObject()->setProperty ("states", states);
         return result;
     }
 
@@ -879,6 +897,8 @@ private:
     juce::int64 m_silenceSamples = 0;
     juce::int64 m_safetySamples = 0;
     std::atomic<int> m_active { 0 };
+    std::atomic<int> m_shownSlots { 0 };                                          // the slots m_states covers
+    std::array<std::atomic<std::uint8_t>, VoiceAllocator::maxVoices> m_states {}; // each slot's VoiceState
     std::atomic<bool> m_bypassed { false };
 };
 } // namespace

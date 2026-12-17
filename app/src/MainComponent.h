@@ -158,7 +158,7 @@ private:
     void addFaustStatus (juce::DynamicObject& status);
     [[nodiscard]] juce::var faustMeters();
     [[nodiscard]] juce::var loopMeters();
-    [[nodiscard]] juce::var voiceCounts();
+    [[nodiscard]] juce::var voiceMeters (const char* key);
     void registerFaustHandlers();
 
     // Device panels (docs/design/phase11-faust-panels.md, P1 and P2; PanelControl.cpp).
@@ -170,6 +170,7 @@ private:
     void updateWatchedNodes();
     void emitAnalysis();
     void emitAnalysis (const WatchedNode& watched);
+    [[nodiscard]] juce::var voiceStatesOf (const WatchedNode& watched);
     [[nodiscard]] const NodeDescriptor* descriptorOf (ObjectId trackId, const GraphNode& node) const;
 
     // MIDI input (docs/design/phase9-export-midi-input.md; MidiControl.cpp).

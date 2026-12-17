@@ -57,7 +57,8 @@ export const hasDisplay = (type: string) =>
   type === NODE_TYPES.adsr ||
   type === NODE_TYPES.modCurve ||
   type === NODE_TYPES.random ||
-  type === NODE_TYPES.slew;
+  type === NODE_TYPES.slew ||
+  type === NODE_TYPES.noise;
 
 /** What a node's display shows: its lines (the first the main one, any others faint) and its zero and marks. */
 export interface Display {
@@ -184,6 +185,34 @@ export function responseDisplay(type: string, curve: ResponseCurve): Display {
   };
 }
 
+/** How fast each of the Noise's colours falls, in dB an octave: white, pink and brown. */
+export const NOISE_SLOPES = [0, -3, -6];
+const NOISE_NAMES = ['White', 'Pink', 'Brown'];
+/** dB from the top of the Noise's picture to its bottom: brown's fall over the ten octaves shown, with a little room. */
+const NOISE_RANGE = 70;
+
+/** The Noise's spectrum for its colour (C1): level up over 20 Hz to 20 kHz across, a straight line on these log axes,
+    flat for white and falling 3 or 6 dB an octave for pink and brown. */
+export function noiseDisplay(colour: number): Display {
+  const index = Math.max(0, Math.min(NOISE_SLOPES.length - 1, Math.round(colour)));
+  const slope = NOISE_SLOPES[index];
+  const octaves = Math.log2(1000);
+  const top = 0.9;
+  return {
+    shape: {
+      line: [0, 1].map((x): ShapePoint => [x, top + (slope * octaves * x) / NOISE_RANGE]),
+      zero: null,
+      marks: [100, 1000, 10000].map(frequencyAcross),
+    },
+    fill: true,
+    tone: 'audio',
+    label:
+      slope === 0
+        ? `${NOISE_NAMES[index]} noise: the same level at every frequency, 20 Hz to 20 kHz`
+        : `${NOISE_NAMES[index]} noise: falling ${-slope} dB an octave, 20 Hz to 20 kHz`,
+  };
+}
+
 /** The display for a node, or null for one that has none. */
 export function displayFor(node: GraphNode, info: NodeTypeInfo | undefined): Display | null {
   const param = (id: string) => info?.params.find((p) => p.id === id);
@@ -195,6 +224,7 @@ export function displayFor(node: GraphNode, info: NodeTypeInfo | undefined): Dis
   const shape = node.modulationShape && node.modulationShape.length > 0 ? node.modulationShape : null;
 
   if (node.type === NODE_TYPES.gate || node.type === NODE_TYPES.expander) return dynamicsDisplay(node.type, (id) => value(id));
+  if (node.type === NODE_TYPES.noise) return noiseDisplay(value('colour'));
   if (node.type === NODE_TYPES.arpeggiator) return arpDisplay((id) => value(id));
   if (node.type === NODE_TYPES.stepSequencer) return sequencerDisplay(node);
   if (node.type === NODE_TYPES.bitcrusher)
@@ -286,7 +316,13 @@ function ResponseDisplay({ node, info }: { node: GraphNode; info: NodeTypeInfo |
   return <Picture display={hasTransferResponse(node.type) ? transferDisplay(node.type, curve) : responseDisplay(node.type, curve)} />;
 }
 
-function Picture({ display }: { display: Display }) {
+/** The Noise's spectrum in its dock card, larger than on the node. */
+export function NoiseSpectrum({ node, info }: { node: GraphNode; info: NodeTypeInfo | undefined }) {
+  const display = displayFor(node, info);
+  return display ? <Picture display={display} className="noise-spectrum" /> : null;
+}
+
+function Picture({ display, className = '' }: { display: Display; className?: string }) {
   const { shape } = display;
   const height = display.transfer || display.bars ? TRANSFER_HEIGHT : HEIGHT;
   const y = (level: number) => INSET + (1 - level) * (height - 2 * INSET);
@@ -296,7 +332,7 @@ function Picture({ display }: { display: Display }) {
   const last = shape.line[shape.line.length - 1]?.[0] ?? 1;
   return (
     <svg
-      className={`node-display${display.tone === 'audio' || display.bars ? ' audio' : ''}${display.transfer || display.bars ? ' transfer' : ''}`}
+      className={`node-display${display.tone === 'audio' || display.bars ? ' audio' : ''}${display.transfer || display.bars ? ' transfer' : ''}${className ? ` ${className}` : ''}`}
       viewBox={`0 0 ${WIDTH} ${height}`}
       preserveAspectRatio="none"
       role="img"

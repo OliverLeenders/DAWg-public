@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1217,6 +1218,30 @@ public:
     [[nodiscard]] AnalyserTap* activeTap() const noexcept { return m_activeTap.load(); }
 
     /**
+        Records which parameters modulation moved in the last block (docs/ui-review-2026-12-14.md, 1.4): a bit per
+        parameter index, for the first 64. Their values in params() are then the modulated ones, which the device panel
+        shows moving on their knobs.
+
+        @param mask  Bit i set when parameter i is modulated.
+        @note  Audio thread (the engine), once per block.
+    */
+    void setModulatedMask (std::uint64_t mask) noexcept
+    {
+        if (m_modulatedMask.load (std::memory_order_relaxed) != mask)
+            m_modulatedMask.store (mask, std::memory_order_relaxed);
+    }
+
+    /**
+        Returns which parameters modulation moved in the last block the node ran (setModulatedMask()).
+
+        @note  Any thread.
+    */
+    [[nodiscard]] std::uint64_t modulatedMask() const noexcept
+    {
+        return m_modulatedMask.load (std::memory_order_relaxed);
+    }
+
+    /**
         Returns the node's live measurements for its device panel, e.g. a compressor's gain reduction, or a void var.
 
         @note  Message thread; implementations read atomics the audio thread writes.
@@ -1248,6 +1273,7 @@ private:
     ParamBlock m_params;
     std::unique_ptr<AnalyserTap> m_tap;
     std::atomic<AnalyserTap*> m_activeTap { nullptr };
+    std::atomic<std::uint64_t> m_modulatedMask { 0 };
 };
 
 } // namespace dawg

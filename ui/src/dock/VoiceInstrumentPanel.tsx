@@ -4,11 +4,12 @@ import { Button } from '../ui/controls';
 import { ChoiceSlot, Knob, ParamField } from './Knob';
 import type { PanelProps } from './panels';
 import { Section } from './Section';
+import { VoiceLights } from './VoiceLights';
 
 // The Voice Instrument's panel (docs/design/voice-instrument-roadmap.md, A6): how many voices it plays and how notes
 // take them, the glide between notes, and the unison voices each note starts. Its sound is in its voice graph, which
 // Open shows. What doesn't apply (the steal policy in Mono and Legato, detune and spread with one voice, the glide mode
-// without a glide) is dimmed in place.
+// without a glide) is dimmed in place. A light per voice shows which play (docs/ui-review-2026-12-14.md, 1.3).
 
 export function VoiceInstrumentPanel({ track, node, info }: PanelProps) {
   const param = (id: string) => info.params.find((p) => p.id === id)!;
@@ -21,6 +22,7 @@ export function VoiceInstrumentPanel({ track, node, info }: PanelProps) {
       <div className="panel-sections">
         <Section label="Voices">
           <div className="osc-fields">{field('voices', 'Voices')}</div>
+          <VoiceLights track={track} node={node} />
           {choice('mode')}
           {choice('steal')}
         </Section>

@@ -594,6 +594,9 @@ export interface NodeAnalysis {
   /** The node's own measurements, e.g. the compressor's { reduction, input, output } in dB and its history of
       [input, output, reduction] per 10 ms slot since the last frame. */
   meters: Record<string, number | number[]> | null;
+  /** The values modulation gives the node's parameters now, by id: only those it moves (docs/ui-review-2026-12-14.md,
+      1.4). Of a node in a voice graph, a sounding voice's. */
+  live?: Record<string, number>;
 }
 
 /** A Faust script from the examples or the user's library (faust.scripts; F6). */
@@ -913,6 +916,9 @@ export interface Telemetry {
   loops?: Record<string, { limiting: boolean; shortestMs: number }>;
   /** Sounding voices of each Voice Instrument, by "<trackId>:<nodeId>" (docs/design/phase12-voice-scope.md, V7). */
   voices?: Record<string, number>;
+  /** Each voice's state of each Voice Instrument, by "<trackId>:<nodeId>": 0 free, 1 held, 2 releasing, 3 choking
+      (its note choked or its voice stolen; docs/ui-review-2026-12-14.md, 1.3). */
+  voiceStates?: Record<string, number[]>;
   /** Output protection (docs/design/output-protection.md, S3): why the device output is muted, or null. */
   outputMute?: 'overload' | 'extreme' | null;
   /** Tracks whose output had NaN or infinity since the last poll; they were silenced and reset (S1). */

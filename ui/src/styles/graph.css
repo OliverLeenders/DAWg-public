@@ -162,6 +162,7 @@ span.osc-node-chip { cursor: default; }
 /* A node's small picture of what it does (docs/design/node-displays.md): a modulation shape in --mod, a Filter's or EQ's response in the accent, on the display well;
    its zero line and marks faint. */
 .node-display { display: block; width: calc(100% - 12px); height: 30px; margin: 2px 6px 6px; border-radius: var(--radius); background: var(--lcd); overflow: hidden; }
+.node-display.noise-spectrum { width: 120px; height: 48px; margin: 0; }
 .node-display polyline, .node-display line, .node-display polygon { vector-effect: non-scaling-stroke; }
 .node-display-line { fill: none; stroke: var(--mod); stroke-width: 1.5; stroke-linejoin: round; }
 .node-display-behind { fill: none; stroke: var(--text-faint); stroke-width: 1; stroke-dasharray: 2 2; }
@@ -282,6 +283,7 @@ span.osc-node-chip { cursor: default; }
 .graph-canvas .react-flow { --xy-minimap-mask-background-color: color-mix(in srgb, var(--bg) 60%, transparent); --xy-minimap-node-background-color: var(--border-strong); }
 /* The voice graph's Voice Instrument: its voices (sounding / most), beside the breadcrumb. */
 .graph-voice-header { flex: none; display: flex; align-items: center; gap: var(--space-4); padding-left: var(--space-4); border-left: 1px solid var(--border); }
+.graph-voice-header .voice-lights { max-width: 160px; gap: 2px; padding: 0; }
 .graph-voice-count { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .graph-voice-label { margin-right: var(--space-2); }
 .graph-voice-sounding { min-width: 2ch; text-align: right; color: var(--text); }

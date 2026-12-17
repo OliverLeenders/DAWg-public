@@ -1942,6 +1942,15 @@ void runStep (const CompiledStep& step, EventBuffer* eventBuffers, const EventBu
     const auto modulatedCount =
         applyModulations (step, inputs, numSamples, static_cast<size_t> (maxBlockSize), modulated);
 
+    // Which parameters move, so the device panel can show them moving (Node::setModulatedMask).
+    std::uint64_t modulatedMask = 0;
+
+    for (const auto& param : std::span (modulated).first (modulatedCount))
+        if (param.param < 64)
+            modulatedMask |= std::uint64_t { 1 } << param.param;
+
+    step.node->setModulatedMask (modulatedMask);
+
     EventBuffer* eventsOut = nullptr;
 
     if (step.eventOutput >= 0)

@@ -13,6 +13,21 @@ namespace dawg
 
 namespace
 {
+// The values of the parameters modulation moves now, by id (Node::modulatedMask): where their knobs show them
+// (docs/ui-review-2026-12-14.md, 1.4).
+juce::var liveValues (const Node& node)
+{
+    const auto result = newObject();
+    const auto mask = node.modulatedMask();
+    const auto params = node.descriptor().params;
+
+    for (size_t i = 0; i < std::min<size_t> ({ params.size(), node.params().size(), 64 }); ++i)
+        if ((mask >> i) & 1U)
+            result->setProperty (params[i].id, node.params().get (i));
+
+    return juce::var (result.get());
+}
+
 constexpr int fftOrder = 13; // 8192 points: 5.9 Hz bins at 48 kHz
 constexpr int fftSize = 1 << fftOrder;
 constexpr int fftBins = fftSize / 2;
@@ -262,6 +277,36 @@ void MainComponent::emitAnalysis()
         emitAnalysis (watched);
 }
 
+juce::var MainComponent::voiceStatesOf (const WatchedNode& watched)
+{
+    // The voice states of the Voice Instrument whose voice graph holds the node, or void when none does.
+    const auto project = m_session.project();
+    const auto* track = project->findTrackOrMaster (watched.first);
+    juce::var result;
+
+    if (track == nullptr)
+        return result;
+
+    forEachNode (track->graph,
+                 [&] (const GraphNode& instrument, bool)
+                 {
+                     if (instrument.type != nodetype::voiceInstrument || instrument.voiceGraph == nullptr
+                         || ! result.isVoid())
+                         return;
+
+                     bool holds = false;
+                     forEachNode (
+                         *instrument.voiceGraph,
+                         [&] (const GraphNode& n, bool) { holds = holds || n.id == watched.second; }, true);
+
+                     if (holds)
+                         if (const auto* instance = m_compiler.findInstance (track->id, instrument.id))
+                             result = instance->meters()["states"];
+                 });
+
+    return result;
+}
+
 void MainComponent::emitAnalysis (const WatchedNode& watched)
 {
     // A recompilation may have replaced the instance (a Faust script swap): tap whichever one runs now.
@@ -271,12 +316,14 @@ void MainComponent::emitAnalysis (const WatchedNode& watched)
     if (node == nullptr)
     {
         // A node inside a Voice Instrument's voice graph has one instance per voice (phase12-voice-scope.md, V11).
-        // Show the voice the panel showed last while it is modulated, else the first modulated voice, else the
-        // first voice: a note's own filter is the one the player is looking at.
-        Node* first = nullptr;
-        int firstVoice = -1;
-        Node* modulated = nullptr;
-        int modulatedVoice = -1;
+        // Show a sounding voice over a silent one, and a modulated one (the Filter's moving curve) over one that
+        // isn't; among equals, the voice the panel showed last, else the first: a note's own filter is the one the
+        // player is looking at, and a silent voice's modulated knobs would stand still.
+        const auto states = voiceStatesOf (watched);
+        Node* best = nullptr;
+        int bestVoice = -1;
+        int bestScore = -1;
+        int stickyScore = -1;
         Node* sticky = nullptr;
 
         for (int voice = 0; voice < static_cast<int> (VoiceAllocator::maxVoices); ++voice)
@@ -286,47 +333,28 @@ void MainComponent::emitAnalysis (const WatchedNode& watched)
             if (candidate == nullptr)
                 continue;
 
-            if (first == nullptr)
-            {
-                first = candidate;
-                firstVoice = voice;
-            }
-
             const auto meters = candidate->meters();
+            const auto modulated = meters.isObject() && static_cast<bool> (meters["isModulated"]);
+            const auto sounding = voice < states.size() && static_cast<int> (states[voice]) != 0;
+            const auto score = (sounding ? 2 : 0) + (modulated ? 1 : 0);
 
-            if (meters.isObject() && static_cast<bool> (meters["isModulated"]))
+            if (score > bestScore)
             {
-                if (voice == state.voice)
-                {
-                    sticky = candidate;
-                    break;
-                }
+                best = candidate;
+                bestVoice = voice;
+                bestScore = score;
+            }
 
-                if (modulated == nullptr)
-                {
-                    modulated = candidate;
-                    modulatedVoice = voice;
-                }
+            if (voice == state.voice)
+            {
+                sticky = candidate;
+                stickyScore = score;
             }
         }
 
-        int chosenVoice = -1;
-
-        if (sticky != nullptr)
-        {
-            node = sticky;
-            chosenVoice = state.voice;
-        }
-        else if (modulated != nullptr)
-        {
-            node = modulated;
-            chosenVoice = modulatedVoice;
-        }
-        else
-        {
-            node = first;
-            chosenVoice = firstVoice;
-        }
+        const auto keep = sticky != nullptr && stickyScore >= bestScore;
+        node = keep ? sticky : best;
+        const auto chosenVoice = keep ? state.voice : bestVoice;
 
         // Keep one tap recording: the voice shown last stops when the panel moves to another voice.
         if (state.voice >= 0 && state.voice != chosenVoice)
@@ -373,7 +401,8 @@ void MainComponent::emitAnalysis (const WatchedNode& watched)
                                         { "width", width },
                                         { "scope", scope (m_analysisLeft, m_analysisRight) },
                                         { "level", level (m_analysisLeft, m_analysisRight, currentSpec().sampleRate) },
-                                        { "meters", node->panelMeters() } }));
+                                        { "meters", node->panelMeters() },
+                                        { "live", liveValues (*node) } }));
 }
 
 } // namespace dawg

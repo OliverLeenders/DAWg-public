@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { NODE_TYPES, type GraphNode, type ParamDescriptor, type Track } from '../bridge/protocol';
 import { DragNumber } from '../components/DragNumber';
 import { useParam } from '../dock/useParam';
+import { VoiceLights } from '../dock/VoiceLights';
 import { useDawg } from '../store/store';
 import { exposedControls } from './nodeInfo';
 import { ExposedControl } from './GraphNodeView';
@@ -22,6 +23,7 @@ export function VoiceHeader({ track, node, params }: { track: Track; node: Graph
   return (
     <div className="graph-voice-header" role="group" aria-label="Voice Instrument voices">
       <VoiceCount track={track} node={node} param={voices} />
+      <VoiceLights track={track} node={node} />
     </div>
   );
 }

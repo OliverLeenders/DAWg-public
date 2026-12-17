@@ -24,6 +24,7 @@ import {
   dynamicsDisplay,
   GATE_DB,
   hasDisplay,
+  noiseDisplay,
   responseDisplay,
   RESPONSE_RANGE,
   sequencerDisplay,
@@ -106,6 +107,18 @@ describe('node displays', () => {
     // Their panels draw no curve, so neither do their nodes.
     for (const type of [NODE_TYPES.gain, NODE_TYPES.mix, NODE_TYPES.limiter, NODE_TYPES.math, NODE_TYPES.quantise]) expect(hasDisplay(type)).toBe(false);
     expect(displayFor(node(NODE_TYPES.gain), undefined)).toBeNull();
+  });
+
+  it('draws the Noise as a line falling 0, 3 or 6 dB an octave for its colour', () => {
+    expect(hasDisplay(NODE_TYPES.noise)).toBe(true);
+    const fall = (colour: number) => {
+      const [[, start], [, end]] = noiseDisplay(colour).shape.line;
+      return start - end;
+    };
+    expect(fall(0)).toBe(0);
+    expect(fall(2)).toBeCloseTo(2 * fall(1), 9);
+    expect(fall(2)).toBeLessThanOrEqual(0.9);
+    expect(displayFor(node(NODE_TYPES.noise, { colour: 1 }), undefined)!.label).toMatch(/^Pink/);
   });
 
   it('marks an LFO in Envelope mode at its sustain point, and puts its zero where Zero says', () => {

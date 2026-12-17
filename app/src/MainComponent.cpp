@@ -2906,7 +2906,8 @@ void MainComponent::timerCallback()
                                         { "meters", trackMeters() },
                                         { "faustMeters", faustMeters() },
                                         { "loops", loopMeters() },
-                                        { "voices", voiceCounts() },
+                                        { "voices", voiceMeters ("voices") },
+                                        { "voiceStates", voiceMeters ("states") },
                                         { "outputMute", outputMuteName (t.outputMute) },
                                         { "invalidTracks", invalidTracks() },
                                         { "pluginAllocations", static_cast<int> (exemptAllocationCount()) } }));
@@ -2969,9 +2970,10 @@ juce::var MainComponent::loopMeters()
     return juce::var (result.get());
 }
 
-juce::var MainComponent::voiceCounts()
+juce::var MainComponent::voiceMeters (const char* key)
 {
-    // The sounding voices of every Voice Instrument, by "track:node" (docs/design/phase12-voice-scope.md, V7).
+    // A meter of every Voice Instrument, by "track:node": its sounding voices (docs/design/phase12-voice-scope.md, V7)
+    // or each voice's state (docs/ui-review-2026-12-14.md, 1.3).
     const auto result = newObject();
 
     for (const auto& track : m_session.project()->tracks)
@@ -2981,7 +2983,7 @@ juce::var MainComponent::voiceCounts()
                          if (node.type == nodetype::voiceInstrument)
                              if (const auto* instance = m_compiler.findInstance (track->id, node.id))
                                  result->setProperty (juce::String (track->id) + ":" + juce::String (node.id),
-                                                      instance->meters()["voices"]);
+                                                      instance->meters()[key]);
                      });
 
     return juce::var (result.get());

@@ -656,6 +656,19 @@ TEST_CASE ("Voices sets how many notes sound at once", "[voice][engine][modes]")
     rig.start();
     std::ignore = render (rig.engine, 4800);
     CHECK (rig.activeVoices() == 2);
+
+    // Its panel's lights: a state per voice, two of them held (1) and the rest free (0).
+    const auto* node = rig.compiler.findInstance (rig.trackId, rig.voiceId);
+    REQUIRE (node != nullptr);
+    const auto states = node->meters()["states"];
+    REQUIRE (states.isArray());
+    CHECK (states.size() >= 2);
+    int held = 0;
+
+    for (const auto& state : *states.getArray())
+        held += static_cast<int> (state) == 1 ? 1 : 0;
+
+    CHECK (held == 2);
 }
 
 TEST_CASE ("Mono plays every note in one voice, and goes back to a note still held", "[voice][engine][modes]")

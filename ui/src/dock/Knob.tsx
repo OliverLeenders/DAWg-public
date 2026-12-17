@@ -14,6 +14,7 @@ import { dispatch, newGestureId } from '../store/store';
 import { sourceDrag, useModulationUi } from './modulationStore';
 import { useLinkMarks } from './useLinkMarks';
 import { useParam } from './useParam';
+import { useAnalysis } from './analysis';
 import { MOD_DROP_ATTRIBUTE, useSourceDrop } from './sourceDrop';
 import { paramTaper } from '../graph/params';
 import { Toggle } from '../ui/controls';
@@ -37,10 +38,13 @@ function arc(cx: number, cy: number, r: number, from: number, to: number) {
     whether the source under the pointer drives it, and a source dragged from the modulation column dropped on it. */
 export function useModulationLink(track: Track, node: GraphNode, param: ParamDescriptor, base: number) {
   const links = useMemo(() => slotLinks(track).filter((l) => l.node.id === node.id && l.slot.param === param.id), [track, node.id, param.id]);
-  const swing = useMemo(
+  // Where modulation puts it now, from the engine while the card is in view (docs/ui-review-2026-12-14.md, 1.4).
+  const live = useAnalysis((s) => (links.length > 0 ? s.byKey[`${track.id}:${node.id}`]?.live?.[param.id] : undefined));
+  const ring = useMemo(
     () => (links.length > 0 ? swingOf(track, node, param, base, (v) => toPosition(param, v)) : null),
     [links, track, node, param, base],
   );
+  const swing = useMemo(() => (ring && live !== undefined ? { ...ring, now: toPosition(param, live) } : ring), [ring, live, param]);
   const driven = useModulationUi(
     (s) => s.hovered !== null && s.hovered.trackId === track.id && links.some((l) => drivenBy(l, s.hovered!, macrosOf(track))),
   );
@@ -99,7 +103,8 @@ function setDepth(track: Track, link: SlotLink, depth: number, gesture: string) 
   );
 }
 
-/** The ring outside a modulated knob's arc: the swing, and a dot where the macros put it now. */
+/** The ring outside a modulated knob's arc: the swing, and a dot where modulation puts it now (the engine's live
+    value while the card is in view, else where the macros alone put it). */
 function SwingRing({ swing }: { swing: Swing }) {
   const start = -SWEEP / 2;
   const from = start + Math.min(swing.low, swing.high) * SWEEP;

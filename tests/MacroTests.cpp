@@ -208,6 +208,12 @@ TEST_CASE ("the per-sample values follow the same octaves as the block-rate writ
 
     // The block-rate value is the source at the middle of the block, through the same function.
     CHECK_THAT (recorder.params().get (0), WithinRel (recorder.recorded[blockSize / 2], 1.0e-5f));
+
+    // The node knows which of its parameters move, for its panel's knobs; with the slot gone, none do.
+    CHECK (recorder.modulatedMask() == 1U);
+    step.modulations.clear();
+    runSteps (std::span (&step, 1), nullptr, context, 0, blockSize);
+    CHECK (recorder.modulatedMask() == 0U);
 }
 
 // ---------------------------------------------------------------------------------------------------------
