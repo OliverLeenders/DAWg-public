@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Circle } from 'lucide-react';
+import { ChevronDown, ChevronRight, Circle, Layers } from 'lucide-react';
 import { useState } from 'react';
 import type { Track } from '../bridge/protocol';
 import { InputSelect, MonitorSelect } from '../components/AudioTrackInspector';
@@ -6,7 +6,7 @@ import { TrackOffset } from '../components/TrackOffset';
 import { FaderWithMeter, GainReadout, PanSlider, TrackSwitches, useTrackValues } from '../dock/TrackFader';
 import { actions, dispatch, useDawg } from '../store/store';
 import { useUi } from '../store/uiStore';
-import { useMixer } from './mixerStore';
+import { openMixerGroup, useMixer, useMixerView } from './mixerStore';
 import { MixerInserts } from './MixerInserts';
 import { MixerSends } from './MixerSends';
 import { MacroKnobs } from '../dock/ModulationColumn';
@@ -134,6 +134,8 @@ function StripIo({ track }: { track: Track }) {
 /** The track's colour, its name (double-click to rename) and, for a group, its fold (X2, X3). */
 function StripName({ track }: { track: Track }) {
   const [editing, setEditing] = useState(false);
+  // The opened group's own strip is pinned at the left; the path above the strips leads back out.
+  const opened = useMixerView((s) => s.open === track.id);
   const rename = (name: string) => {
     setEditing(false);
     const trimmed = name.trim();
@@ -142,7 +144,7 @@ function StripName({ track }: { track: Track }) {
 
   return (
     <div className="strip-name">
-      {track.kind === 'group' && (
+      {track.kind === 'group' && !opened && (
         <IconButton
           size="s"
           variant="ghost"
@@ -151,6 +153,11 @@ function StripName({ track }: { track: Track }) {
           onClick={() => dispatch({ command: 'setTrackFolded', args: { id: track.id, folded: !track.folded } })}
         >
           {track.folded ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+        </IconButton>
+      )}
+      {track.kind === 'group' && !opened && !editing && (
+        <IconButton size="s" variant="ghost" className="strip-open" title="Open: show only its members, with its strip at the left" onClick={() => openMixerGroup(track.id)}>
+          <Layers size={11} />
         </IconButton>
       )}
       {editing ? (

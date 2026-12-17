@@ -15,9 +15,14 @@ export interface MixerLayout {
   strips: Strip[];
   returns: Strip[];
   master: Track | null;
+  /** The group opened (docs/ui-review-2026-12-14.md, 2.2): its strip pinned at the left, its members the strips. */
+  opened: Track | null;
+  /** The groups from the top down to the one opened, it included: the mixer's path back. */
+  path: Track[];
 }
 
-export function mixerLayout(project: Project): MixerLayout {
+/** The strips in signal-flow order; with `open`, a group's members only, as if it were the whole mixer. */
+export function mixerLayout(project: Project, open: number | null = null): MixerLayout {
   const members = new Map<number, Track[]>();
   const roots: Track[] = [];
   const headers = new Set<number>();
@@ -43,15 +48,25 @@ export function mixerLayout(project: Project): MixerLayout {
     strips.push({ track, brackets: enclosing });
   };
 
+  const opened = open === null ? undefined : project.tracks[String(open)];
+  if (opened?.kind === 'group' && !headers.has(opened.id)) {
+    // Its members whether or not it's folded in the arrangement; the returns are another place in the song.
+    for (const member of members.get(opened.id) ?? []) visit(member, []);
+    const path: Track[] = [];
+    for (let at: Track | undefined = opened; at; at = at.parent ? project.tracks[String(at.parent)] : undefined) path.unshift(at);
+    return { strips, returns, master: project.master, opened, path };
+  }
+
   for (const track of roots) {
     if (track.kind === 'return') returns.push({ track, brackets: [] });
     else visit(track, []);
   }
-  return { strips, returns, master: project.master };
+  return { strips, returns, master: project.master, opened: null, path: [] };
 }
 
 /** All strips left to right, the master last: the order arrow keys move through (X10). */
 export const stripOrder = (layout: MixerLayout) => [
+  ...(layout.opened ? [layout.opened.id] : []),
   ...layout.strips.map((s) => s.track.id),
   ...layout.returns.map((s) => s.track.id),
   ...(layout.master ? [layout.master.id] : []),

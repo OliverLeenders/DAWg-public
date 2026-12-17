@@ -49,4 +49,22 @@ describe('mixerLayout', () => {
     } as Project;
     expect(mixerLayout(withOutputs).strips.map((s) => s.track.id)).toEqual([10, 11, 3, 5, 4, 2, 6]);
   });
+
+  it('shows an opened group as the whole mixer: its members, its strip pinned, and the path to it', () => {
+    const layout = mixerLayout(project(true), 4);
+    expect(layout.opened?.id).toBe(4);
+    expect(layout.path.map((g) => g.id)).toEqual([2, 4]);
+    expect(layout.strips.map((s) => s.track.id)).toEqual([5]);
+    expect(layout.returns).toEqual([]);
+    expect(stripOrder(layout)).toEqual([4, 5, 9]);
+
+    const outer = mixerLayout(project(), 2);
+    expect(outer.strips.map((s) => s.track.id)).toEqual([3, 5, 4]);
+    expect(outer.strips.map((s) => s.brackets.map((g) => g.id))).toEqual([[], [4], [4]]);
+  });
+
+  it('shows everything when the opened track is gone or is not a group', () => {
+    expect(mixerLayout(project(), 3).opened).toBeNull();
+    expect(mixerLayout(project(), 42).strips.map((s) => s.track.id)).toEqual([1, 3, 5, 4, 2, 6]);
+  });
 });

@@ -17,6 +17,16 @@
 .mixer-strips-area { flex: 1; min-width: 0; display: flex; }
 .mixer-strips { flex: 1; min-width: 0; display: flex; gap: var(--space-1); padding: var(--space-3) var(--space-3) 0; overflow-x: auto; overflow-y: hidden; }
 .mixer-master { flex: none; display: flex; padding: var(--space-3) var(--space-3) 0; border-left: 1px solid var(--frame); background: var(--bg-raised); }
+/* An opened group (docs/ui-review-2026-12-14.md, 2.2): the path back across the top, the group's strip pinned at the
+   left as the master is at the right. */
+.mixer.opened { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
+.mixer.opened > .mixer-path { grid-column: 1 / -1; }
+.mixer-path { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-5); border-bottom: 1px solid var(--border); font-size: var(--text-xs); color: var(--text-faint); }
+.mixer-path-step { display: flex; align-items: center; gap: var(--space-2); }
+.mixer-crumb { padding: 1px var(--space-2); border: none; border-radius: var(--radius); background: none; color: var(--text-dim); font-size: inherit; }
+button.mixer-crumb:hover { color: var(--text); background: var(--bg-hover); }
+.mixer-crumb.current { font-weight: 600; }
+.mixer-pinned { flex: none; display: flex; padding: var(--space-3) var(--space-3) 0; border-right: 1px solid var(--frame); background: var(--bg-raised); }
 /* A gap with its label before the returns (X2). */
 .mixer-gap { flex: 0 0 22px; display: grid; place-items: center; }
 .mixer-gap { color: var(--text-faint); align-items: start; padding-top: var(--space-4); }
@@ -106,7 +116,7 @@
 .mixer-strip.narrow .strip-name { margin: 0 -4px; padding: 0 var(--space-2); }
 .strip-name-text { flex: 1; min-width: 0; padding-top: var(--space-2); font-size: var(--text-xs); font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip-name-input { flex: 1; min-width: 0; height: var(--control-s); font-size: var(--text-xs); padding: 0 var(--space-2); background: var(--lcd); border: 1px solid var(--accent); border-radius: var(--radius); }
-.strip-fold.icon-button { margin-top: 3px; }
+.strip-fold.icon-button, .strip-open.icon-button { margin-top: 3px; }
 /* Group brackets under the strips (X2): one bar per enclosing group, the group's own strip ending it. */
 .strip-brackets { flex: none; display: flex; flex-direction: column; gap: var(--space-1); margin: 0 -8px; height: calc(var(--bracket-rows, 1) * 5px + 3px); }
 .strip-bracket { height: 3px; }

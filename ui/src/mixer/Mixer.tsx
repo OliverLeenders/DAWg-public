@@ -1,20 +1,30 @@
-import { CornerDownRight } from 'lucide-react';
+import { ChevronRight, CornerDownRight } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import type { Track } from '../bridge/protocol';
 import { dispatch, useDawg } from '../store/store';
 import { ui, useUi } from '../store/uiStore';
 import { mixerLayout, stripOrder } from './order';
+import { openMixerGroup, useMixerView } from './mixerStore';
 import { MixerStrip } from './MixerStrip';
 import { keyBelongsToFocus } from '../keys';
 import { useScrollFade } from '../ui/useScrollFade';
 
 // The mixer (docs/design/mixer.md): a strip per track in signal-flow order, a gap and the returns, and the master
 // pinned at the right edge while the strips scroll sideways (X2). Clicking a strip selects its track in both windows,
-// Ctrl and Shift extend the selection (X6); arrows move it, M and S mute and solo the selected strips (X10).
+// Ctrl and Shift extend the selection (X6); arrows move it, M and S mute and solo the selected strips (X10). A group can
+// be opened: its members are then the whole mixer, its own strip pinned at the left, with a path back above
+// (docs/ui-review-2026-12-14.md, 2.2); Escape goes up a level.
 
 export function Mixer() {
   const project = useDawg((s) => s.project);
-  const layout = useMemo(() => (project ? mixerLayout(project) : null), [project]);
+  const open = useMixerView((s) => s.open);
+  const layout = useMemo(() => (project ? mixerLayout(project, open) : null), [project, open]);
+  const opened = layout?.opened ?? null;
+
+  // An opened group that was deleted, or stopped being a group, leaves the whole mixer showing.
+  useEffect(() => {
+    if (open !== null && layout && !opened) openMixerGroup(null);
+  }, [open, layout, opened]);
   const scroller = useRef<HTMLDivElement>(null);
   useScrollFade(scroller);
   const primary = useUi((s) => s.selectedTrackId);
@@ -30,6 +40,11 @@ export function Mixer() {
     const onKey = (e: KeyboardEvent) => {
       if (keyBelongsToFocus(e)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape' && layout.opened) {
+        e.preventDefault();
+        openMixerGroup(layout.path.at(-2)?.id ?? null);
+        return;
+      }
       const order = stripOrder(layout);
       const { selectedTrackId, selectedTracks } = useUi.getState();
       const tracks = useDawg.getState().project?.tracks ?? {};
@@ -76,13 +91,39 @@ export function Mixer() {
   const bracketRows = Math.max(1, ...layout.strips.map((s) => s.brackets.length));
 
   return (
-    <div className="mixer" style={{ '--bracket-rows': bracketRows } as React.CSSProperties}>
+    <div className={`mixer ${opened ? 'opened' : ''}`} style={{ '--bracket-rows': bracketRows } as React.CSSProperties}>
+      {opened && (
+        <nav className="mixer-path" aria-label="Group opened">
+          <button className="mixer-crumb" title="Show every track (Escape at the top level)" onClick={() => openMixerGroup(null)}>
+            All tracks
+          </button>
+          {layout.path.map((group) => (
+            <span key={group.id} className="mixer-path-step">
+              <ChevronRight size={12} aria-hidden />
+              {group.id === opened.id ? (
+                <span className="mixer-crumb current" aria-current="page" style={{ color: group.colour }}>
+                  {group.name}
+                </span>
+              ) : (
+                <button className="mixer-crumb" title={`Open ${group.name}`} onClick={() => openMixerGroup(group.id)}>
+                  {group.name}
+                </button>
+              )}
+            </span>
+          ))}
+        </nav>
+      )}
+      {opened && (
+        <div className="mixer-pinned">
+          <MixerStrip track={opened} brackets={[]} onSelect={select} />
+        </div>
+      )}
       <div className="mixer-strips-area working-area">
         <div className="mixer-strips scroll-fade" ref={scroller}>
           {layout.strips.map(({ track, brackets }) => (
             <MixerStrip key={track.id} track={track} brackets={brackets} onSelect={select} />
           ))}
-          {layout.strips.length === 0 && <div className="mixer-empty">No tracks yet</div>}
+          {layout.strips.length === 0 && <div className="mixer-empty">{opened ? 'Nothing in this group yet' : 'No tracks yet'}</div>}
           {layout.returns.length > 0 && (
             <div className="mixer-gap" title="Returns" aria-label="Returns">
               <CornerDownRight size={12} />
