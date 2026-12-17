@@ -1,4 +1,5 @@
 import { isInstrument, trackChain } from '../components/chain';
+import { layout, useLayout } from '../store/layoutStore';
 import { openInstrument } from '../components/instrumentWindow';
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CopyPlus, CornerDownRight, Download, Group, Headphones, Layers, Merge, Pencil, Piano, Plus, Snowflake, Split, Trash2, TriangleAlert, Ungroup, X } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -208,23 +209,28 @@ function InstrumentButton({ track }: { track: Track }) {
 
 /** Show/hide the automation lanes; when shown, add a lane and pick the read/write mode. */
 function AutomationSwitches({ track, full, onPick }: { track: Track; full: boolean; onPick: (e: React.MouseEvent) => void }) {
-  // Under mute and solo: the add button first, so the expander and the mode stay in their columns.
+  // Under mute and solo: the add button first, so the expander and the mode stay in their columns. While the
+  // arrangement hides automation every track reads as closed, and opening one shows automation again.
+  const shown = useLayout((s) => s.arrangementAutomation);
+  const expanded = shown && track.automationExpanded;
   return (
     <>
-      {full && track.automationExpanded && (
+      {full && expanded && (
         <button className="switch" title="Automate a parameter" onClick={onPick}>
           <Plus size={12} />
         </button>
       )}
       <button
         className="switch expand"
-        title={track.automationExpanded ? 'Hide automation' : 'Show automation'}
+        title={expanded ? 'Hide automation' : 'Show automation'}
         onClick={(e) => {
           e.stopPropagation();
-          dispatch({ command: 'setTrackAutomation', args: { id: track.id, expanded: !track.automationExpanded } });
+          if (!shown) layout.setArrangementAutomation(true);
+          if (track.automationExpanded !== !expanded)
+            dispatch({ command: 'setTrackAutomation', args: { id: track.id, expanded: !expanded } });
         }}
       >
-        {track.automationExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
       </button>
       {full && <AutomationModeButton track={track} />}
     </>

@@ -8,6 +8,7 @@ import { nodeName } from '../components/chain';
 import { drumParamLabel } from '../dock/drumSynth';
 import { paramApplies } from '../graph/lfo';
 import { dispatch, newGestureId, useDawg } from '../store/store';
+import { layout } from '../store/layoutStore';
 import type { AutomationRow } from './layout';
 import { indentStyle, Spines } from './Spines';
 import { IconButton, Power } from '../ui/controls';
@@ -16,8 +17,10 @@ import { Popover } from '../ui/overlays';
 // Automation in the track headers (docs/design/phase10-automation.md, section 5): the mode button, the lane headers
 // under an expanded track, and the picker that adds lanes.
 
-/** Shows a parameter's lane: reveals an existing one, or adds it (which expands the track). */
+/** Shows a parameter's lane: reveals an existing one, or adds it (which expands the track), turning the arrangement's
+    automation view back on if it was off. */
 export function showAutomation(track: Track, target: AutomationTarget) {
+  layout.setArrangementAutomation(true);
   if (laneFor(track, target)) dispatch({ command: 'setTrackAutomation', args: { id: track.id, expanded: true } });
   else dispatch({ command: 'addAutomationLane', args: { trackId: track.id, target } });
 }

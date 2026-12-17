@@ -88,7 +88,8 @@ export function laneOfTrack(track: Track, index: number, top: number, height = t
 
 /** The arrangement's lanes, top to bottom. An open group is a "C" around its members: a top lane, the members'
     lanes and a bottom lane with the group's automation; a folded group is one lane and hides its members. */
-export function lanesOf(project: Project): Lane[] {
+/** With `automation` off, no track shows its automation lanes, whatever its own setting (the arrangement's view toggle). */
+export function lanesOf(project: Project, automation = true): Lane[] {
   const lanes: Lane[] = [];
   const members = new Map<number, Track[]>();
   const roots: Track[] = [];
@@ -96,8 +97,9 @@ export function lanesOf(project: Project): Lane[] {
   let clips = 0;
 
   for (const id of project.trackOrder) {
-    const track = project.tracks[String(id)];
-    if (!track) continue;
+    const stored = project.tracks[String(id)];
+    if (!stored) continue;
+    const track = automation ? stored : { ...stored, automationExpanded: false };
     if (track.parent && project.tracks[String(track.parent)]) members.set(track.parent, [...(members.get(track.parent) ?? []), track]);
     else roots.push(track);
   }
@@ -263,4 +265,11 @@ export function clipsInRect(view: View, lanes: Lane[], scrollY: number, x0: numb
   }
 
   return ids;
+}
+
+/** Whether a clip has automation under it: a point of one of its track's lanes inside the clip's span. Marks the clip
+    while the arrangement hides automation (docs/ui-review-2026-12-14.md, 2.1). */
+export function automatedUnder(track: Track, clip: Clip) {
+  const end = clipEnd(clip);
+  return lanesOfTrack(track).some((lane) => lane.points.some(([time]) => time >= clip.start && time <= end));
 }

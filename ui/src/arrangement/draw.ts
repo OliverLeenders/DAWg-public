@@ -11,7 +11,7 @@ import { audibleNotes, clipColour, clipName, contentAt, isAudio, isLooped, loopB
 import type { CrossfadeTail } from '../timeline/crossfades';
 import { drawWave } from '../timeline/waveform';
 import { TimingMap } from '../time/timingMap';
-import { audioHandles, clipBox, HANDLE_PX, LOOP_HANDLE_PX, NAME_BAR, type AutomationRow, type ClipBox, type Lane } from './layout';
+import { audioHandles, automatedUnder, clipBox, HANDLE_PX, LOOP_HANDLE_PX, NAME_BAR, type AutomationRow, type ClipBox, type Lane } from './layout';
 
 // Arrangement drawing: lanes, clips with a note miniature, loop boundaries, the playhead and the loop range.
 
@@ -277,6 +277,26 @@ export function drawPlayedValues(
   }
 }
 
+const AUTOMATION_MARK_PX = 14;
+
+/** A small breakpoint curve: the clip has automation under it, in lanes the arrangement is hiding. */
+function drawAutomationMark(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number) {
+  ctx.save();
+  ctx.strokeStyle = theme.onAccent;
+  ctx.fillStyle = theme.onAccent;
+  ctx.lineWidth = 1.2;
+  const points: Array<[number, number]> = [[x + 1, y + 3], [x + 5, y - 2], [x + 8, y + 1], [x + 11, y - 3]];
+  ctx.beginPath();
+  points.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+  ctx.stroke();
+  for (const [px, py] of points.slice(1, 3)) {
+    ctx.beginPath();
+    ctx.arc(px, py, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
@@ -294,6 +314,8 @@ export function drawClip(
   linkedToSelection = false,
   audio?: AudioContext,
   showGain = false,
+  /** Automation is hidden: a clip with automation under it gets a small mark in its name bar. */
+  markAutomation = false,
 ) {
   const box = clipBox(view, lane, clip, scrollY);
   if (box.x1 < 0 || box.x0 > size.width || box.y1 < 0 || box.y0 > size.height) return;
@@ -320,6 +342,11 @@ export function drawClip(
     if (clip.linkId !== 0) {
       drawLinkIcon(ctx, theme, textX, box.y0 + NAME_BAR / 2);
       textX += 14;
+    }
+    // Before the name, as the link icon, so it shows wherever the clip is scrolled to.
+    if (markAutomation && automatedUnder(lane.track, clip)) {
+      drawAutomationMark(ctx, theme, textX, box.y0 + NAME_BAR / 2);
+      textX += AUTOMATION_MARK_PX;
     }
 
     ctx.font = font(theme, 'xs');

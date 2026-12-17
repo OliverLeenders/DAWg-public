@@ -128,7 +128,8 @@ export function Arrangement({ graph = false }: { graph?: boolean }) {
       : snapChoice.beats < 0
         ? BAR_GRID
         : Math.round(snapChoice.beats * TICKS_PER_BEAT);
-  const lanes = useMemo(() => (project ? lanesOf(project) : []), [project]);
+  const showAutomation = useLayout((s) => s.arrangementAutomation);
+  const lanes = useMemo(() => (project ? lanesOf(project, showAutomation) : []), [project, showAutomation]);
   const peaksVersion = usePeaksVersion((s) => s.version); // redraw when waveforms arrive
   const missingAudioList = useDawg((s) => s.missingAudio);
   const stretchPending = useDawg((s) => s.stretchPending);
@@ -218,6 +219,7 @@ export function Arrangement({ graph = false }: { graph?: boolean }) {
             !item.faded && selectedLinks.has(item.clip.linkId),
             audioContext,
             item.showGain,
+            !showAutomation,
           );
           if (item.covered?.length) drawCovered(ctx, lanesCanvas.size, view, theme, clipBox(view, item.lane, item.clip, scrollY), item.covered);
         }
@@ -449,6 +451,13 @@ export function Arrangement({ graph = false }: { graph?: boolean }) {
             ))}
           </select>
         </label>
+        <Toggle
+          on={showAutomation}
+          onChange={layout.setArrangementAutomation}
+          title={showAutomation ? 'Automation lanes shown under their tracks: click to hide them all' : 'Automation hidden: clips with automation under them are marked. Click to show the lanes'}
+        >
+          Automation
+        </Toggle>
         <div className="spacer" />
         <HelpButton area="Arrangement" />
         <IconButton size="l" className={`${follow ? 'active' : ''}`} title="Follow playhead" onClick={() => ui.setFollow(!follow)}>

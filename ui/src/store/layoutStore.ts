@@ -26,6 +26,9 @@ export interface Layout {
   graphSnap: boolean;
   /** Whether the graph canvas hides modulation sources and their cables (macros-and-modulation-column.md, MC17). */
   graphSignalOnly: boolean;
+  /** The arrangement's automation lanes shown; off, every lane is hidden and clips with automation under them are
+      marked (docs/ui-review-2026-12-14.md, 2.1). */
+  arrangementAutomation: boolean;
   /** The width of each node type's card in the device strip, once dragged (docs/design/device-strip.md, D5). */
   deviceWidths: Record<string, number>;
   /** The device strip's collapsed cards, as "<project path>|<track id>:<node id>" (D5), the latest last. */
@@ -49,6 +52,7 @@ export const LIMITS = {
 };
 
 const DEFAULTS: Layout = {
+  arrangementAutomation: true,
   inspectorVisible: true,
   pluginsVisible: true,
   inspectorWidth: 280,
@@ -110,6 +114,7 @@ export const layout = {
   setGraphSnap: (graphSnap: boolean) => useLayout.setState({ graphSnap }),
   toggleOscillator3d: (where: 'oscillatorNode3d' | 'oscillatorPanel3d') => useLayout.setState((s) => ({ [where]: !s[where] })),
   setGraphSignalOnly: (graphSignalOnly: boolean) => useLayout.setState({ graphSignalOnly }),
+  setArrangementAutomation: (arrangementAutomation: boolean) => useLayout.setState({ arrangementAutomation }),
   /** Collapses a card in the device strip or opens it again. Only the latest are remembered, so the list can't grow without end. */
   toggleDeviceCollapsed: (key: string) =>
     useLayout.setState((s) => ({
