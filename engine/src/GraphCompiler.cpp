@@ -1056,7 +1056,8 @@ private:
     }
 
     // A modulation input fed by one note-driven source, with notes going into it, runs per note: Note Expression's values
-    // are each note's already, and an LFO or ADSR gets an instance per note.
+    // are each note's already, and an LFO or ADSR gets an instance per note. One with modulated parameters of its own
+    // (docs/design/modulation.md, M8) runs once for the track, since its sources do.
     void planNoteSource (ObjectId nodeId, int port, CompiledModulation& compiled) const
     {
         const Connection* feed = nullptr;
@@ -1093,7 +1094,8 @@ private:
             if (feed->fromPort <= 4)
                 compiled.noteSource = feed->fromPort;
         }
-        else if ((source.type == nodetype::lfo || source.type == nodetype::adsr) && m_noteSources != nullptr)
+        else if ((source.type == nodetype::lfo || source.type == nodetype::adsr) && source.modulations.empty()
+                 && m_noteSources != nullptr)
         {
             compiled.noteNodes = m_noteSources (source);
             compiled.notePort = feed->fromPort;

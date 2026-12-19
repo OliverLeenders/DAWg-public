@@ -117,7 +117,11 @@ using AdsrHandle = EnvelopeHandle;
              std::clamp (params.get (levelParam) / 100.0f, 0.0f, 1.0f) };
 }
 
-const NodeDescriptor adsrDescriptor { nodetype::adsr, "ADSR", modulationSourceInputs, modulationOutput,
+// The ADSR's own parameters can be modulated (docs/design/modulation.md, M8): after its two inputs comes the pool every
+// effect has.
+constexpr auto adsrInputs = withModulationInputs (modulationSourceInputs);
+
+const NodeDescriptor adsrDescriptor { nodetype::adsr, "ADSR", adsrInputs,           modulationOutput,
                                       adsrParams,     true,   NodeCategory::utility };
 
 constexpr std::array<PortInfo, 1> noteExpressionInputs { { { PortType::events, "Notes" } } };
@@ -506,23 +510,39 @@ public:
         const auto decayMs = std::max (0.0f, params().get (decayParam));
         const auto sustain = std::clamp (params().get (sustainParam) / 100.0f, 0.0f, 1.0f); // a percentage
         const auto releaseMs = std::max (0.0f, params().get (releaseParam));
-        const Steps steps { stepPerSample (1.0f, std::max (0.0f, params().get (delayParam)), m_sampleRate),
-                            stepPerSample (1.0f, attackMs, m_sampleRate),
-                            stepPerSample (1.0f, std::max (0.0f, params().get (holdParam)), m_sampleRate),
-                            stepPerSample (1.0f, decayMs, m_sampleRate),
-                            stepPerSample (1.0f, releaseMs, m_sampleRate),
-                            sustain,
-                            params().get (loopParam) >= toggleThreshold,
-                            adsrHandle (params(), attackHandleTimeParam, attackHandleLevelParam),
-                            adsrHandle (params(), decayHandleTimeParam, decayHandleLevelParam),
-                            adsrHandle (params(), releaseHandleTimeParam, releaseHandleLevelParam) };
+        Steps steps { stepPerSample (1.0f, std::max (0.0f, params().get (delayParam)), m_sampleRate),
+                      stepPerSample (1.0f, attackMs, m_sampleRate),
+                      stepPerSample (1.0f, std::max (0.0f, params().get (holdParam)), m_sampleRate),
+                      stepPerSample (1.0f, decayMs, m_sampleRate),
+                      stepPerSample (1.0f, releaseMs, m_sampleRate),
+                      sustain,
+                      params().get (loopParam) >= toggleThreshold,
+                      adsrHandle (params(), attackHandleTimeParam, attackHandleLevelParam),
+                      adsrHandle (params(), decayHandleTimeParam, decayHandleLevelParam),
+                      adsrHandle (params(), releaseHandleTimeParam, releaseHandleLevelParam) };
 
         const auto* triggerInput = context.audioInputs.size() > 1 ? &context.audioInputs[1] : nullptr;
         const auto events = context.eventsIn != nullptr ? context.eventsIn->events() : std::span<const NoteEvent>();
         size_t nextEvent = 0;
 
+        // Modulated times and the sustain follow their modulation at every sample (M8), so a velocity that arrives with
+        // a note sets that note's attack from its first sample.
+        const std::array<ModulatedTime, 5> times { { { context.modulatedValues (delayParam), &steps.delay },
+                                                     { context.modulatedValues (attackParam), &steps.attack },
+                                                     { context.modulatedValues (holdParam), &steps.hold },
+                                                     { context.modulatedValues (decayParam), &steps.decay },
+                                                     { context.modulatedValues (releaseParam), &steps.release } } };
+        const auto* sustainValues = context.modulatedValues (sustainParam);
+
         for (int s = 0; s < context.numSamples; ++s)
         {
+            for (const auto& time : times)
+                if (time.values != nullptr)
+                    *time.step = stepPerSample (1.0f, std::max (0.0f, time.values[s]), m_sampleRate);
+
+            if (sustainValues != nullptr)
+                steps.sustain = std::clamp (sustainValues[s] / 100.0f, 0.0f, 1.0f);
+
             while (nextEvent < events.size() && events[nextEvent].sampleOffset <= s)
             {
                 const auto& event = events[nextEvent++];
@@ -564,6 +584,13 @@ private:
         AdsrHandle attackHandle;
         AdsrHandle decayHandle;
         AdsrHandle releaseHandle;
+    };
+
+    // A stage's time in ms at every sample, or nullptr when nothing modulates it, and the step it sets.
+    struct ModulatedTime
+    {
+        const float* values = nullptr;
+        float* step = nullptr;
     };
 
     // The envelope starts with its delay, if it has one, holding the level where it is.

@@ -786,6 +786,37 @@ TEST_CASE ("Note Expression's Release velocity is the released note's", "[voice]
     CHECK_THAT (frequencyIn (output, 24480, 28800), WithinAbs (880.0, 10.0));
 }
 
+TEST_CASE ("a note's velocity sets its own envelope's attack", "[voice][engine][adsr]")
+{
+    // Velocity drives the ADSR's Attack, from 0 ms at velocity 0 to the knob's middle, 100 ms, at velocity 1. The note
+    // starts inside a block: its attack is the velocity's from its first sample.
+    const auto play = [] (double velocity)
+    {
+        auto note = noteArgs (ticksPerBeat / 4 + 7, 2 * ticksPerBeat, 69);
+        note.getDynamicObject()->setProperty ("velocity", velocity);
+        VoiceRig rig ({ note });
+        const auto expression = nodeOfType (rig.voice(), nodetype::noteExpression).id;
+        const auto adsr = nodeOfType (rig.voice(), nodetype::adsr).id;
+        rig.edit ("setNodeParam", { { "nodeId", adsr }, { "param", "attackMs" }, { "value", 0.0 } });
+        rig.edit ("setNodeParam", { { "nodeId", adsr }, { "param", "sustain" }, { "value", 100.0 } });
+        rig.edit ("connect", { { "fromNode", expression }, { "fromPort", 3 }, { "toNode", adsr }, { "toPort", 2 } });
+        rig.edit ("setModulation", { { "nodeId", adsr }, { "port", 2 }, { "param", "attackMs" }, { "depth", 0.5 } });
+        rig.start();
+        return render (rig.engine, 24000).left();
+    };
+
+    constexpr size_t start = samplesPerBeat / 4;
+    const auto soft = play (0.0);
+    const auto hard = play (1.0);
+    const auto full = peak (soft, 16000, 24000);
+    REQUIRE (full > 0.01f);
+    CHECK (peak (soft, start, start + 480) > full * 0.9f);
+    // A tenth of the way through a 100 ms attack, then nearly up, then up.
+    CHECK_THAT (peak (hard, start, start + 480) / full, WithinAbs (0.1, 0.05));
+    CHECK_THAT (peak (hard, start, start + 2400) / full, WithinAbs (0.5, 0.06));
+    CHECK_THAT (peak (hard, start + 6000, start + 8000) / full, WithinAbs (1.0, 0.02));
+}
+
 TEST_CASE ("every voice slot's oscillator plays the wavetable file, and the next one loaded", "[voice][wavetable]")
 {
     // Two pool files: a cycle of a sine, and silence.

@@ -1,7 +1,7 @@
 # Design: graph modulation
 
 Status: **implemented, recorded after the fact, for review**. Modulation was built without a proposal being approved
-first. This document records the decisions as the code implements them, numbered M1–M7, so the code's references
+first. This document records the decisions as the code implements them, numbered M1–M8, so the code's references
 resolve and the owner can review them. The open questions are in section 4.
 
 ## 1. Goals
@@ -135,6 +135,13 @@ gate as five outputs.
 a track with an LFO still shows a simple chain, and rewiring the chain (insert, reorder, remove) keeps modulation
 connections and slots. Sources are added in the graph view, not as chain inserts; a custom graph lists them in their
 own inspector section.
+
+**(M8) The ADSR's own parameters are targets (2026-12-19).** The ADSR has the pool of modulation inputs (M2) after its
+two inputs, so velocity can set its attack, or an LFO its release. Its times and the sustain follow their modulation at
+every sample, so a value that arrives with a note counts from that note's first sample, per voice in a voice graph; the
+curve handles follow once per block. A longer attack for harder notes is Note Expression's Velocity on Attack with a
+positive depth, a shorter one a negative depth. An ADSR with such modulation that drives a CLAP plugin's parameter runs
+once for the track rather than per note (clap-hosting.md, C10), as its sources do.
 
 ## 3. Limits
 
