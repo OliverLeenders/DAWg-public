@@ -229,6 +229,7 @@ export const NODE_TYPES = {
   expander: 'dawg.expander',
   utility: 'dawg.utility',
   spectrogram: 'dawg.spectrogram',
+  oscilloscope: 'dawg.oscilloscope',
   mix: 'dawg.mix',
   bandSplit: 'dawg.bandSplit',
   stereoSplit: 'dawg.stereoSplit',

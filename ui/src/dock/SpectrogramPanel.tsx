@@ -4,6 +4,7 @@ import { useCanvas } from '../canvas/useCanvas';
 import { Toggle } from '../ui/controls';
 import { useAnalysis } from './analysis';
 import { ChoiceSlot, Knob, SlotToggle } from './Knob';
+import { decodeSamples, drawSamples, drawTimeMarks, rangeOf, SampleRing, timeName, wheelZoom } from './samples';
 import { Section } from './Section';
 import type { PanelProps } from './panels';
 import {
@@ -25,14 +26,21 @@ import {
   rowToHz,
   type AnalyserFrame,
 } from './spectrogram';
+import { useParam } from './useParam';
+import { useWheel, useWheelEdit } from './useWheel';
 
 // The Spectrogram's panel (docs/design/spectrogram.md, S7 and S8): the engine's reassigned spectrogram as a scrolling
 // heatmap, newest on the right, frequency up on a log scale from Low to High, coloured by a perceptual map from Floor
-// to Ceiling; or the waveform's peaks and RMS scrolling at the same speed. One column per CSS pixel. Hovering reads
-// frequency, note and level where the pointer is; Freeze holds the picture to read it.
+// to Ceiling; or the waveform scrolling at the same speed, drawn from its samples. Hovering reads frequency, note and
+// level where the pointer is. The wheel zooms in time (S11): it sets Speed while the picture runs; frozen, it zooms what
+// is held about the pointer, down to single samples, and dragging moves along it.
 
-/** Columns kept: wider than any dock. */
-const HISTORY = 2048;
+/** Columns kept: wider than any dock, and what a frozen picture can be dragged over. */
+const HISTORY = 4096;
+/** Seconds of samples kept. */
+const HISTORY_SECONDS = 20;
+/** The furthest a frozen picture zooms in, pixels per second: several pixels a sample. */
+const MAX_ZOOM = 500000;
 const ROWS = 512;
 
 interface Status {
@@ -52,10 +60,14 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
   const ceilingDb = Math.max(value('ceiling'), floorDb + 6);
   const colours = Math.round(value('colours'));
   const palette = paletteFor(colours, readTheme());
-  const rate = value('speed');
+  const speed = useParam(track, node, param('speed'));
+  const speedTo = useWheelEdit(speed);
   const key = `${track.id}:${node.id}`;
 
-  const [frozen, setFrozen] = useState(false);
+  /** A frozen picture's place: pixels per second, and how long before the freeze its right edge is, seconds. */
+  const [held, setHeld] = useState<{ zoom: number; back: number } | null>(null);
+  const frozen = held !== null;
+  const pan = useRef<{ x: number; back: number } | null>(null);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [status, setStatus] = useState<Status>({ latency: 0, crossover: 0, ms: 0 });
 
@@ -63,7 +75,11 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
   // ring as wide as the history (one pixel per column), redrawn into the canvas each frame.
   const store = useRef({
     bytes: new ColumnRing(HISTORY, ROWS, (n) => new Uint8Array(n)),
-    wave: new ColumnRing(HISTORY, 3, (n) => new Float32Array(n)),
+    samples: null as SampleRing | null,
+    sampleRate: 48000,
+    /** Columns per second, and how far they lag the samples, as the columns held were analysed. */
+    rate: 80,
+    latency: 0,
     image: null as HTMLCanvasElement | null,
     /** What the painted image was painted for; a change repaints it. */
     painted: '',
@@ -74,6 +90,9 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
     byteStep: 162.5 / 255,
   });
   store.current.frozen = frozen;
+  const zoom = held?.zoom ?? speed.value;
+  /** How long before the newest sample the right edge is: a running spectrogram shows its newest column there. */
+  const back = held?.back ?? (waveformView ? 0 : store.current.latency);
 
   const draw = useRef(() => {});
 
@@ -83,8 +102,14 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
       const s = store.current;
       if (frame.restart && !s.frozen) {
         s.bytes.clear();
-        s.wave.clear();
         s.paintedTotal = 0;
+      }
+      if (!s.frozen) {
+        if (!s.samples || s.sampleRate !== frame.sampleRate) {
+          s.samples = new SampleRing(Math.ceil(frame.sampleRate * HISTORY_SECONDS));
+          s.sampleRate = frame.sampleRate;
+        } else if (frame.stale) s.samples.clear();
+        s.samples.push(decodeSamples(frame.samples));
       }
       if (frame.view === 'spectrogram') {
         setStatus((old) =>
@@ -93,13 +118,14 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
             : old,
         );
         if (!s.frozen && frame.count > 0 && frame.rows === ROWS) {
+          s.rate = frame.rate;
+          s.latency = frame.latency;
           s.byteFloor = frame.byteFloor;
           s.byteStep = frame.byteStep;
           s.bytes.push(decodeBase64(frame.columns), frame.count);
         }
       } else {
         setStatus((old) => (Math.abs(old.ms - frame.ms) > 0.05 ? { latency: 0, crossover: 0, ms: frame.ms } : old));
-        if (!s.frozen && frame.count > 0) s.wave.push(frame.wave, frame.count);
       }
       draw.current();
     };
@@ -119,7 +145,6 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
     const theme = readTheme();
     const s = store.current;
     const dpr = element.width / width;
-    const columns = Math.min(HISTORY, Math.floor(width));
 
     ctx.fillStyle = waveformView ? theme.bg : colourCss(palette, 0);
     ctx.fillRect(0, 0, width, height);
@@ -149,22 +174,23 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
         }
         s.paintedTotal = s.bytes.total;
 
-        // The newest `columns` columns, the newest at the right edge, one CSS pixel each.
-        const shown = Math.min(columns, s.bytes.size);
-        const newest = s.bytes.total;
-        ctx.imageSmoothingEnabled = false;
+        // The columns in view, each as wide as the zoom makes it: a CSS pixel, unless zoomed past the finest columns or
+        // while frozen. The newest is `back` less the analysis' lag before the right edge.
+        const columnWidth = zoom / s.rate;
+        const newestRight = width + (back - s.latency) * zoom;
+        const plain = Math.abs(columnWidth - 1) < 1e-6;
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        let remaining = shown;
-        let right = width;
-        let end = newest;
-        while (remaining > 0) {
+        ctx.imageSmoothingEnabled = !plain;
+        let end = s.bytes.total - Math.max(0, Math.floor((newestRight - width) / columnWidth));
+        const oldest = s.bytes.total - s.bytes.size;
+        while (end > oldest) {
+          const right = newestRight - (s.bytes.total - end) * columnWidth;
+          if (right <= 0) break;
           const endSlot = ((end - 1) % HISTORY) + 1;
-          const piece = Math.min(remaining, endSlot);
-          ctx.drawImage(s.image, endSlot - piece, 0, piece, pixels, (right - piece) * dpr, 0, piece * dpr, pixels);
-          right -= piece;
+          const piece = Math.min(end - oldest, endSlot, Math.ceil(right / columnWidth));
+          ctx.drawImage(s.image, endSlot - piece, 0, piece, pixels, (right - piece * columnWidth) * dpr, 0, piece * columnWidth * dpr, pixels);
           end -= piece;
-          remaining -= piece;
         }
         ctx.restore();
       }
@@ -202,36 +228,23 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
       ctx.moveTo(0, Math.round(mid) + 0.5);
       ctx.lineTo(width, Math.round(mid) + 0.5);
       ctx.stroke();
-      const shown = Math.min(columns, s.wave.size);
-      ctx.fillStyle = alpha(theme.signalAudio, 0.45);
-      for (let i = 0; i < shown; i++) {
-        const o = s.wave.offset(i);
-        const x = width - 1 - i;
-        const top = mid - Math.min(1, s.wave.data[o + 1]) * scale;
-        const bottom = mid - Math.max(-1, s.wave.data[o]) * scale;
-        ctx.fillRect(x, top, 1, Math.max(1, bottom - top));
-      }
-      ctx.fillStyle = theme.signalAudio;
-      for (let i = 0; i < shown; i++) {
-        const o = s.wave.offset(i);
-        const r = Math.min(1, s.wave.data[o + 2]) * scale;
-        ctx.fillRect(width - 1 - i, mid - r, 1, Math.max(1, 2 * r));
+      if (s.samples) {
+        const perPixel = s.sampleRate / zoom;
+        // A running picture moves by whole columns, its newest one complete.
+        const end = held ? s.samples.total - back * s.sampleRate : Math.floor(s.samples.total / perPixel) * perPixel;
+        drawSamples(ctx, s.samples, { start: end - width * perPixel, perPixel, width, mid, scale, colour: theme.signalAudio });
       }
     }
 
-    // Seconds back from now along the bottom.
-    ctx.font = font(theme, 'xs');
-    ctx.textBaseline = 'bottom';
-    const step = rate * (width / rate > 12 ? 2 : 1);
-    for (let x = width - step, n = 1; x > 30; x -= step, n++) {
-      ctx.strokeStyle = alpha(waveformView ? theme.text : LIGHT, 0.12);
-      ctx.beginPath();
-      ctx.moveTo(Math.round(x) + 0.5, 0);
-      ctx.lineTo(Math.round(x) + 0.5, height);
-      ctx.stroke();
-      ctx.fillStyle = waveformView ? theme.textDim : alpha(LIGHT, 0.7);
-      ctx.fillText(`−${(n * step) / rate}s`, Math.round(x) + 3, height - 2);
-    }
+    // Time back from now along the bottom.
+    drawTimeMarks(ctx, theme, {
+      left: -(back + width / zoom),
+      pixelsPerSecond: zoom,
+      width,
+      height,
+      line: alpha(waveformView ? theme.text : LIGHT, 0.12),
+      ink: waveformView ? theme.textDim : alpha(LIGHT, 0.7),
+    });
 
     // The crosshair under the pointer.
     if (hover) {
@@ -255,16 +268,18 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
     if (!hover) return null;
     const s = store.current;
     const { width, height } = canvas.size;
-    const ago = Math.floor(width) - 1 - Math.floor(hover.x);
-    const secondsAgo = ago / rate + (waveformView ? 0 : status.latency);
+    const secondsAgo = back + Math.max(0, width - hover.x) / zoom;
+    const when = timeName(-secondsAgo, Math.min(0.001, 1 / zoom));
     if (waveformView) {
-      const o = s.wave.offset(ago);
-      if (o < 0) return { lines: [`${readout(1000, null, secondsAgo).time}`] };
-      const peak = Math.max(Math.abs(s.wave.data[o]), Math.abs(s.wave.data[o + 1]));
-      const rms = s.wave.data[o + 2];
+      const perPixel = s.sampleRate / zoom;
+      const from = s.samples ? s.samples.total - secondsAgo * s.sampleRate : 0;
+      const range = s.samples && rangeOf(s.samples, from, from + perPixel);
+      if (!range) return { lines: [when] };
+      const peak = Math.max(Math.abs(range.low), Math.abs(range.high));
       const db = (v: number) => (v <= 1e-7 ? '−∞' : `${(20 * Math.log10(v)).toFixed(1)}`);
-      return { lines: [`peak ${db(peak)} dB`, `rms ${db(rms)} dB`, readout(1000, null, secondsAgo).time] };
+      return { lines: [`peak ${db(peak)} dB`, perPixel >= 2 ? `rms ${db(range.rms)} dB` : `${(range.high * 100).toFixed(1)} %`, when] };
     }
+    const ago = Math.floor((secondsAgo - s.latency) * s.rate);
     // The grid rows under this pixel; the loudest of them, refined between rows from its neighbours' levels
     // (lineAt), gives the frequency and level: the read-out snaps onto a line rather than the pixel's centre.
     const pixels = Math.max(1, Math.round(height));
@@ -282,8 +297,36 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
       db = line.db;
     }
     const text = readout(rowToHz(row, ROWS, low, high), db, secondsAgo);
-    return { lines: [text.frequency, text.note, text.level, text.time] };
+    return { lines: [text.frequency, text.note, text.level, when] };
   }
+
+  const freeze = (on: boolean) => {
+    if (on) return setHeld({ zoom, back });
+    // What arrived meanwhile wasn't kept, so the running picture starts afresh.
+    const s = store.current;
+    s.bytes.clear();
+    s.paintedTotal = 0;
+    s.samples?.clear();
+    setHeld(null);
+  };
+
+  /** Keeps a frozen picture on what is held: half of it at most may be empty. */
+  const placed = (next: { zoom: number; back: number }) => {
+    const s = store.current;
+    const span = canvas.size.width / next.zoom;
+    const seconds = (s.samples?.total ?? 0) / s.sampleRate;
+    return { zoom: next.zoom, back: Math.max(-span / 2, Math.min(Math.min(HISTORY_SECONDS, seconds) - span / 2, next.back)) };
+  };
+
+  useWheel(canvas.ref, (event) => {
+    const p = param('speed');
+    const factor = wheelZoom(event.deltaY);
+    if (!held) return speedTo(Math.min(p.max, Math.max(p.min, speed.value * factor)));
+    // About the pointer: the moment under it stays there.
+    const next = Math.min(MAX_ZOOM, Math.max(p.min, held.zoom * factor));
+    const fromRight = canvas.size.width - event.offsetX;
+    setHeld(placed({ zoom: next, back: held.back + fromRight / held.zoom - fromRight / next }));
+  });
 
   const methodName = param('method').choices[Math.round(value('method'))];
   const sizeName = param('fftSize').choices[Math.round(value('fftSize'))];
@@ -294,7 +337,7 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
         <div className="spectrogram-header">
           <span className="spectrogram-status">
             {waveformView
-              ? `Waveform · ${rate.toFixed(0)} columns/s`
+              ? `Waveform · ${timeName(canvas.size.width / zoom, canvas.size.width / zoom >= 1 ? 0.1 : 0.0001)} across`
               : `${methodName} · ${sizeName}${value('multiRes') >= 0.5 ? ' + ¼' : ''} · ${(status.latency * 1000).toFixed(0)} ms behind`}
             {status.ms > 0 ? ` · ${status.ms.toFixed(1)} ms/frame` : ''}
           </span>
@@ -308,16 +351,26 @@ export function SpectrogramPanel({ track, node, info }: PanelProps) {
               <span>{ceilingDb.toFixed(0)} dB</span>
             </span>
           )}
-          <Toggle className="spectrogram-freeze" on={frozen} title="Freeze: hold the picture to read it" onChange={setFrozen}>
+          <Toggle className="spectrogram-freeze" on={frozen} title="Freeze: hold the picture to read it; then the wheel zooms in and dragging moves along it" onChange={freeze}>
             Freeze
           </Toggle>
         </div>
         <div className="spectrogram-plot">
           <canvas
             ref={canvas.ref}
-            className="panel-canvas"
+            className={`panel-canvas ${frozen ? 'pannable' : ''}`}
+            data-takes-wheel
+            title={hover ? undefined : 'Wheel: zoom in time'}
+            onPointerDown={(e) => {
+              if (!held) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              pan.current = { x: e.clientX, back: held.back };
+            }}
+            onPointerUp={() => (pan.current = null)}
+            onPointerCancel={() => (pan.current = null)}
             onPointerMove={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
+              if (pan.current && held) setHeld(placed({ zoom: held.zoom, back: pan.current.back + (e.clientX - pan.current.x) / held.zoom }));
               setHover({ x: e.clientX - r.left, y: e.clientY - r.top });
             }}
             onPointerLeave={() => setHover(null)}

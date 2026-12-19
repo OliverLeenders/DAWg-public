@@ -131,6 +131,8 @@ a per-note **voice graph** (receives that note's curves) feeding a monophonic **
       clean-up that keeps lines and hits, a 512-row log grid from Low to High, magma colours from Floor to Ceiling, a
       hover read-out of frequency, note and level, Freeze, and a scrolling waveform view. Resolves 50 Hz and 55 Hz
       at 16384 points, where the plain STFT shows one blob. Track graphs only.
+    - **Oscilloscope** ✅ (docs/design/oscilloscope.md) — a pass-through utility that draws the waveform, held still by
+      an edge or hit trigger, from 0.5 ms to 2 s across, with Freeze, zoom and drag. Voice graphs too.
 12. **Voice-scope graph** ✅ (docs/design/phase12-voice-scope.md) — per-note curves drive per-voice nodes: a Voice
     Instrument with an editable voice graph, an oscillator, and per-note envelopes, LFOs and MPE expression as
     modulation sources. The voice graph plays and is edited in the graph view, polyphonic Faust included.

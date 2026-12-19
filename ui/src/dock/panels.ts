@@ -21,6 +21,7 @@ import { LoopReverbPanel } from './LoopReverbPanel';
 import { ArpeggiatorPanel, ChordPanel, NoteRepeatPanel, ScaleLockPanel } from './MidiEffectPanels';
 import { NoisePanel } from './NoisePanel';
 import { OscillatorPanel } from './OscillatorPanel';
+import { OscilloscopePanel } from './OscilloscopePanel';
 import { RingModPanel } from './RingModPanel';
 import { StepSequencerPanel } from './StepSequencerPanel';
 import { ChorusPanel, FlangerPanel, PhaserPanel } from './ModulationEffectPanels';
@@ -58,6 +59,7 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.expander]: GatePanel,
   [NODE_TYPES.utility]: UtilityPanel,
   [NODE_TYPES.spectrogram]: SpectrogramPanel,
+  [NODE_TYPES.oscilloscope]: OscilloscopePanel,
   [NODE_TYPES.loopReverb]: LoopReverbPanel,
   [NODE_TYPES.convolutionReverb]: ConvolutionReverbPanel,
   [NODE_TYPES.chorus]: ChorusPanel,

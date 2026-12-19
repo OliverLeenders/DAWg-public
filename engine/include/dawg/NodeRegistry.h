@@ -129,6 +129,12 @@ inline constexpr const char* utility = "dawg.utility";
 inline constexpr const char* spectrogram = "dawg.spectrogram";
 
 /**
+    An oscilloscope that passes its input through and draws its waveform, held still by a trigger, in its panel
+    (docs/design/oscilloscope.md).
+*/
+inline constexpr const char* oscilloscope = "dawg.oscilloscope";
+
+/**
     Four stereo inputs, each with a gain, summed.
 */
 inline constexpr const char* mix = "dawg.mix";

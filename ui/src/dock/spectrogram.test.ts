@@ -30,8 +30,8 @@ describe('the spectrogram panel', () => {
   });
 
   it('tells the two views apart and ignores anything else', () => {
-    expect(asFrame({ view: 'spectrogram', columns: '', count: 0 })?.view).toBe('spectrogram');
-    expect(asFrame({ view: 'waveform', wave: [], count: 0 })?.view).toBe('waveform');
+    expect(asFrame({ view: 'spectrogram', columns: '', samples: '', count: 0 })?.view).toBe('spectrogram');
+    expect(asFrame({ view: 'waveform', samples: '' })?.view).toBe('waveform');
     expect(asFrame({ reduction: -3 })).toBeNull();
     expect(asFrame(null)).toBeNull();
   });

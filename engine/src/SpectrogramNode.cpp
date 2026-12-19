@@ -7,12 +7,11 @@
 #include <array>
 #include <atomic>
 #include <cmath>
-#include <limits>
 
 // The Spectrogram node (docs/design/spectrogram.md): passes its input through untouched. While its panel is shown, the
 // analyser tap records its output and panelMeters() (message thread) turns what arrived since the last frame into
-// finished spectrogram columns, or waveform columns, for the panel to scroll in. The audio thread does nothing but
-// copy, as for every node's tap.
+// finished spectrogram columns for the panel to scroll in. The samples themselves go along too: the panel draws the
+// waveform from them at any zoom (S11). The audio thread does nothing but copy, as for every node's tap.
 
 namespace dawg
 {
@@ -66,11 +65,11 @@ constexpr std::array<ParamInfo, 11> spectrogramParams { {
     { "speed",
       "Speed",
       20.0f,
-      200.0f,
+      20000.0f,
       80.0f,
       ParamKind::continuous,
       "/s",
-      0.0f,
+      400.0f,
       {},
       ModulationPolarity::bipolar,
       false },
@@ -134,6 +133,9 @@ constexpr int pictureRows = 512;
 constexpr double byteFloorDb = -150.0;
 constexpr double byteStepDb = (12.5 - byteFloorDb) / 255.0;
 
+// The picture's finest columns: a Speed above this stretches them (docs/design/spectrogram.md, S11).
+constexpr double maxColumnsPerSecond = 1000.0;
+
 // A panel frame this long after the last one finds the tap's ring stale (the panel was hidden): start afresh.
 constexpr double staleMs = 500.0;
 
@@ -169,7 +171,7 @@ public:
 
         const auto sampleRate = m_sampleRate.load();
         const auto spectrogramView = params().get (view) < 0.5f;
-        const auto columnsPerSecond = static_cast<double> (params().get (speed));
+        const auto columnsPerSecond = std::min (static_cast<double> (params().get (speed)), maxColumnsPerSecond);
 
         SpectrogramSettings settings;
         settings.sampleRate = sampleRate;
@@ -203,12 +205,7 @@ public:
         for (size_t i = 0; i < frames; ++i)
             m_mid[i] = 0.5f * (m_left[i] + m_right[i]);
 
-        if (restarted)
-        {
-            m_waveColumn = {};
-            m_wasSpectrogram = spectrogramView;
-        }
-
+        m_wasSpectrogram = spectrogramView;
         juce::var result;
 
         if (spectrogramView)
@@ -239,7 +236,7 @@ public:
         }
         else
         {
-            result = waveform (sampleRate / columnsPerSecond);
+            result = makeObject ({ { "view", "waveform" } });
         }
 
         // Time spent here, smoothed, for the panel's read-out and the design doc's measurements.
@@ -251,6 +248,9 @@ public:
         {
             object->setProperty ("rate", columnsPerSecond);
             object->setProperty ("restart", restarted);
+            object->setProperty ("sampleRate", sampleRate);
+            object->setProperty ("samples", samplesToBase64 (m_mid));
+            object->setProperty ("stale", stale);
             object->setProperty ("ms", std::round (m_cost * 100.0) / 100.0);
         }
 
@@ -258,45 +258,6 @@ public:
     }
 
 private:
-    // The scrolling waveform: per column the lowest and highest sample of the mid and its RMS, [min, max, rms, ...].
-    [[nodiscard]] juce::var waveform (double columnWidth) const
-    {
-        juce::Array<juce::var> values;
-        auto& c = m_waveColumn;
-
-        for (const auto x : m_mid)
-        {
-            c.low = std::min (c.low, x);
-            c.high = std::max (c.high, x);
-            c.squares += static_cast<double> (x) * x;
-            ++c.count;
-            c.position += 1.0;
-
-            if (c.position >= columnWidth)
-            {
-                c.position -= columnWidth;
-                const auto round = [] (double v) { return std::round (v * 10000.0) / 10000.0; };
-                values.add (round (c.low));
-                values.add (round (c.high));
-                values.add (round (std::sqrt (c.squares / std::max (c.count, 1))));
-                const auto position = c.position;
-                c = {};
-                c.position = position;
-            }
-        }
-
-        return makeObject ({ { "view", "waveform" }, { "count", values.size() / 3 }, { "wave", values } });
-    }
-
-    struct WaveColumn
-    {
-        float low = std::numeric_limits<float>::max();
-        float high = std::numeric_limits<float>::lowest();
-        double squares = 0.0;
-        int count = 0;
-        double position = 0.0;
-    };
-
     std::atomic<double> m_sampleRate { 48000.0 };
 
     // Message thread only (panelMeters() is const for the panels' sake).
@@ -306,7 +267,6 @@ private:
     mutable bool m_wasSpectrogram = true;
     mutable std::vector<float> m_left, m_right, m_mid, m_columns;
     mutable std::vector<juce::uint8> m_bytes;
-    mutable WaveColumn m_waveColumn;
     mutable double m_cost = 0.0;
     mutable double m_lastCallMs = 0.0;
 };

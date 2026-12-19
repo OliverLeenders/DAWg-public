@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <numbers>
 #include <random>
 
@@ -379,6 +380,19 @@ TEST_CASE ("the Spectrogram analyses at most half a second per push", "[spectrog
     CHECK (spectrogram.takeColumns (columns) <= static_cast<int> (Spectrogram::maxBacklogSeconds * 100.0) + 1);
 }
 
+namespace
+{
+// A panel frame's samples (samplesToBase64()).
+[[nodiscard]] std::vector<float> samplesOf (const juce::var& text)
+{
+    juce::MemoryOutputStream block;
+    REQUIRE (juce::Base64::convertFromBase64 (block, text.toString()));
+    std::vector<float> samples (block.getDataSize() / sizeof (float));
+    std::memcpy (samples.data(), block.getData(), samples.size() * sizeof (float));
+    return samples;
+}
+} // namespace
+
 TEST_CASE ("the Spectrogram node passes its input through and gives its panel columns", "[spectrogram]")
 {
     EffectRunner runner (nodetype::spectrogram, {});
@@ -423,19 +437,47 @@ TEST_CASE ("the Spectrogram node passes its input through and gives its panel co
     CHECK (std::abs (static_cast<double> (std::distance (last, loudest)) - grid->rowOf (1000.0)) <= 1.0);
     CHECK (*loudest > 220);
 
-    // The waveform view: [min, max, rms] per column.
+    // Speeds past the finest columns only stretch the picture (S11).
+    runner.set ({ { "view", 0.0f }, { "speed", 20000.0f } });
+    CHECK_THAT (static_cast<double> (runner.node->panelMeters()["rate"]), WithinAbs (1000.0, 1e-6));
+
+    // The waveform view runs no analysis; the mid's samples come with either view, every one as it is.
     runner.set ({ { "view", 1.0f } });
     static_cast<void> (runner.node->panelMeters());
-    tap->push (AudioOutput { signal.data(), signal.data() }, 4800);
+    std::vector<float> silent (signal.size(), 0.0f);
+    tap->push (AudioOutput { signal.data(), silent.data() }, 4800);
     const auto meters = runner.node->panelMeters();
     REQUIRE (meters["view"].toString() == "waveform");
-    const auto* wave = meters["wave"].getArray();
-    REQUIRE (wave != nullptr);
-    CHECK (wave->size() == 3 * static_cast<int> (meters["count"]));
-    REQUIRE (wave->size() >= 3 * 9);
-    CHECK_THAT (static_cast<double> ((*wave)[3]), WithinAbs (-1.0, 0.01));
-    CHECK_THAT (static_cast<double> ((*wave)[4]), WithinAbs (1.0, 0.01));
-    CHECK_THAT (static_cast<double> ((*wave)[5]), WithinAbs (std::sqrt (0.5), 0.02));
+    CHECK (meters["columns"].isVoid());
+    CHECK_THAT (static_cast<double> (meters["sampleRate"]), WithinAbs (sampleRate, 1e-6));
+    const auto samples = samplesOf (meters["samples"]);
+    REQUIRE (samples.size() == 4800);
+    for (size_t i = 0; i < samples.size(); i += 97)
+        CHECK_THAT (samples[i], WithinAbs (signal[i] * 0.5f, 1e-6));
+}
+
+TEST_CASE ("the Oscilloscope node passes its input through and gives its panel every sample", "[oscilloscope]")
+{
+    EffectRunner runner (nodetype::oscilloscope, {});
+    REQUIRE (runner.node->descriptor().category == NodeCategory::utility);
+    const auto input = tones ({ { 440.0, 0.5 } }, 4096);
+    CHECK (runner.run (input) == input);
+    CHECK (runner.node->panelMeters().isVoid());
+
+    runner.node->setTapEnabled (true);
+    auto* tap = runner.node->activeTap();
+    REQUIRE (tap != nullptr);
+    CHECK (static_cast<bool> (runner.node->panelMeters()["stale"]));
+
+    auto left = input;
+    std::vector<float> right (input.size(), 0.25f);
+    tap->push (AudioOutput { left.data(), right.data() }, static_cast<int> (left.size()));
+    const auto meters = runner.node->panelMeters();
+    CHECK_FALSE (static_cast<bool> (meters["stale"]));
+    CHECK (samplesOf (meters["left"]) == left);
+    CHECK (samplesOf (meters["right"]) == right);
+    CHECK (samplesOf (runner.node->panelMeters()["left"]).empty());
+    CHECK (nodetype::allowedInVoiceGraph (nodetype::oscilloscope));
 }
 
 TEST_CASE ("the Spectrogram node never allocates while processing", "[spectrogram][realtime]")

@@ -66,6 +66,7 @@ set(DAWG_ENGINE_SOURCES
     "${DAWG_ENGINE_DIR}/src/Session.cpp"
     "${DAWG_ENGINE_DIR}/src/Spectrogram.cpp"
     "${DAWG_ENGINE_DIR}/src/SpectrogramNode.cpp"
+    "${DAWG_ENGINE_DIR}/src/OscilloscopeNode.cpp"
     "${DAWG_ENGINE_DIR}/src/StretchRenderer.cpp"
     "${DAWG_ENGINE_DIR}/src/Time.cpp"
     "${DAWG_ENGINE_DIR}/src/TimingMap.cpp"

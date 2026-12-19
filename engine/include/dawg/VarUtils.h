@@ -2,7 +2,9 @@
 
 #include <juce_core/juce_core.h>
 
+#include <bit>
 #include <initializer_list>
+#include <span>
 #include <utility>
 
 namespace dawg
@@ -35,6 +37,18 @@ namespace dawg
         object->setProperty (key, value);
 
     return juce::var (object.get());
+}
+
+/**
+    Packs samples for a device panel: 32-bit floats, little-endian, as standard base64 (what the UI's atob() reads).
+
+    @param samples  The samples, oldest first.
+    @return         The text.
+*/
+[[nodiscard]] inline juce::String samplesToBase64 (std::span<const float> samples)
+{
+    static_assert (std::endian::native == std::endian::little);
+    return juce::Base64::toBase64 (samples.data(), samples.size_bytes());
 }
 
 } // namespace dawg

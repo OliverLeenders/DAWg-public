@@ -505,6 +505,8 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .spectrogram-legend-bar { width: 72px; height: 8px; border-radius: var(--radius-s); }
 .spectrogram-plot { position: relative; flex: 1 1 0; min-height: 0; }
 .spectrogram-plot .panel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+.spectrogram-plot .panel-canvas.pannable { cursor: grab; }
+.spectrogram-plot .panel-canvas.pannable:active { cursor: grabbing; }
 .spectrogram-tooltip {
   position: absolute; pointer-events: none; display: flex; flex-direction: column; gap: 1px; padding: var(--space-2) 7px;
   background: color-mix(in srgb, var(--bg-float) 92%, transparent); border: 1px solid var(--border-strong); border-radius: var(--radius);

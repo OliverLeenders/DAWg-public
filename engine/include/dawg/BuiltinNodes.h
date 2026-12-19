@@ -100,6 +100,13 @@ void registerRingMod (NodeRegistry& registry);
 void registerSpectrogram (NodeRegistry& registry);
 
 /**
+    Registers the Oscilloscope (docs/design/oscilloscope.md). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerOscilloscope (NodeRegistry& registry);
+
+/**
     Registers Comb and Formant (docs/design/voice-instrument-roadmap.md, E2, E3). Called by registerBuiltinNodes().
 
     @param registry  The registry to add them to.

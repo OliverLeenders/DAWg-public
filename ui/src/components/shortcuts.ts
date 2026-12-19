@@ -115,6 +115,7 @@ export const SHORTCUTS: ShortcutArea[] = [
       ['Double-click in the browser', 'Add to the selected track'],
       ['Shift+wheel', 'Scroll the strip'],
       ['Hover the Spectrogram', 'Read frequency, note and level (Freeze holds the picture)'],
+      ['Wheel over the Spectrogram or Oscilloscope', 'Zoom in time; frozen, drag to move along it'],
     ],
     keys: [['Delete', 'Remove the selected device']],
   },

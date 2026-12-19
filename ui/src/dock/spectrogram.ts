@@ -25,24 +25,30 @@ export interface SpectrogramFrame {
   ms: number;
 }
 
-/** A frame of the waveform view: [min, max, rms] per column of the mid. */
+/** A frame of the waveform view, which runs no analysis. */
 export interface WaveformFrame {
   view: 'waveform';
-  count: number;
-  wave: number[];
   rate: number;
   restart: boolean;
   ms: number;
 }
 
-export type AnalyserFrame = SpectrogramFrame | WaveformFrame;
+/** What either view's frame carries: every sample of the mid since the last one (S11). */
+export interface SampleFrame {
+  sampleRate: number;
+  /** Base64 of 32-bit floats (dock/samples.ts). */
+  samples: string;
+  /** The samples don't follow on from the last frame's: drop what is held. */
+  stale: boolean;
+}
+
+export type AnalyserFrame = (SpectrogramFrame | WaveformFrame) & SampleFrame;
 
 /** The node's meters as one of the frames, or null for anything else (no tap yet). */
 export function asFrame(meters: Record<string, unknown> | null | undefined): AnalyserFrame | null {
-  if (!meters) return null;
-  if (meters.view === 'spectrogram' && typeof meters.columns === 'string') return meters as unknown as SpectrogramFrame;
-  if (meters.view === 'waveform' && Array.isArray(meters.wave)) return meters as unknown as WaveformFrame;
-  return null;
+  if (!meters || typeof meters.samples !== 'string') return null;
+  const known = meters.view === 'waveform' || (meters.view === 'spectrogram' && typeof meters.columns === 'string');
+  return known ? (meters as unknown as AnalyserFrame) : null;
 }
 
 export function decodeBase64(text: string): Uint8Array {

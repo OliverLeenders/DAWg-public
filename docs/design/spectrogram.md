@@ -1,6 +1,6 @@
 # Design: the Spectrogram
 
-Status: **implemented**. The decisions are numbered S1–S10. Measurements are in section 6.
+Status: **implemented**. The decisions are numbered S1–S11. Measurements are in section 6.
 
 ## 1. Goals
 
@@ -12,7 +12,7 @@ Status: **implemented**. The decisions are numbered S1–S10. Measurements are i
   measured.
 * Adjustable FFT size, speed, frequency range and colour range, and a hover read-out of frequency, note and level.
 
-Non-goals for v1: a side or per-channel picture (the mid, (L + R) / 2, is analysed), zooming in time, exporting the
+Non-goals for v1: a side or per-channel picture (the mid, (L + R) / 2, is analysed), exporting the
 picture, and analysing a voice graph's voices (S1).
 
 ## 2. Why reassignment beats a plain STFT
@@ -50,7 +50,7 @@ the tones are two lines and the onsets are put back in time.
 ## 3. Decisions
 
 **(S1) A utility node with a pass-through.** `NodeCategory::utility`, one stereo audio input and output, no modulation
-inputs; `process()` copies input to output and nothing else. None of its ten parameters is a modulation target
+inputs; `process()` copies input to output and nothing else. None of its parameters is a modulation target
 (they change only the picture). It is left out of voice graphs (`nodetype::allowedInVoiceGraph`, and `TRACK_ONLY` in
 `ui/src/graph/voice.ts`): a picture per voice is not what anyone wants from it, and each instance holds about 1 MB
 of analysis buffers once its panel is shown (none before, see S6).
@@ -135,6 +135,17 @@ pixel, refines it between rows with a parabola through its neighbours' levels, a
 below 100 Hz), the nearest note and its offset in cents, the level in dB and how long ago that column was heard. The
 waveform view shows the column's peak and RMS. **Freeze** holds the picture to read it.
 
+**(S11) The wheel zooms in time, down to single samples (2026-12-19).** Each panel frame also carries every sample of the
+mid since the last one (base64 of 32-bit floats, about 260 kB/s at 48 kHz), in both views; the panel keeps 20 seconds
+and draws the waveform from them (`dock/samples.ts`): a range and RMS per column, or a line through the samples below two
+a pixel. Running, the wheel changes **Speed**, now up to 20 000 pixels a second. Frozen, it zooms what is held, about the
+pointer and up to 500 000 pixels a second, without touching the parameter, and dragging moves along it; switching the view
+while frozen shows the same moment as a waveform. Leaving Freeze starts the picture afresh, since nothing is kept
+meanwhile.
+
+The spectrogram itself has at most 1000 columns a second: a Speed past that, or a frozen zoom, stretches its columns. A
+hit is one column wide, so for fine detail in time raise Speed before freezing.
+
 ## 4. Parameters
 
 | id | name | range | default |
@@ -144,7 +155,7 @@ waveform view shows the column's peak and RMS. **Freeze** holds the picture to r
 | fftSize | FFT size | 1024 … 32768 | 16384 |
 | multiRes | Multi-resolution | off/on | on |
 | cleanup | Clean-up | Off, Lines and hits, Lines | Lines and hits |
-| speed | Speed | 20–200 columns/s | 80 |
+| speed | Speed | 20–20 000 pixels/s (columns, up to 1000/s) | 80 |
 | low, high | Low, High | 20–2000 Hz, 200–24 000 Hz | 20 Hz, 20 kHz |
 | floor, ceiling | Floor, Ceiling | −150 to −30 dB, −60 to +12 dB | −100 dB, 0 dB |
 | colours | Colours | DAWg, Magma, Viridis, Grey | DAWg |
@@ -153,7 +164,8 @@ waveform view shows the column's peak and RMS. **Freeze** holds the picture to r
 
     audio thread:    node output ──copy──▶ AnalyserTap (ring, while the panel shows the node)
     message thread:  30 Hz timer ─▶ panelMeters(): readSince ─▶ Spectrogram::push ─▶ finished columns
-                     ─▶ dawg_analysis { meters: { view, count, rows, columns (base64), latency, crossover, ms } }
+                     ─▶ dawg_analysis { meters: { view, count, rows, columns (base64), samples (base64),
+                                             latency, crossover, ms } }
     UI:              useAnalysis.subscribe ─▶ ColumnRing ─▶ offscreen heatmap ─▶ canvas; hover read-out
 
 ## 6. Measurements
@@ -211,7 +223,7 @@ frame's centre, with slope 0, and hold its energy (and synchrosqueezing's sum it
 its time within 0.01 sample with slope 1; a tone draws one line at 0 dB with nothing a semitone away, where the plain
 STFT smears; the 50 Hz + 55 Hz cases above; columns keep time with the signal; at most half a second is analysed per
 push; the node passes its input through, gives nothing before its tap runs, then columns (with the tone's row the
-loudest) and waveform columns; it never allocates while processing.
+loudest) and the mid's samples; it never allocates while processing.
 
 UI (`ui/src/dock/spectrogram.test.ts`): decoding, the column ring (including frames longer than the ring), the row
 grid against the engine's, pixel pooling (every row lands in a pixel and a one-row line survives), the colour maps
