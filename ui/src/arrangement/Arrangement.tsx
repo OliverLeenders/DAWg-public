@@ -31,6 +31,7 @@ import { GlobalSwitches } from '../components/GlobalSwitches';
 import { GraphView } from '../graph/GraphView';
 import { HelpButton } from '../components/HelpMenu';
 import { MenuItem } from '../components/MenuItem';
+import { PluginPicker } from '../components/PluginPicker';
 import { addAsNewTrack, addToTrack, chainProblem, draggedPaletteNode, isPaletteDrag } from '../components/paletteDrag';
 import type { TempoMap } from '../time/tempoMap';
 import { Button, IconButton, Toggle } from '../ui/controls';
@@ -101,6 +102,8 @@ export function Arrangement({ graph = false }: { graph?: boolean }) {
   const [menu, setMenu] = useState<{ x: number; y: number; tick: number; lane: number; onClip: boolean } | null>(null);
   const [renamingClips, setRenamingClips] = useState<number[] | null>(null);
   const [trackMenu, setTrackMenu] = useState<DOMRect | null>(null);
+  // Choosing the instrument of a new instrument track: it's added once one is picked.
+  const [instrumentPicker, setInstrumentPicker] = useState<DOMRect | null>(null);
   // A marker's right-click menu (docs/design/ux-review.md, U15).
   const [markerMenu, setMarkerMenu] = useState<{ marker: Marker; x: number; y: number } | null>(null);
   // A browser item dragged over the tracks: the track it would go to, or a new track below them.
@@ -511,11 +514,11 @@ export function Arrangement({ graph = false }: { graph?: boolean }) {
                 <button
                   className="menu-item"
                   onClick={() => {
+                    setInstrumentPicker(trackMenu);
                     setTrackMenu(null);
-                    dispatch({ command: 'addTrack', args: {} });
                   }}
                 >
-                  Instrument track
+                  Instrument track…
                 </button>
                 <button
                   className="menu-item"
@@ -537,6 +540,19 @@ export function Arrangement({ graph = false }: { graph?: boolean }) {
                 </button>
               </Menu>
             </>
+          )}
+          {instrumentPicker && (
+            <PluginPicker
+              kind="instrument"
+              title="New instrument track: choose its instrument"
+              x={instrumentPicker.left}
+              y={instrumentPicker.bottom + 4}
+              onPick={(picked) => {
+                setInstrumentPicker(null);
+                addAsNewTrack(picked);
+              }}
+              onClose={() => setInstrumentPicker(null)}
+            />
           )}
           <span className="spacer" />
           <GlobalSwitches />

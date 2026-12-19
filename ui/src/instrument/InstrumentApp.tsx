@@ -8,6 +8,7 @@ import { useWatchNodes } from '../dock/analysis';
 import { DeviceStrip } from '../dock/DeviceStrip';
 import { dockTrack } from '../dock/dockTrack';
 import { Knob } from '../dock/Knob';
+import { ModulationColumn } from '../dock/ModulationColumn';
 import { panelFor } from '../dock/panels';
 import { paramApplies } from '../graph/lfo';
 import { GraphView } from '../graph/GraphView';
@@ -20,7 +21,8 @@ import { initialInstrument } from '../window';
 
 // An instrument's own window (docs/design/macros-and-modulation-column.md, MC14): the same bundle as the main window,
 // loaded with ?window=instrument&track=<id>&node=<id>. A Sampler or Synth shows its whole panel; a Voice Instrument or a
-// component its graph, with the strip of what's in it underneath. Opening another instrument retargets it.
+// component its graph, with the strip of what's in it underneath and
+// its modulation sources in a column beside both, the full height of the window. Opening another instrument retargets it.
 
 interface Target {
   trackId: number;
@@ -41,6 +43,8 @@ export function InstrumentApp() {
   const track = target ? dockTrack(project, target.trackId) : null;
   const node = track && target ? findNode(track, target.nodeId) : undefined;
   const holdsGraph = heldGraph(node) !== undefined;
+  // The strip and the sources follow the graph view: into a component inside the instrument, or out to the track.
+  const level = useUi((s) => (s.graphScope && s.graphScope.trackId === track?.id ? s.graphScope.nodeId : undefined));
   const startWindowDrag = useWindowDrag();
 
   useEffect(() => {
@@ -95,11 +99,14 @@ export function InstrumentApp() {
         <div className="editor-placeholder centred">{projectState.open ? 'This instrument is gone' : 'No project is open'}</div>
       ) : holdsGraph ? (
         <div className="instrument-graph">
-          <div className="instrument-graph-view">
-            <GraphView />
-          </div>
-          <div className="instrument-strip">
-            <DeviceStrip key={`${track.id}:${node.id}`} track={track} scope={node.id} />
+          <ModulationColumn key={`mod:${track.id}:${level}`} track={track} scope={level} />
+          <div className="instrument-graph-main">
+            <div className="instrument-graph-view">
+              <GraphView />
+            </div>
+            <div className="instrument-strip">
+              <DeviceStrip key={`${track.id}:${level}`} track={track} scope={level} />
+            </div>
           </div>
         </div>
       ) : Panel && info ? (

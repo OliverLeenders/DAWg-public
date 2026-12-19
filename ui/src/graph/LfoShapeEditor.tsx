@@ -33,8 +33,8 @@ export const SINE: CurvePoint[] = [
 ];
 
 const HINT =
-  'Alt-click adds; click selects; Shift selects more; drag moves; double-click deletes; drag a curve handle freely ' +
-  'inside its segment; double-click a handle to straighten the segment';
+  'Double-click adds a point, or deletes the one under it; click selects; Shift selects more; drag moves; drag a curve ' +
+  'handle freely inside its segment; double-click a handle to straighten the segment';
 
 const presets: Record<string, CurvePoint[]> = {
   Sine: SINE,
@@ -257,10 +257,17 @@ export function LfoShapeEditor({
         onDoubleClick={(e) => {
           const at = position(e);
           const target = hitCurve(points, at.x, at.y, mapping);
-          if (target?.kind === 'point') {
+          // The pointer was captured by the press, so a double-click on a handle or a point arrives here too.
+          if (target?.kind === 'handle') {
+            commit(straightenSegment(points, target.segment));
+          } else if (target?.kind === 'point') {
             const next = deletePoints(points, [target.index]);
             setSelected(new Set());
             commit(next);
+          } else {
+            const added = addPoint(points, at.x, at.y, mapping, e.ctrlKey || e.metaKey);
+            setSelected(new Set([added.index]));
+            commit(added.points);
           }
         }}
         onPointerUp={finish}
@@ -314,10 +321,6 @@ export function LfoShapeEditor({
             <g
               key={`handle-${index}`}
               className="lfo-tension"
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                commit(straightenSegment(points, index));
-              }}
               onPointerDown={(e) => {
                 e.stopPropagation();
                 e.preventDefault();

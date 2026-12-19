@@ -120,6 +120,7 @@ export function PluginPicker({
   y,
   onPick,
   onClose,
+  title,
   instruments = true,
   voice = false,
 }: {
@@ -132,6 +133,8 @@ export function PluginPicker({
   y: number;
   onPick: (picked: PickedNode) => void;
   onClose: () => void;
+  /** What is being picked for, over the search. */
+  title?: string;
 }) {
   const plugins = useDawg((s) => s.plugins.plugins);
   const nodeTypes = useDawg((s) => s.nodeTypes);
@@ -177,6 +180,7 @@ export function PluginPicker({
 
   return (
     <Menu onClose={onClose} at={{ x: left, y: top }} className="plugin-picker">
+      {title && <div className="picker-title">{title}</div>}
       <input
         className="search"
         autoFocus
@@ -217,7 +221,17 @@ export function PluginPicker({
         </div>
       ) : (
         <div className="picker-folders">
-          {folders.map((folder) => (
+          {/* The few built-in instruments are right there, not a folder away. */}
+          {kind === 'instrument' &&
+            folders
+              .filter((folder) => folder.key === 'builtin')
+              .flatMap((folder) => folder.items)
+              .map((item) => (
+                <button key={item.key} className="menu-item picker-entry" title={`${item.vendor} · ${item.format}`} onClick={() => onPick(item)}>
+                  <span className="plugin-name">{item.name}</span>
+                </button>
+              ))}
+          {folders.filter((folder) => kind !== 'instrument' || folder.key !== 'builtin').map((folder) => (
             <Submenu key={folder.key} label={folder.name} detail={folder.items.length}>
               {folder.items.map((item) => (
                 <button key={item.key} className="menu-item picker-entry" title={`${item.vendor} · ${item.format}`} onClick={() => onPick(item)}>

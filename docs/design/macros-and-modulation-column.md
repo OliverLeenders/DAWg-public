@@ -119,7 +119,8 @@ plugin's Open button, a Voice Instrument's voice count) and an *Edit* button. Th
 panel, a Voice Instrument's or component's graph, a plugin's own window for plugins) opens in a floating window, a
 second web view on the same bridge with `?window=instrument&track=<id>&node=<id>`, like the MIDI and audio editors'
 windows: one window, which opening another instrument retargets, its place remembered. A Sampler or Synth shows its
-whole panel there; a Voice Instrument or component its graph view, with the strip of what it holds underneath. A small keys icon in the track header opens it too. An instrument
+whole panel there; a Voice Instrument or component its graph view, with the strip of what it holds underneath and
+the modulation column (MC12) of the level shown on the left, where its LFOs and ADSRs are edited. A small keys icon in the track header opens it too. An instrument
 dragged from the browser onto the strip still goes to the instrument slot and adds no card.
 
 **(MC15) Collapse all except selected.** The strip's right-click menu has it: every card but the selected one is

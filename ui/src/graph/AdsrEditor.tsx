@@ -114,7 +114,7 @@ export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNod
   const path = `M ${line.map(([x, y]) => `${toX(x)} ${toY(y)}`).join(' L ')}`;
   const fill = `${path} L ${releaseX} ${toY(0)} L ${PAD} ${toY(0)} Z`;
 
-  const position = (e: ReactPointerEvent<SVGElement>) => {
+  const position = (e: { clientX: number; clientY: number }) => {
     const rect = svg.current?.getBoundingClientRect();
     return rect ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : { x: 0, y: 0 };
   };
@@ -172,6 +172,18 @@ export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNod
         onPointerUp={finish}
         onPointerCancel={finish}
         onLostPointerCapture={finish}
+        onDoubleClick={(e) => {
+          // The press captured the pointer, so a handle's double-click arrives here: the nearest one straightens.
+          const at = position(e);
+          const reach = (p: { x: number; y: number }) => Math.hypot(p.x - at.x, p.y - at.y);
+          if (Object.values(corners).some((corner) => reach(corner) <= 8)) return;
+          const segment = (Object.keys(segments) as Segment[]).find(
+            (name) => Math.abs(segments[name].to - segments[name].from) >= 1e-4 && reach(handleAt(name)) <= 7,
+          );
+          if (!segment) return;
+          handles[segment].time.set(50);
+          handles[segment].level.set(50);
+        }}
       >
         <title>{HINT}</title>
         <line x1={PAD} y1={toY(0)} x2={PAD + plot} y2={toY(0)} className="adsr-grid" />
@@ -191,10 +203,6 @@ export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNod
               onPointerDown={(e) => {
                 const pointer = position(e);
                 start(e, { kind: 'handle', segment, grab: { x: pointer.x - at.x, y: pointer.y - at.y } });
-              }}
-              onDoubleClick={() => {
-                handles[segment].time.set(50);
-                handles[segment].level.set(50);
               }}
             >
               <circle cx={at.x} cy={at.y} r={7} className="adsr-hit" />
