@@ -85,7 +85,6 @@ export function WaveshaperCurveEditor({
     maxTime: cycle,
     neutral: 0,
     anchorStart: symmetric,
-    keepOrder: true,
   };
 
   const snapAt = (x: number, y: number, others: CurvePoint[], between?: [number, number]) =>
@@ -163,7 +162,7 @@ export function WaveshaperCurveEditor({
           if (current.kind === 'bend') {
             preview.current = pinned(bendSegmentToPointer(points, current.target.segment, mapping, at.x, at.y, current.grab).points);
           } else {
-            // A point stops at its neighbours (keepOrder), so a drag never reorders the curve; it snaps between them.
+            // A point stops at its neighbours (moveLimits) and snaps between them.
             const { start, indices, target } = current;
             const free = e.ctrlKey || e.metaKey || (symmetric && target.index === 0);
             const [back, forward] = moveLimits(start, indices, mapping);

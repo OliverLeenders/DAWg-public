@@ -283,7 +283,7 @@ With Shape on Drawn, the plot shows the drawn curve `f(u)` instead and is the cu
 bend it, double-click the handle to straighten). A point that is added or dragged snaps, within 6 px, to the plot's grid
 (quarters, its edges included), to the other points' heights and to the neutral diagonal, where output equals input; a
 crossing of two of them beats a single one. The lines that hold it light up while it's dragged, and Ctrl/Cmd places it
-freely. A drag never reorders the points, here or in the LFO's editor: a point (or a selected group) stops just short
+freely. A drag never reorders the points, here or in any curve editor: a point (or a selected group) stops just short
 of its neighbours. An added point doesn't snap to a time another point has. Symmetric, it shows `u` and values from 0 to 1 (S6); asymmetric, both from −1 to 1. Below it, a
 Symmetric / Asymmetric switch and a row of curve presets: Identity, Soft, Fold and Steps, defined as positive halves
 and mirrored, and in the asymmetric mode also Half. A light band marks the range of `u` a full-scale input reaches at

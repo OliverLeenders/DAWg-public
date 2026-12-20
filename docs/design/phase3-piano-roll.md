@@ -11,7 +11,7 @@ Status: **implemented** (phase 3 complete). UI decisions were made by the projec
 | Scope | The whole selected track: all its clips on one timeline, clip boundaries drawn as bands; drawing outside a clip creates or extends one |
 | Expression display | Both: the pitch curve is drawn as the note's real pitch path in the roll, pressure as brightness along the note; pressure, timbre (and pitch) are edited precisely in lanes below for the selected notes |
 | Tools | **Revised (Cubase Key Editor style, 2026-10-18)** — see "Editing scheme" below. Superseded: smart pointer where a plain click created notes |
-| Curve input | Point by point: click to add a breakpoint, drag to move, double-click to delete, segment tension handles that move freely inside the segment rectangle (a double-click puts one back in the middle, a straight segment) |
+| Curve input | Point by point: click to add a breakpoint, drag to move (a point stops just short of its neighbours, so dragging never reorders or replaces points; the same in every curve editor), double-click to delete, segment tension handles that move freely inside the segment rectangle (a double-click puts one back in the middle, a straight segment) |
 | Note colour | Track colour, brightness by velocity; selected notes outlined |
 | Keyboard | Piano keys on the left; clicking a key (and drawing or moving a note) auditions it through the track's instrument |
 | Icons | Lucide (`lucide-react`) everywhere |

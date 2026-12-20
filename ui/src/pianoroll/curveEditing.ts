@@ -9,7 +9,7 @@ import { evaluateCurve } from './geometry';
 //   double-click point   delete it
 //   drag a handle        bend the segment through the handle (makes it a free segment)
 //   double-click handle  put it back in the middle: a straight segment
-// Points always stay within the note (0 … note length).
+// Points always stay within the note (0 … note length) and in their order: a moved point stops at its neighbours.
 
 const HIT_PX = 6;
 
@@ -35,9 +35,6 @@ export interface CurveMapping {
   /** MPE lanes: the point at the note start is an anchor: it moves only vertically and can't be deleted (the
       engine keeps it). The note end has no anchor, so nothing sits on the note's resize edge unless added. */
   anchorStart?: boolean;
-  /** Moved points stop short of their neighbours instead of passing or replacing them (the LFO's and the
-      waveshaper's curves). */
-  keepOrder?: boolean;
 }
 
 /** Whether a point is a lane's anchor (the note start). */
@@ -161,37 +158,36 @@ export function movePoints(
 }
 
 /** The limits a curve's points stay within (a mapping's, without its pixels). */
-export type CurveBounds = Pick<CurveMapping, 'min' | 'max' | 'maxTime' | 'anchorStart' | 'keepOrder'>;
+export type CurveBounds = Pick<CurveMapping, 'min' | 'max' | 'maxTime' | 'anchorStart'>;
 
-/** How near a point comes to its neighbours with `keepOrder`, in ticks: too near to see, but enough that a symmetric
+/** How near a moved point comes to its neighbours, in ticks: too near to see, but enough that a symmetric
     waveshaper curve, stored at half the resolution with its mirror image, keeps them apart. */
 export const ORDER_GAP = 4;
 
-/** How far a group of points may move in time, backwards and forwards: within the curve, and with `keepOrder` up to
-    ORDER_GAP from the points that stay where they are. An anchor doesn't move in time. */
+/** How far a group of points may move in time, backwards and forwards: within the curve, and up to ORDER_GAP from the
+    points that stay where they are, so moving points never reorders or replaces any. An anchor doesn't move in time. */
 export function moveLimits(points: CurvePoint[], indices: number[], map: CurveBounds): [number, number] {
   const anchored = (i: number) => isAnchor(points[i][0], map.anchorStart);
   const movable = indices.filter((i) => !anchored(i));
   if (movable.length === 0) return [0, 0];
   const moving = new Set(movable);
-  const stays = (i: number) => map.keepOrder && i >= 0 && i < points.length && !moving.has(i);
+  const stays = (i: number) => i >= 0 && i < points.length && !moving.has(i);
   let back = Number.NEGATIVE_INFINITY;
   let forward = Number.POSITIVE_INFINITY;
   for (const i of movable) {
     const time = points[i][0];
-    back = Math.max(back, (map.anchorStart ? 1 : 0) - time, stays(i - 1) ? points[i - 1][0] + ORDER_GAP - time : back);
-    forward = Math.min(forward, map.maxTime - time, stays(i + 1) ? points[i + 1][0] - ORDER_GAP - time : forward);
+    back = Math.max(back, (map.anchorStart ? 1 : 0) - time, stays(i - 1) ? Math.min(0, points[i - 1][0] + ORDER_GAP - time) : back);
+    forward = Math.min(forward, map.maxTime - time, stays(i + 1) ? Math.max(0, points[i + 1][0] - ORDER_GAP - time) : forward);
   }
-  return map.keepOrder ? [Math.min(0, back), Math.max(0, forward)] : [back, forward];
+  return [back, forward];
 }
 
 /**
  * Shifts a group of points by a time and value delta (arrow keys, and the other notes of a multi-note drag),
  * limited so the whole group stays within the note and the value range. The anchor keeps its time and the other
- * points stay after it; where moved points land on the time of an unmoved point, the moved one wins (with `keepOrder`
- * they stop before it).
+ * points stay after it. Points never pass each other: a group stops just short of a point that isn't in it.
  *
- * @return  The new points and the new indices of the moved points.
+ * @return  The new points and the indices of the moved points, which stay the same.
  */
 export function shiftPoints(points: CurvePoint[], indices: number[], dt: number, dv: number, map: CurveBounds) {
   if (indices.length === 0) return { points, indices };
@@ -201,16 +197,15 @@ export function shiftPoints(points: CurvePoint[], indices: number[], dt: number,
   dt = clamp(dt, ...moveLimits(points, indices, map));
   dv = clamp(dv, map.min - Math.min(...values), map.max - Math.max(...values));
 
-  const moved = indices.map((i): CurvePoint => {
-    const point = [...points[i]] as CurvePoint;
+  const moving = new Set(indices);
+  const next = points.map((p, i): CurvePoint => {
+    if (!moving.has(i)) return p;
+    const point = [...p] as CurvePoint;
     point[0] = anchored(i) ? point[0] : Math.round(point[0] + dt);
     point[1] += dv;
     return point;
   });
-  const movedTimes = new Set(moved.map((p) => p[0]));
-  const others = points.filter((p, i) => !indices.includes(i) && !movedTimes.has(p[0]));
-  const next = [...others, ...moved].sort((a, b) => a[0] - b[0]);
-  return { points: next, indices: moved.map((p) => next.indexOf(p)) };
+  return { points: next, indices };
 }
 
 /** Removes points, except a lane's anchor at the note start. */

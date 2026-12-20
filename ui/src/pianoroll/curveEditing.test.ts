@@ -159,12 +159,10 @@ describe('moving points', () => {
     expect(shiftPoints(three, [2], 5000, 0, pitchMap).points.map((p) => p[0])).toEqual([0, 400, 1000]);
   });
 
-  it('lets a shifted point replace an unmoved one at the same time', () => {
+  it('stops a shifted point short of an unmoved one', () => {
     const { points, indices } = shiftPoints(three, [1], 200, 0, pitchMap);
-    expect(points).toEqual([
-      [0, 0, 0, 0],
-      [600, 2, 0, 0],
-    ]);
+    expect(points.map((p) => p[0])).toEqual([0, 600 - ORDER_GAP, 600]);
+    expect(points[2]).toBe(three[2]);
     expect(indices).toEqual([1]);
   });
 });
@@ -365,7 +363,7 @@ describe('the anchor at the note start', () => {
   });
 
   it('keeps the other points after it, up to the note end', () => {
-    expect(movePoints(curve, [1], 1, -5000, 50, anchored).points.map((p) => p[0])).toEqual([0, 1]);
+    expect(movePoints(curve, [1], 1, -5000, 50, anchored).points.map((p) => p[0])).toEqual([0, ORDER_GAP]);
     expect(movePoints(curve, [1], 1, 5000, 50, anchored).points.map((p) => p[0])).toEqual([0, 1000]);
   });
 
@@ -388,22 +386,23 @@ describe('straightenSegment', () => {
 
 describe('keeping the order of the points', () => {
   const curve: CurvePoint[] = [[0, 0, 0, 0], [200, 0.5, 0, 0], [400, 0.2, 0, 0], [600, 0.8, 0, 0], [1000, 0, 0, 0]];
-  const ordered = { ...map, keepOrder: true };
   const times = (points: CurvePoint[]) => points.map((p) => p[0]);
 
   it('stops a dragged point short of its neighbours, on both sides', () => {
-    const right = movePoints(curve, [1], 1, 900, 50, ordered);
+    const right = movePoints(curve, [1], 1, 900, 50, map);
     expect(times(right.points)).toEqual([0, 400 - ORDER_GAP, 400, 600, 1000]);
     expect(right.indices).toEqual([1]);
-    expect(times(movePoints(curve, [2], 2, 10, 50, ordered).points)).toEqual([0, 200, 200 + ORDER_GAP, 600, 1000]);
+    expect(times(movePoints(curve, [2], 2, 10, 50, map).points)).toEqual([0, 200, 200 + ORDER_GAP, 600, 1000]);
   });
 
   it('stops a group where its first point reaches one that stays', () => {
-    expect(times(movePoints(curve, [1, 2], 1, 900, 50, ordered).points)).toEqual([0, 400 - ORDER_GAP, 600 - ORDER_GAP, 600, 1000]);
-    expect(times(movePoints(curve, [1, 3], 1, 900, 50, ordered).points)).toEqual([0, 400 - ORDER_GAP, 400, 800 - ORDER_GAP, 1000]);
+    expect(times(movePoints(curve, [1, 2], 1, 900, 50, map).points)).toEqual([0, 400 - ORDER_GAP, 600 - ORDER_GAP, 600, 1000]);
+    expect(times(movePoints(curve, [1, 3], 1, 900, 50, map).points)).toEqual([0, 400 - ORDER_GAP, 400, 800 - ORDER_GAP, 1000]);
   });
 
-  it('lets points pass each other in the other lanes', () => {
-    expect(times(movePoints(curve, [1], 1, 900, 50, map).points)).toEqual([0, 400, 600, 900, 1000]);
+  it('leaves points alone that were nearer than that already', () => {
+    const near: CurvePoint[] = [[0, 0, 0, 0], [200, 0, 0, 0], [201, 1, 0, 0], [1000, 0, 0, 0]];
+    expect(times(movePoints(near, [1], 1, 900, 50, map).points)).toEqual([0, 200, 201, 1000]);
+    expect(times(movePoints(near, [2], 2, 0, 50, map).points)).toEqual([0, 200, 201, 1000]);
   });
 });

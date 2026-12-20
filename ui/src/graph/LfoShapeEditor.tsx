@@ -134,7 +134,6 @@ export function LfoShapeEditor({
     max: 1,
     maxTime: cycle,
     neutral: 0,
-    keepOrder: true,
   };
   const zeroY = mapping.toY(zero === 0 ? 1 : zero === 2 ? -1 : 0);
 
@@ -248,7 +247,6 @@ export function LfoShapeEditor({
             const bent = bendSegmentToPointer(points, current.target.segment, mapping, at.x, at.y, current.grab);
             preview.current = bent.points;
           } else {
-            // A point stops at its neighbours (keepOrder), so a drag never reorders the curve.
             const moved = movePoints(current.start, current.indices, current.target.index, at.x, at.y, mapping, e.ctrlKey || e.metaKey);
             preview.current = moved.points;
             setSelected(new Set(moved.indices));
