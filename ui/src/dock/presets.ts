@@ -138,9 +138,9 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
       category: 'Vocal',
       params: {
         hpOn: 1, hpUsed: 1, hpFreq: 85, hpSlope: 1,
-        lowOn: 1, lowUsed: 1, lowFreq: 220, lowGain: -2.5, lowQ: 1.0,
+        lowOn: 1, lowUsed: 1, lowFreq: 220, lowGain: -2.5, lowQ: 1,
         mid3On: 1, mid3Used: 1, mid3Freq: 3200, mid3Gain: 3.0, mid3Q: 1.2,
-        highOn: 1, highUsed: 1, highFreq: 11000, highGain: 4.0, highQ: 0.7,
+        highOn: 1, highUsed: 1, highFreq: 11000, highGain: 4.0, highQ: 1,
       },
     },
     {
@@ -150,7 +150,7 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
       category: 'Bass',
       params: {
         hpOn: 1, hpUsed: 1, hpFreq: 32, hpSlope: 2,
-        lowOn: 1, lowUsed: 1, lowFreq: 70, lowGain: 3.5, lowQ: 1.1,
+        lowOn: 1, lowUsed: 1, lowFreq: 70, lowGain: 3.5, lowQ: 1,
         mid1On: 1, mid1Used: 1, mid1Freq: 280, mid1Gain: -4.0, mid1Q: 1.4,
         lpOn: 1, lpUsed: 1, lpFreq: 6000, lpSlope: 1,
       },
@@ -164,7 +164,7 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
         hpOn: 1, hpUsed: 1, hpFreq: 70, hpSlope: 1,
         mid1On: 1, mid1Used: 1, mid1Freq: 380, mid1Gain: -3.0, mid1Q: 1.3,
         mid3On: 1, mid3Used: 1, mid3Freq: 4500, mid3Gain: 2.5, mid3Q: 0.9,
-        highOn: 1, highUsed: 1, highFreq: 10000, highGain: 2.0, highQ: 0.7,
+        highOn: 1, highUsed: 1, highFreq: 10000, highGain: 2.0, highQ: 1,
       },
     },
     {
@@ -173,9 +173,9 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
       type: NODE_TYPES.eq,
       category: 'Mix',
       params: {
-        lowOn: 1, lowUsed: 1, lowFreq: 100, lowGain: 4.0, lowQ: 0.7,
+        lowOn: 1, lowUsed: 1, lowFreq: 100, lowGain: 4.0, lowQ: 1,
         mid2On: 1, mid2Used: 1, mid2Freq: 800, mid2Gain: -4.5, mid2Q: 1.2,
-        highOn: 1, highUsed: 1, highFreq: 9000, highGain: 4.0, highQ: 0.7,
+        highOn: 1, highUsed: 1, highFreq: 9000, highGain: 4.0, highQ: 1,
       },
     },
     {

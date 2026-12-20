@@ -171,7 +171,7 @@ effect). Pre-delay in the IR itself (zeros in front) would cost partitions and a
 **(I9) The wet path and Mix.** After the convolver, on the wet signal only, in this order:
 
 * **Low cut** (20–1000 Hz, default 20 Hz) and **High cut** (1–20 kHz, default 20 kHz): second-order Butterworth
-  high-pass and low-pass, the matched designs the EQ uses, 12 dB per octave. At the end of its range each is out of
+  high-pass and low-pass, the designs the EQ uses (channel-strip.md, C10), 12 dB per octave. At the end of its range each is out of
   the path (it keeps running, so moving it in starts from its settled state), so the defaults leave the IR exactly as
   it is.
   Reverbs are usually cleaned up exactly here; these work in real time and are modulatable, unlike reshaping the IR.

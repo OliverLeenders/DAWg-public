@@ -130,11 +130,16 @@ private:
 
 // ---------------------------------------------------------------------------------------------------------
 // Biquad, direct form I in double precision, two channels. Direct form I keeps the signal's own history rather than
-// state that depends on the coefficients, so a cut made as the reciprocal of a boost undoes it sample for sample
-// even while both change (docs/design/parameter-linking.md, section 10). The EQ's bands use matched designs (M. Vicanek, "Matched Second
-// Order Digital Filters", 2016): the analogue prototype's poles by impulse invariance, and zeros fitted so the
-// magnitude equals the prototype's at DC, at Nyquist and at the band frequency. Unlike the bilinear (RBJ cookbook)
-// designs, high bands keep their analogue shape instead of narrowing and leaning towards Nyquist.
+// state that depends on the coefficients, so a cut undoes the boost it mirrors sample for sample even while both change
+// (docs/design/parameter-linking.md, section 10).
+//
+// The bands are the analogue filters in a warped frequency (docs/design/channel-strip.md, C10). With
+// x = sin^2 (w / 2), the squared magnitude of a digital second-order filter is a ratio of second-order polynomials in x,
+// and w^2 is close to a x / (1 - b x). Putting that in for the analogue filter's w^2 gives exactly such a ratio. The
+// bilinear design is the case b = 1, which squeezes high bands towards Nyquist; a smaller b follows the real frequency
+// closely up to 20 kHz. As only the frequency axis changes, and steadily, the curve keeps the analogue's heights: it
+// never overshoots where the analogue doesn't, a peak has exactly its gain, and a cut is exactly the reciprocal of the
+// boost by as much.
 
 // Second-order digital coefficients b0 + b1 z^-1 + b2 z^-2 over 1 + a1 z^-1 + a2 z^-2.
 struct Coefficients
@@ -146,54 +151,48 @@ struct Coefficients
     double a2 = 0.0;
 };
 
-// The matched design of an analogue prototype H(s) = (n2 s^2 + n1 s + n0) / (d2 s^2 + d1 s + d0), with s normalised to
-// the frequency (n and d are { n0, n1, n2 } and { d0, d1, d2 }).
-[[nodiscard]] Coefficients matchedCoefficients (double sampleRate, double frequency, std::array<double, 3> n,
-                                                std::array<double, 3> d, double highestMatch = 0.95 * pi) noexcept
+// The warped frequency: (w / w0)^2 is taken as r x / (1 - b x), x = sin^2 (w / 2), exact at the band frequency w0. b makes
+// it exact towards DC too when the band is high; below that it is held at the value that errs least up to 20 kHz.
+struct WarpedAxis
 {
-    // The band frequency in radians per sample, just below Nyquist.
-    const auto w0 = 2.0 * pi * std::min (frequency, 0.49 * sampleRate) / sampleRate;
-
-    // Poles: the denominator's natural frequency and damping, mapped by impulse invariance.
-    const auto natural = std::sqrt (d[0] / d[2]);
-    const auto zeta = d[1] / d[2] / (2.0 * natural);
-    const auto wp = w0 * natural;
-    const auto decay = std::exp (-zeta * wp);
-    const auto a1 = zeta <= 1.0 ? -2.0 * decay * std::cos (wp * std::sqrt (1.0 - zeta * zeta))
-                                : -2.0 * decay * std::cosh (wp * std::sqrt (zeta * zeta - 1.0));
-    const auto a2 = decay * decay;
-
-    // |H(e^jw)|^2 of c0 + c1 z^-1 + c2 z^-2 is C0 phi0 + C1 phi1 + C2 phi2, with phi1 = sin^2 (w / 2),
-    // phi0 = 1 - phi1, phi2 = 4 phi0 phi1, C0 = (c0 + c1 + c2)^2, C1 = (c0 - c1 + c2)^2 and C2 = -4 c0 c2.
-    const auto phis = [] (double w)
+    WarpedAxis (double sampleRate, double frequency) noexcept
     {
-        const auto phi1 = std::pow (std::sin (w / 2.0), 2.0);
-        return std::array { 1.0 - phi1, phi1, 4.0 * (1.0 - phi1) * phi1 };
-    };
-    const std::array denominator { std::pow (1.0 + a1 + a2, 2.0), std::pow (1.0 - a1 + a2, 2.0), -4.0 * a2 };
-    const auto analogue = [&] (double w)
+        // The band frequency in radians per sample, just below Nyquist.
+        const auto w0 = 2.0 * pi * std::min (frequency, 0.49 * sampleRate) / sampleRate;
+        const auto x0 = std::pow (std::sin (w0 / 2.0), 2.0);
+        b = std::max (0.5, (1.0 - 4.0 * x0 / (w0 * w0)) / x0);
+        r = (1.0 - b * x0) / x0;
+    }
+
+    double b = 0.0;
+    double r = 0.0;
+};
+
+// The digital design of an analogue prototype H(s) = (n2 s^2 + n1 s + n0) / (d2 s^2 + d1 s + d0), with s normalised to
+// the frequency (n and d are { n0, n1, n2 } and { d0, d1, d2 }).
+[[nodiscard]] Coefficients warpedCoefficients (double sampleRate, double frequency, std::array<double, 3> n,
+                                               std::array<double, 3> d) noexcept
+{
+    const WarpedAxis axis (sampleRate, frequency);
+
+    // The minimum-phase c0 + c1 z^-1 + c2 z^-2 whose squared magnitude is the polynomial's |p2 s^2 + p1 s + p0|^2 on the
+    // warped axis, times (1 - b x)^2: (p0 (1 - b x) - p2 r x)^2 + p1^2 r x (1 - b x). It has
+    // (c0 + c1 + c2)^2 at x = 0, (c0 - c1 + c2)^2 at x = 1, and 16 c0 c2 as the factor of x^2.
+    const auto factor = [&axis] (const std::array<double, 3>& p) noexcept
     {
-        const std::complex<double> s (0.0, w / w0);
-        return std::norm ((n[2] * s * s + n[1] * s + n[0]) / (d[2] * s * s + d[1] * s + d[0]));
+        const auto atDc = std::abs (p[0]);
+        const auto rest = 1.0 - axis.b;
+        const auto atNyquist = std::sqrt (std::pow (p[0] * rest - p[2] * axis.r, 2.0) + p[1] * p[1] * axis.r * rest);
+        const auto square = std::pow (p[0] * axis.b + p[2] * axis.r, 2.0) - p[1] * p[1] * axis.r * axis.b;
+        const auto half = 0.5 * (atDc + atNyquist);
+        const auto c0 = 0.5 * (half + std::sqrt (std::max (0.0, half * half - 0.25 * square)));
+        return std::array { c0, 0.5 * (atDc - atNyquist), c0 > 0.0 ? square / (16.0 * c0) : 0.0 };
     };
-    const auto weigh = [] (const std::array<double, 3>& c, const std::array<double, 3>& phi)
-    { return c[0] * phi[0] + c[1] * phi[1] + c[2] * phi[2]; };
 
-    // The numerator's magnitude matches at DC, Nyquist and the band frequency, kept below highestMatch (and clear of
-    // Nyquist, where phi2 vanishes).
-    const auto wm = std::min (w0, highestMatch);
-    const auto phiM = phis (wm);
-    const auto b0Sq = analogue (0.0) * denominator[0];
-    const auto b1Sq = analogue (pi) * denominator[1];
-    const auto b2Term = (analogue (wm) * weigh (denominator, phiM) - b0Sq * phiM[0] - b1Sq * phiM[1]) / phiM[2];
-
-    const auto r0 = std::sqrt (std::max (0.0, b0Sq));
-    const auto r1 = std::sqrt (std::max (0.0, b1Sq));
-    const auto w = 0.5 * (r0 + r1);
-    const auto b0 = 0.5 * (w + std::sqrt (std::max (0.0, w * w + b2Term)));
-    const auto b1 = 0.5 * (r0 - r1);
-    const auto b2 = b0 > 0.0 ? -b2Term / (4.0 * b0) : 0.0;
-    return { b0, b1, b2, a1, a2 };
+    const auto numerator = factor (n);
+    const auto denominator = factor (d);
+    return { numerator[0] / denominator[0], numerator[1] / denominator[0], numerator[2] / denominator[0],
+             denominator[1] / denominator[0], denominator[2] / denominator[0] };
 }
 
 class Biquad
@@ -208,47 +207,41 @@ public:
     }
 
     /**
-        A peaking band: gain at the frequency, bandwidth set by q. With mirrorCuts, a cut is the exact reciprocal of
-        the boost by as much (docs/design/parameter-linking.md, section 10), rather than the matched design of the
-        analogue cut, so a boost and a cut of the same band cancel.
+        A peaking band: gain at the frequency, bandwidth set by q.
     */
-    void setPeak (double sampleRate, double frequency, double q, double gainDb, bool mirrorCuts = false) noexcept
+    void setPeak (double sampleRate, double frequency, double q, double gainDb) noexcept
     {
-        const auto mirrored = mirrorCuts && gainDb < 0.0;
-        const auto a = std::pow (10.0, (mirrored ? -gainDb : gainDb) / 40.0);
-        use (matchedCoefficients (sampleRate, frequency, { 1.0, a / q, 1.0 }, { 1.0, 1.0 / (a * q), 1.0 }), mirrored);
+        const auto a = std::pow (10.0, gainDb / 40.0);
+        design (sampleRate, frequency, { 1.0, a / q, 1.0 }, { 1.0, 1.0 / (a * q), 1.0 });
     }
 
     /**
         A low or high shelf: gain below (low) or above (high) the frequency, half of it there. q sets how sharply it
-        turns: 1/sqrt 2 is the plain shelf (slope 1), higher overshoots on both sides of the frequency.
+        turns: 1 is as sharp as it gets without a bump, higher overshoots on both sides of the frequency.
     */
-    void setShelf (double sampleRate, double frequency, double gainDb, double q, bool high,
-                   bool mirrorCuts = false) noexcept
+    void setShelf (double sampleRate, double frequency, double gainDb, double q, bool high) noexcept
     {
-        const auto mirrored = mirrorCuts && gainDb < 0.0;
-        const auto a = std::pow (10.0, (mirrored ? -gainDb : gainDb) / 40.0);
-        const auto root = std::sqrt (a) / q;
+        const auto a = std::pow (10.0, gainDb / 40.0);
+        const auto root = shelfDamping (a, q);
 
         // Low: A (s^2 + root s + A) / (A s^2 + root s + 1); high: A (A s^2 + root s + 1) / (s^2 + root s + A).
         if (high)
-            use (matchedCoefficients (sampleRate, frequency, { a, a * root, a * a }, { a, root, 1.0 }), mirrored);
+            design (sampleRate, frequency, { a, a * root, a * a }, { a, root, 1.0 });
         else
-            use (matchedCoefficients (sampleRate, frequency, { a * a, a * root, a }, { 1.0, root, a }), mirrored);
+            design (sampleRate, frequency, { a * a, a * root, a }, { 1.0, root, a });
     }
 
     /**
         A tilt: half the gain (in dB) above the frequency and as much cut below it, or the other way round, flat
         there; q sets how sharply it turns, as for a shelf.
     */
-    void setTilt (double sampleRate, double frequency, double gainDb, double q, bool mirrorCuts = false) noexcept
+    void setTilt (double sampleRate, double frequency, double gainDb, double q) noexcept
     {
-        const auto mirrored = mirrorCuts && gainDb < 0.0;
-        const auto a = std::pow (10.0, (mirrored ? -gainDb : gainDb) / 40.0);
-        const auto root = std::sqrt (a) / q;
+        const auto a = std::pow (10.0, gainDb / 40.0);
+        const auto root = shelfDamping (a, q);
 
         // The high shelf over A: 1 / A below, A above.
-        use (matchedCoefficients (sampleRate, frequency, { 1.0, root, a }, { a, root, 1.0 }), mirrored);
+        design (sampleRate, frequency, { 1.0, root, a }, { a, root, 1.0 });
     }
 
     /**
@@ -256,7 +249,7 @@ public:
     */
     void setNotch (double sampleRate, double frequency, double q) noexcept
     {
-        setMatched (sampleRate, frequency, { 1.0, 0.0, 1.0 }, { 1.0, 1.0 / q, 1.0 });
+        design (sampleRate, frequency, { 1.0, 0.0, 1.0 }, { 1.0, 1.0 / q, 1.0 });
     }
 
     /**
@@ -265,37 +258,27 @@ public:
     void setPass (double sampleRate, double frequency, double q, bool high) noexcept
     {
         if (high)
-            setMatched (sampleRate, frequency, { 0.0, 0.0, 1.0 }, { 1.0, 1.0 / q, 1.0 });
+            design (sampleRate, frequency, { 0.0, 0.0, 1.0 }, { 1.0, 1.0 / q, 1.0 });
         else
-            setMatched (sampleRate, frequency, { 1.0, 0.0, 0.0 }, { 1.0, 1.0 / q, 1.0 });
+            design (sampleRate, frequency, { 1.0, 0.0, 0.0 }, { 1.0, 1.0 / q, 1.0 });
     }
 
     /**
-        A 6 dB/octave low-pass or high-pass: the pole by impulse invariance, and the zero fitted so the magnitude
-        equals the prototype's (1 / (s + 1) or s / (s + 1)) at DC and at Nyquist.
+        A 6 dB/octave low-pass or high-pass, 1 / (s + 1) or s / (s + 1), on the same warped frequency.
     */
     void setFirstOrderPass (double sampleRate, double frequency, bool high) noexcept
     {
-        const auto w0 = 2.0 * pi * std::min (frequency, 0.49 * sampleRate) / sampleRate;
-        const auto pole = std::exp (-w0);
-        const auto nyquist = pi / w0; // Nyquist in units of the frequency
-        const auto atNyquist = (high ? nyquist : 1.0) / std::sqrt (1.0 + nyquist * nyquist);
-        const auto atDc = high ? 0.0 : 1.0;
+        // |c0 + c1 z^-1|^2 is (c0 + c1)^2 at x = 0 and (c0 - c1)^2 at x = 1. The low-pass has 1 - b x and the high-pass
+        // r x, over their sum.
+        const WarpedAxis axis (sampleRate, frequency);
+        const auto low = std::sqrt (1.0 - axis.b);
+        const auto root = std::sqrt (axis.r);
+        const auto sum = std::sqrt (1.0 - axis.b + axis.r);
 
-        // (b0 + b1 z^-1) / (1 - pole z^-1) is (b0 + b1) / (1 - pole) at DC and (b0 - b1) / (1 + pole) at Nyquist.
-        const auto sum = atDc * (1.0 - pole);
-        const auto difference = atNyquist * (1.0 + pole);
-        set (0.5 * (sum + difference), 0.5 * (sum - difference), 0.0, 1.0, -pole, 0.0);
-    }
-
-    /**
-        Sets the coefficients from an analogue prototype H(s) = (n2 s^2 + n1 s + n0) / (d2 s^2 + d1 s + d0), with s
-        normalised to the frequency; n and d are { n0, n1, n2 } and { d0, d1, d2 }.
-    */
-    void setMatched (double sampleRate, double frequency, std::array<double, 3> n, std::array<double, 3> d) noexcept
-    {
-        const auto c = matchedCoefficients (sampleRate, frequency, n, d);
-        set (c.b0, c.b1, c.b2, 1.0, c.a1, c.a2);
+        if (high)
+            set (0.5 * root, -0.5 * root, 0.0, 0.5 * (1.0 + sum), 0.5 * (1.0 - sum), 0.0);
+        else
+            set (0.5 * (1.0 + low), 0.5 * (1.0 - low), 0.0, 0.5 * (1.0 + sum), 0.5 * (1.0 - sum), 0.0);
     }
 
     /**
@@ -336,14 +319,14 @@ public:
     }
 
 private:
-    // Uses a design, or its reciprocal: B / A turned into A / B. The matched design's numerator has its zeros inside
-    // the unit circle (minimum phase), so the reciprocal's poles are too and it is stable.
-    void use (const Coefficients& c, bool reciprocal) noexcept
+    // A shelf's or tilt's damping: at q 1 that of slope 1, the steepest shelf that never overshoots, whatever its gain.
+    [[nodiscard]] static double shelfDamping (double a, double q) noexcept { return std::sqrt (2.0 * a) / q; }
+
+    void design (double sampleRate, double frequency, const std::array<double, 3>& n,
+                 const std::array<double, 3>& d) noexcept
     {
-        if (reciprocal)
-            set (1.0, c.a1, c.a2, c.b0, c.b1, c.b2);
-        else
-            set (c.b0, c.b1, c.b2, 1.0, c.a1, c.a2);
+        const auto c = warpedCoefficients (sampleRate, frequency, n, d);
+        set (c.b0, c.b1, c.b2, 1.0, c.a1, c.a2);
     }
 
     void set (double b0, double b1, double b2, double a0, double a1, double a2) noexcept
@@ -376,14 +359,10 @@ constexpr std::array<const char*, 8> eqSlopes { "6 dB/oct",  "12 dB/oct", "18 dB
 
 constexpr std::array<const char*, 3> eqModes { "Stereo", "Mid", "Side" };
 
-// How the EQ makes a cut (docs/design/parameter-linking.md, section 10): the matched design of the analogue cut, or the
-// exact reciprocal of the boost by as much, so a boost and a cut cancel, as a linked de-emphasis needs.
-constexpr std::array<const char*, 2> eqCutDesigns { "Matched", "Mirror boosts" };
-
 constexpr std::array<const char*, 7> eqTypes { "Bell",     "Low shelf", "High shelf", "High-pass",
                                                "Low-pass", "Notch",     "Tilt" };
 
-constexpr std::array<ParamInfo, 65> eqParams { {
+constexpr std::array<ParamInfo, 64> eqParams { {
     { "hpOn", "Band 1 on", 0.0f, 1.0f, 1.0f, ParamKind::toggle },
     { "hpFreq", "Band 1 freq", 20.0f, 20000.0f, 30.0f, ParamKind::continuous, "Hz", 1000.0f },
     { "hpSlope", "Band 1 slope", 0.0f, 7.0f, 1.0f, ParamKind::choice, "", 0.0f, eqSlopes },
@@ -420,8 +399,8 @@ constexpr std::array<ParamInfo, 65> eqParams { {
     { "mid4Used", "Band 6 in use", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
     { "highUsed", "Band 7 in use", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
     { "lpUsed", "Band 8 in use", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
-    { "lowQ", "Band 2 Q", 0.1f, 10.0f, 0.7071f, ParamKind::continuous, "", 1.0f },
-    { "highQ", "Band 7 Q", 0.1f, 10.0f, 0.7071f, ParamKind::continuous, "", 1.0f },
+    { "lowQ", "Band 2 Q", 0.1f, 10.0f, 1.0f, ParamKind::continuous, "", 1.0f },
+    { "highQ", "Band 7 Q", 0.1f, 10.0f, 1.0f, ParamKind::continuous, "", 1.0f },
     { "hpMode", "Band 1 channels", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, eqModes },
     { "lowMode", "Band 2 channels", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, eqModes },
     { "mid1Mode", "Band 3 channels", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, eqModes },
@@ -439,16 +418,15 @@ constexpr std::array<ParamInfo, 65> eqParams { {
     { "highType", "Band 7 type", 0.0f, 6.0f, 2.0f, ParamKind::choice, "", 0.0f, eqTypes },
     { "lpType", "Band 8 type", 0.0f, 6.0f, 4.0f, ParamKind::choice, "", 0.0f, eqTypes },
     { "hpGain", "Band 1 gain", -24.0f, 24.0f, 0.0f, ParamKind::continuous, "dB" },
-    { "hpQ", "Band 1 Q", 0.1f, 10.0f, 0.7071f, ParamKind::continuous, "", 1.0f },
+    { "hpQ", "Band 1 Q", 0.1f, 10.0f, 1.0f, ParamKind::continuous, "", 1.0f },
     { "lpGain", "Band 8 gain", -24.0f, 24.0f, 0.0f, ParamKind::continuous, "dB" },
-    { "lpQ", "Band 8 Q", 0.1f, 10.0f, 0.7071f, ParamKind::continuous, "", 1.0f },
+    { "lpQ", "Band 8 Q", 0.1f, 10.0f, 1.0f, ParamKind::continuous, "", 1.0f },
     { "lowSlope", "Band 2 slope", 0.0f, 7.0f, 1.0f, ParamKind::choice, "", 0.0f, eqSlopes },
     { "mid1Slope", "Band 3 slope", 0.0f, 7.0f, 1.0f, ParamKind::choice, "", 0.0f, eqSlopes },
     { "mid2Slope", "Band 4 slope", 0.0f, 7.0f, 1.0f, ParamKind::choice, "", 0.0f, eqSlopes },
     { "mid3Slope", "Band 5 slope", 0.0f, 7.0f, 1.0f, ParamKind::choice, "", 0.0f, eqSlopes },
     { "mid4Slope", "Band 6 slope", 0.0f, 7.0f, 1.0f, ParamKind::choice, "", 0.0f, eqSlopes },
     { "highSlope", "Band 7 slope", 0.0f, 7.0f, 1.0f, ParamKind::choice, "", 0.0f, eqSlopes },
-    { "cuts", "Cuts", 0.0f, 1.0f, 0.0f, ParamKind::choice, "", 0.0f, eqCutDesigns },
 } };
 
 // A band's type, by the value of its type parameter (eqTypes).
@@ -730,8 +708,6 @@ private:
         const double gain = values[p.gain];
         const double q = values[p.q];
         const auto audible = std::abs (gain) >= 0.01;
-        constexpr auto cuts = eqIndex ("cuts");
-        const auto mirrorCuts = values[cuts] > 0.5f;
         auto& f = sections.filters;
         auto& active = sections.active;
 
@@ -741,17 +717,16 @@ private:
         switch (typeOf (values, band))
         {
             case EqType::bell:
-                f[first].setPeak (sampleRate, frequency, q, gain, mirrorCuts);
+                f[first].setPeak (sampleRate, frequency, q, gain);
                 active[first] = running && audible;
                 break;
             case EqType::lowShelf:
             case EqType::highShelf:
-                f[first].setShelf (sampleRate, frequency, gain, q, typeOf (values, band) == EqType::highShelf,
-                                   mirrorCuts);
+                f[first].setShelf (sampleRate, frequency, gain, q, typeOf (values, band) == EqType::highShelf);
                 active[first] = running && audible;
                 break;
             case EqType::tilt:
-                f[first].setTilt (sampleRate, frequency, gain, q, mirrorCuts);
+                f[first].setTilt (sampleRate, frequency, gain, q);
                 active[first] = running && audible;
                 break;
             case EqType::notch:
@@ -800,17 +775,17 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------------------
-// Filter: state-variable filter (topology-preserving transform) with drive, matched to its analogue prototype.
+// Filter: state-variable filter (topology-preserving transform) with drive, after its analogue prototype.
 //
 // The TPT SVF stays stable while its cutoff is modulated, but as a bilinear design its response is squeezed towards
 // Nyquist. Oversampled (2x, the default, or 4x) that squeeze lies above the audible range: each stage is the plain
 // bilinear SVF, prewarped at the cutoff, so resonance and slope follow the analogue prototype up to 20 kHz, and Drive
 // saturates at the high rate too. The halfband filters are polyphase IIRs: 4 samples of latency at 2x and 6 at 4x
 // (the Saturator's linear-phase FIRs take 49 and 61). Inside a feedback loop the Filter runs without oversampling
-// whatever its setting, as the halfbands' latency and uneven phase would detune a tuned loop. Without oversampling the coefficients come from the matched design (see Biquad): g and
-// k put the SVF's poles on the matched poles, and the output is a fixed mix of its high-, band- and low-pass outputs that
-// makes the matched numerator (the three span every second-order numerator). That keeps the filter free of latency, for
-// loops, at the cost of accuracy near Nyquist. The structure, and its behaviour under modulation, stay the same.
+// whatever its setting, as the halfbands' latency and uneven phase would detune a tuned loop. Without oversampling the coefficients come from the EQ's
+// design (warpedCoefficients): g and k put the SVF's poles on its poles, and the output is a fixed mix of its high-, band-
+// and low-pass outputs that makes its numerator (the three span every second-order numerator). That keeps the filter free
+// of latency, for loops. The structure, and its behaviour under modulation, stay the same.
 //
 // The Ladder mode (docs/design/voice-instrument-roadmap.md, E1) is a four-pole low-pass modelled on the transistor
 // ladder instead: four zero-delay one-poles with the resonance fed back around them through a tanh, so driving it
@@ -828,7 +803,7 @@ constexpr std::array<const char*, 3> oversamplingChoices { "Off", "2x", "4x" };
 constexpr std::array<ParamInfo, 6> filterParams { {
     { "mode", "Mode", 0.0f, 4.0f, 0.0f, ParamKind::choice, "", 0.0f, filterModes },
     { "cutoff", "Cutoff", 20.0f, 20000.0f, 1000.0f, ParamKind::continuous, "Hz", 1000.0f },
-    { "resonance", "Resonance", 0.0f, 100.0f, 20.0f, ParamKind::continuous, "%" },
+    { "resonance", "Resonance", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "drive", "Drive", 0.0f, 24.0f, 0.0f, ParamKind::continuous, "dB" },
     { "slope", "Slope", 0.0f, 3.0f, 0.0f, ParamKind::choice, "", 0.0f, filterSlopes },
     // Changes the latency, so it isn't automatable (as the Saturator's).
@@ -928,10 +903,9 @@ public:
     }
 
     /**
-        One stage's damping k. The stages' k multiply to the single stage's, so every slope has the same gain at the cutoff: -6 dB at
-        resonance 0, and the same peak above it. They keep a Butterworth filter's proportions, scaled up from its own product of sqrt 2.
-        Each factor of the response's denominator is then at least Butterworth's, so at resonance 0 no slope rises above 0 dB, as equal
-        stages at 36 and 48 dB/octave did. The most damped stage runs first.
+        One stage's damping k. At resonance 0 the stages are a Butterworth filter's: flat to the cutoff and 3 dB down
+        there, at every slope, as the EQ's are. Resonance lowers their product from sqrt 2 to 0.04, all in proportion, so
+        every slope has the same gain at the cutoff. The most damped stage runs first.
     */
     [[nodiscard]] static double stageDamping (double resonance, int stages, int stage) noexcept
     {
@@ -942,24 +916,15 @@ public:
             { 1.961570561, 1.662939224, 1.111140466, 0.390180644 },
         } };
         const auto count = std::clamp (stages, 1, static_cast<int> (maxStages));
-        const auto kSingle = std::max (0.04, 2.0 - 1.96 * resonance / 100.0);
-        const auto scale = std::pow (kSingle / juce::MathConstants<double>::sqrt2, 1.0 / static_cast<double> (count));
+        constexpr auto flat = juce::MathConstants<double>::sqrt2;
+        const auto kSingle = std::max (0.04, flat - (flat - 0.04) * resonance / 100.0);
+        const auto scale = std::pow (kSingle / flat, 1.0 / static_cast<double> (count));
         return butterworth[static_cast<size_t> (count - 1)][static_cast<size_t> (std::clamp (stage, 0, count - 1))]
                * scale;
     }
 
     /**
-        The highest frequency (radians per sample) a stage's numerator is matched at: a quarter of the sample rate.
-        Matched at the cutoff right up to Nyquist, as an EQ band is, each stage's impulse-invariant poles peak more than
-        its analogue's between DC and the match, and a cascade adds the stages' errors up: at 20 kHz the 24 dB/oct
-        low-pass rose 1.6 dB above its passband at the default resonance, and the 48 dB/oct one 4 dB. Matched lower
-        down, no slope rises above its analogue curve at low resonance; near Nyquist, a high resonance's peak comes
-        out somewhat lower instead. Cutoffs up to here are matched at the cutoff as before.
-    */
-    static constexpr double highestMatch = 0.5 * juce::MathConstants<double>::pi;
-
-    /**
-        The matched design of one stage of a mode's analogue prototype, 1, s^2, s or s^2 + 1 over s^2 + k s + 1.
+        The digital design of one stage of a mode's analogue prototype, 1, s^2, s or s^2 + 1 over s^2 + k s + 1.
     */
     [[nodiscard]] static Coefficients coefficients (int mode, double cutoff, double resonance, double sampleRate,
                                                     int stages = 1, int stage = 0) noexcept
@@ -968,8 +933,8 @@ public:
             { { 1.0, 0.0, 0.0 }, { 0.0, 0.0, 1.0 }, { 0.0, 1.0, 0.0 }, { 1.0, 0.0, 1.0 } }
         };
         const auto k = stageDamping (resonance, stages, stage);
-        return matchedCoefficients (sampleRate, cutoff, numerators[static_cast<size_t> (std::clamp (mode, 0, 3))],
-                                    { 1.0, k, 1.0 }, highestMatch);
+        return warpedCoefficients (sampleRate, cutoff, numerators[static_cast<size_t> (std::clamp (mode, 0, 3))],
+                                   { 1.0, k, 1.0 });
     }
 
 private:
@@ -1219,7 +1184,7 @@ private:
 
 public:
     /**
-        The filter's magnitude response in dB at a frequency: the matched design's, which the SVF realises exactly.
+        The filter's magnitude response in dB at a frequency: that of the coefficients, which the SVF realises exactly.
         Drive (a saturation) is left out.
     */
     [[nodiscard]] static double responseDb (int mode, float cutoff, float resonance, double sampleRate,

@@ -720,7 +720,7 @@ struct StringRig
             const auto filter = voice().nodes.back().id;
             edit ("setNodeParam", { { "nodeId", filter }, { "param", "cutoff" }, { "value", 7000.0 } });
             edit ("setNodeParam", { { "nodeId", filter }, { "param", "resonance" }, { "value", 0.0 } });
-            edit ("setNodeParam", { { "nodeId", loop }, { "param", "trim" }, { "value", 1.6 } });
+            edit ("setNodeParam", { { "nodeId", loop }, { "param", "trim" }, { "value", 0.9 } });
             connect (loop, 0, filter, 0);
             connect (filter, 0, mixId, 1);
             connect (filter, 0, out, 0);

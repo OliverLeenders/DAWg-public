@@ -163,7 +163,7 @@ How it was built (steps 1 and 2):
   crossovers still at the old count's defaults to the new count's.
 * **The crossover** (`dawg/Crossover.h`): `CrossoverBank` is the interface (`prepare (sampleRate, channels)`,
   `setFrequencies`, `latency`, `process (channel, input, bands, dry, numSamples)`), and `MinimumPhaseCrossovers` the
-  first bank. It uses its own Butterworth TPT section rather than the Filter node's `Svf`, whose matched design does not
+  first bank. It uses its own Butterworth TPT section rather than the Filter node's `Svf`, whose design without oversampling does not
   make the low and high add up to an all-pass; a bilinear section does, exactly. The node updates the frequencies
   every 16 samples, smoothed, in order, a third of an octave apart and below 0.45 of the sample rate.
 * **Phase** is there, with *Linear* running as *Minimum* until it is built.

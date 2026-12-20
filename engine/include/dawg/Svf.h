@@ -37,8 +37,7 @@ struct SvfCoefficients
     float low = 0.0f;  ///< The low-pass output's weight.
 
     /**
-        The SVF that realises a second-order digital filter b0 + b1 z^-1 + b2 z^-2 over 1 + a1 z^-1 + a2 z^-2 (a matched
-        design): g and k from its poles, the output mix from its numerator.
+        The SVF that realises a second-order digital filter b0 + b1 z^-1 + b2 z^-2 over 1 + a1 z^-1 + a2 z^-2: g and k from its poles, the output mix from its numerator.
     */
     [[nodiscard]] static SvfCoefficients fromBiquad (double b0, double b1, double b2, double a1, double a2) noexcept
     {

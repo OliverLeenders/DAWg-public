@@ -70,7 +70,7 @@ as on the Compressor, is the audio's input and output peak.
 
 * `detector`: Internal or Sidechain (the Key input). Choosing a key source in the panel switches it to Sidechain.
 * `keyHp` on/off and `keyHpFreq` 20 Hz–5 kHz (default 100 Hz), `keyLp` on/off and `keyLpFreq` 100 Hz–20 kHz (default
-  8 kHz): 12 dB/octave matched designs on what the detector hears, not on the audio. A kick gate with the low-pass
+  8 kHz): 12 dB/octave, the EQ's designs, on what the detector hears, not on the audio. A kick gate with the low-pass
   at 150 Hz ignores the hi-hat spill; a snare gate with the high-pass at 200 Hz ignores the kick.
 * `listen`: outputs the filtered key instead of the processed audio, to tune the filters.
 

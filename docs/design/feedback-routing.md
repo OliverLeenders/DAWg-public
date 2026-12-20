@@ -180,7 +180,7 @@ loop from the Feedback node's own delay:
 
 So a plugin added to a string's loop doesn't change its pitch unless the loop can't get that short, and the node then shows the
 shortest length it can reach. With two paths of different latency through a loop, the longer one counts, and paths inside a region
-get no compensation delays. A filter's own delay is not latency, so a string with one runs flat, more the higher it plays: a 7 kHz low-pass measured 6 cents flat at A2 and 50 at A5. Trim takes out that fixed delay (1.6 samples there).
+get no compensation delays. A filter's own delay is not latency, so a string with one runs flat, more the higher it plays. Trim takes out that fixed delay (0.9 samples for a 7 kHz low-pass without resonance).
 
 The region's latency to the rest of the graph is the most any output path has, ignoring the way back through the Feedback node, and is
 compensated outside the region as usual.

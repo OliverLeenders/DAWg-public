@@ -5919,14 +5919,6 @@ void checkLink (const Project& project, const ParamLink& link)
                               && l.source.trackId == from.trackId && l.target.trackId == to.trackId;
                    });
 
-    // A pair that mirrors its gains inverted cancels only when its cuts are the reciprocals of its boosts: the EQ's
-    // Cuts goes to "Mirror boosts" on the source, and the link copies it to the target (section 10).
-    if (preset == "mirrorInverted" && requireDescriptor (source->type).indexOfParam ("cuts") >= 0)
-        result = setNodeParamHere (
-            result,
-            makeObject (
-                { { "trackId", from.trackId }, { "nodeId", from.nodeId }, { "param", "cuts" }, { "value", 1.0 } }));
-
     for (const auto& info : requireDescriptor (source->type).params)
     {
         ParamLink link;

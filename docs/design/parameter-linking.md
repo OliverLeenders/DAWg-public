@@ -443,6 +443,9 @@ Each step builds and passes its tests before the next.
 
 ## 10. Cuts that mirror boosts (2026-11-15)
 
+**Superseded on 2026-12-20 by channel-strip.md, C10:** the EQ's new design makes every cut the reciprocal of its boost, so
+the setting (L17) and turning it on when mirroring (L18) are gone. L19 still holds. The rest is kept as the record.
+
 The EQ's matched designs (section 9) place an analogue prototype's poles by impulse invariance but fit its zeros to
 the magnitude at three frequencies. The analogue cut is the boost's reciprocal (its poles and zeros swapped), but
 the digital cut isn't, as the boost's fitted zeros become the cut's mapped poles. A mirrored pair nulled to about

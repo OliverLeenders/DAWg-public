@@ -41,7 +41,7 @@ parameters, and no allocation in `process()`:
 | Type | Name | Parameters |
 |---|---|---|
 | `dawg.eq` | EQ | eight bands (HP, low shelf, four peaks, high shelf, LP): frequency, gain, Q, slope |
-| `dawg.filter` | Filter | mode (low-pass, high-pass, band-pass, notch), cutoff, resonance, drive, slope (12 to 48 dB/octave, its stages in a Butterworth filter's proportions: -6 dB at the cutoff at resonance 0, and never above 0 dB) |
+| `dawg.filter` | Filter | mode (low-pass, high-pass, band-pass, notch), cutoff, resonance, drive, slope (12 to 48 dB/octave, Butterworth at resonance 0: flat, and -3 dB at the cutoff; resonance raises the cutoff's gain by the same at every slope) |
 | `dawg.compressor` | Compressor | threshold, ratio, attack, release, makeup, mix |
 | `dawg.utility` | Utility | gain, pan, width, invert phase per channel, mono |
 | `dawg.mix` | Mix | four stereo inputs with a gain each (for explicit level control when merging) |

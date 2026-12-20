@@ -81,12 +81,11 @@ a per-note **voice graph** (receives that note's curves) feeding a monophonic **
      master track with fader, pan, meter and insert effects (docs/design/mixing-basics.md).
 8. **Node graph v1** ✅ — React Flow canvas for track and master graphs, free routing, built-in EQ, filter,
    compressor, utility and mix nodes, node parameters in the inspector.
-   - **De-cramped EQ and filter** ✅ — the EQ's bands are Vicanek's matched second-order filters ("Matched Second
-     Order Digital Filters", 2016) instead of RBJ cookbook biquads: analogue poles by impulse invariance, zeros fitted
-     to the analogue magnitude at DC, Nyquist and the band frequency. A 15 kHz peak at 48 kHz now stays within 1 dB of
-     the analogue curve (the bilinear one was 6 dB off at 20 kHz). The filter node keeps its TPT state-variable filter,
-     which stays stable under fast modulation, with its g and k set from the matched poles and its output a mix of
-     its high-, band- and low-pass outputs that makes the matched numerator.
+   - **De-cramped EQ and filter** ✅ — the EQ's bands are the analogue filters on a warped frequency axis that
+     follows the real one closely up to 20 kHz (docs/design/channel-strip.md, C10), instead of RBJ cookbook biquads (and,
+     until 2026-12-20, Vicanek's matched filters, which overshot near Nyquist). The filter node keeps its TPT
+     state-variable filter, which stays stable under fast modulation; without oversampling its g and k are set from the
+     same design's poles and its output is a mix of its high-, band- and low-pass outputs that makes its numerator.
    - **Graph modulation** ✅ (docs/design/modulation.md, recorded after the fact and awaiting review) — LFO and ADSR
      source nodes, a pool of modulation inputs on every effect and instrument, and per-slot target and depth for
      built-in and plugin parameters, applied once per block around the parameter's manual or automated value.

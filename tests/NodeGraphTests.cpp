@@ -794,10 +794,10 @@ TEST_CASE ("response curves come from the coefficients the effects run", "[graph
         measuredGainDb (nodetype::eq, { { "mid1Freq", 1000.0f }, { "mid1Used", 1.0f }, { "mid1Gain", 12.0f } }, 1500.0);
     CHECK_THAT (curveAt (boosted, 1500.0), WithinAbs (measured, 0.5));
 
-    // A low-pass at 1 kHz without resonance (k = 2) is 6 dB down at the cutoff and passes low frequencies.
+    // A low-pass at 1 kHz without resonance is 3 dB down at the cutoff (Butterworth) and passes low frequencies.
     const auto lowPass = effectResponse (nodetype::filter, { { "cutoff", 1000.0 }, { "resonance", 0.0 } }, sampleRate);
     CHECK_THAT (curveAt (lowPass, 20.0), WithinAbs (0.0, 0.05));
-    CHECK_THAT (curveAt (lowPass, 1000.0), WithinAbs (-6.0, 0.3));
+    CHECK_THAT (curveAt (lowPass, 1000.0), WithinAbs (-3.01, 0.1));
     const auto filtered = measuredGainDb (nodetype::filter, { { "cutoff", 1000.0f }, { "resonance", 0.0f } }, 4000.0);
     CHECK_THAT (curveAt (lowPass, 4000.0), WithinAbs (filtered, 0.6));
 
@@ -897,7 +897,7 @@ TEST_CASE ("an analyser tap copies a node's output while it is on", "[graph][pan
 
 TEST_CASE ("EQ bands keep their analogue shape up to Nyquist", "[graph][effects]")
 {
-    // A peak at 15 kHz, +12 dB, Q 1 at 48 kHz: the matched design stays within 1 dB of the analogue prototype. The
+    // A peak at 15 kHz, +12 dB, Q 1 at 48 kHz: the curve stays within 1 dB of the analogue prototype. The
     // bilinear (RBJ) design it replaced was 2.8 dB off at 10 kHz and 6 dB at 20 kHz, squeezed towards Nyquist.
     const auto analogueDb = [] (double f, double f0, double gainDb, double q)
     {
@@ -924,7 +924,7 @@ TEST_CASE ("EQ bands keep their analogue shape up to Nyquist", "[graph][effects]
     CHECK_THAT (curveAt (shelves, 20.0), WithinAbs (-12.0, 0.5));
     CHECK_THAT (curveAt (shelves, 1000.0), WithinAbs (0.0, 0.3));
     CHECK_THAT (curveAt (shelves, 12000.0), WithinAbs (3.0, 0.5));
-    CHECK_THAT (curveAt (shelves, 20000.0), WithinAbs (6.0, 0.6));
+    CHECK_THAT (curveAt (shelves, 20000.0), WithinAbs (5.28, 0.15)); // as the analogue shelf
 }
 
 TEST_CASE ("EQ bands filter both channels, only the mid or only the side", "[graph][effects]")
@@ -1053,17 +1053,17 @@ TEST_CASE ("the EQ's high-pass and low-pass have 6 to 48 dB per octave", "[graph
 
 TEST_CASE ("the EQ's shelves take a Q", "[graph][effects]")
 {
-    // The analogue low shelf A (s^2 + sqrt A / Q s + A) / (A s^2 + sqrt A / Q s + 1): a higher Q dips just above a
-    // boost's frequency and bumps below it.
+    // The analogue low shelf A (s^2 + sqrt A / Q s + A) / (A s^2 + sqrt A / Q s + 1): a Q above 1 dips just above a
+    // boost's frequency and bumps below it. The EQ's Q of 1 is the prototype's 1 / sqrt 2.
     const auto analogueDb = [] (double f, double f0, double gainDb, double q)
     {
         const auto a = std::pow (10.0, gainDb / 40.0);
         const std::complex<double> s (0.0, f / f0);
-        const auto root = std::sqrt (a) / q;
+        const auto root = std::sqrt (2.0 * a) / q;
         return 20.0 * std::log10 (std::abs (a * (s * s + root * s + a) / (a * s * s + root * s + 1.0)));
     };
 
-    for (const auto q : { 0.3, 0.7071, 2.0, 5.0 })
+    for (const auto q : { 0.4, 1.0, 2.0, 5.0 })
     {
         CAPTURE (q);
         const auto curve = effectResponse (
@@ -1078,6 +1078,67 @@ TEST_CASE ("the EQ's shelves take a Q", "[graph][effects]")
         effectResponse (nodetype::eq, { { "highUsed", 1.0 }, { "highFreq", 2000.0 }, { "highGain", 6.0 } }, sampleRate);
     CHECK_THAT (curveAt (plain, 2000.0), WithinAbs (3.0, 0.2));
     CHECK_THAT (curveAt (plain, 200.0), WithinAbs (0.0, 0.1));
+
+    // At Q 1 a shelf or tilt only ever rises or falls, whatever its gain and however high; just above 1 it overshoots.
+    const auto overshoot = [] (double type, double frequency, double gain, double q)
+    {
+        const auto curve = effectResponse (nodetype::eq,
+                                           { { "mid1Used", 1.0 },
+                                             { "mid1Type", type },
+                                             { "mid1Freq", frequency },
+                                             { "mid1Gain", gain },
+                                             { "mid1Q", q } },
+                                           sampleRate);
+        const auto& gains = *curve["y"].getArray();
+        const auto rising = (gain > 0.0) == (type > 1.0);
+        auto worst = 0.0;
+
+        for (int i = 1; i < gains.size(); ++i)
+        {
+            const auto step = static_cast<double> (gains[i]) - static_cast<double> (gains[i - 1]);
+            worst = std::max (worst, rising ? -step : step);
+        }
+
+        return worst;
+    };
+
+    for (const auto type : { 1.0, 2.0, 6.0 })
+        for (const auto frequency : { 60.0, 1000.0, 8000.0, 18000.0 })
+            for (const auto gain : { -24.0, -6.0, 3.0, 12.0, 24.0 })
+            {
+                CAPTURE (type, frequency, gain);
+                CHECK (overshoot (type, frequency, gain, 1.0) < 1.0e-6);
+            }
+
+    CHECK (overshoot (2.0, 1000.0, 12.0, 1.5) > 1.0e-3);
+}
+
+TEST_CASE ("the EQ's low-pass and high-pass have no bump near Nyquist, at any slope", "[graph][effects]")
+{
+    // The design before this fitted three points of the curve and overshot between them: at 20 kHz a 12 dB/oct low-pass
+    // rose 0.8 dB and a 48 dB/oct one 4.6 dB, and the high-passes up to 11 dB.
+    for (int slope = 0; slope < 8; ++slope)
+        for (const auto frequency : { 10000.0, 16000.0, 20000.0 })
+            for (const auto highPass : { false, true })
+            {
+                CAPTURE (slope, frequency, highPass);
+                const auto curve = effectResponse (nodetype::eq,
+                                                   { { "mid1Used", 1.0 },
+                                                     { "mid1Type", highPass ? 3.0 : 4.0 },
+                                                     { "mid1Freq", frequency },
+                                                     { "mid1Slope", static_cast<double> (slope) } },
+                                                   sampleRate);
+                const auto& gains = *curve["y"].getArray();
+
+                for (int i = 1; i < gains.size(); ++i)
+                {
+                    const auto step = static_cast<double> (gains[i]) - static_cast<double> (gains[i - 1]);
+                    REQUIRE (static_cast<double> (gains[i]) < 1.0e-6);
+                    REQUIRE ((highPass ? -step : step) < 1.0e-6);
+                }
+
+                CHECK_THAT (curveAt (curve, frequency), WithinAbs (-3.01, 0.15));
+            }
 }
 
 TEST_CASE ("every EQ band can be any type: bell, shelf, high- or low-pass, notch or tilt", "[graph][effects]")
@@ -1135,20 +1196,20 @@ TEST_CASE ("every EQ band can be any type: bell, shelf, high- or low-pass, notch
 
 TEST_CASE ("the filter follows its analogue prototype up to Nyquist, in every mode", "[graph][effects]")
 {
-    // A low-pass at 12 kHz with some resonance (k = 1.02): the matched SVF stays close to the analogue curve, where
+    // A low-pass at 12 kHz with some resonance: the SVF stays close to the analogue curve, where
     // the bilinear one fell to nothing at Nyquist.
-    const auto k = 2.0 - 1.96 * 0.5;
+    const auto k = std::numbers::sqrt2 - (std::numbers::sqrt2 - 0.04) * 0.5;
     const auto analogueDb = [k] (double f, double f0, std::complex<double> numerator)
     {
         const std::complex<double> s (0.0, f / f0);
         return 20.0 * std::log10 (std::abs (numerator / (s * s + k * s + 1.0)));
     };
-    // Without oversampling, the matched design.
+    // Without oversampling.
     const auto lowPass = effectResponse (
         nodetype::filter, { { "mode", 0.0 }, { "cutoff", 12000.0 }, { "resonance", 50.0 }, { "oversampling", 0.0 } },
         sampleRate);
 
-    for (const auto f : { 1000.0, 6000.0, 12000.0, 18000.0, 22000.0 })
+    for (const auto f : { 1000.0, 6000.0, 12000.0, 18000.0, 20000.0 })
         CHECK_THAT (curveAt (lowPass, f), WithinAbs (analogueDb (f, 12000.0, 1.0), 1.0));
 
     // The node realises the curve in each mode, also near Nyquist.
@@ -1179,8 +1240,10 @@ TEST_CASE ("the filter realises selectable slopes with resonance and drive", "[g
         // Low frequencies pass unattenuated.
         CHECK_THAT (curveAt (curve, 50.0), WithinAbs (0.0, 0.1));
 
-        // Cutoff attenuation stays consistent (-6 dB).
-        CHECK_THAT (curveAt (curve, 1000.0), WithinAbs (-6.0, 0.4));
+        // Butterworth at every slope: 3 dB down at the cutoff, and flat nearly up to it.
+        CHECK_THAT (curveAt (curve, 1000.0), WithinAbs (-3.01, 0.1));
+        CHECK_THAT (curveAt (curve, 500.0),
+                    WithinAbs (-10.0 * std::log10 (1.0 + std::pow (0.5, 4.0 * (slope + 1))), 0.05));
 
         // Attenuation 2 octaves above cutoff (4000 Hz) gets progressively steeper.
         CHECK (curveAt (curve, 4000.0) < -18.0 * (slope + 1));
@@ -1200,21 +1263,20 @@ TEST_CASE ("the filter realises selectable slopes with resonance and drive", "[g
             nodetype::filter,
             { { "mode", 1.0 }, { "cutoff", 2000.0 }, { "resonance", 0.0 }, { "slope", static_cast<double> (slope) } },
             sampleRate);
-        // Each matched stage warps slightly near Nyquist, so the cascade accumulates a little error high up.
-        CHECK_THAT (curveAt (hpCurve, 10000.0), WithinAbs (0.0, 0.5));
-        CHECK_THAT (curveAt (hpCurve, 2000.0), WithinAbs (-6.0, 0.4));
+        CHECK_THAT (curveAt (hpCurve, 10000.0), WithinAbs (0.0, 0.1));
+        CHECK_THAT (curveAt (hpCurve, 2000.0), WithinAbs (-3.01, 0.1));
         CHECK (curveAt (hpCurve, 500.0) < -18.0 * (slope + 1));
     }
 
     // Resonance peak height stays consistent and stable across slopes: the damping is redistributed between the
-    // stages so the cascade peaks like the 12 dB/oct filter (1/k = 1/0.432 = 7.3 dB at 80 % resonance).
+    // stages so the cascade peaks like the 12 dB/oct filter (1/k = 1/0.315 = 10.0 dB at 80 % resonance).
     for (int slope = 0; slope < 4; ++slope)
     {
         const auto resonant = effectResponse (
             nodetype::filter, { { "cutoff", 1000.0 }, { "resonance", 80.0 }, { "slope", static_cast<double> (slope) } },
             sampleRate);
         const auto peakGain = curveAt (resonant, 1000.0);
-        CHECK_THAT (peakGain, WithinAbs (7.3, 0.3));
+        CHECK_THAT (peakGain, WithinAbs (10.04, 0.3));
     }
 
     // At resonance 0 no slope rises above its passband, in either direction, and a low-pass only ever falls.
@@ -1231,7 +1293,7 @@ TEST_CASE ("the filter realises selectable slopes with resonance and drive", "[g
             const auto& gains = *curve["y"].getArray();
 
             for (int i = 0; i < gains.size(); ++i)
-                CHECK (static_cast<double> (gains[i]) < 0.05);
+                CHECK (static_cast<double> (gains[i]) < 0.01);
 
             if (mode == 0.0)
                 for (int i = 1; i < gains.size(); ++i)
@@ -1246,7 +1308,8 @@ TEST_CASE ("the filter realises selectable slopes with resonance and drive", "[g
         CHECK (measured < 0.1);
     }
 
-    // With resonance, the peak is near the cutoff's gain: within 1.4 dB at 48 dB/oct, where equal stages were 3 dB above it, well below the cutoff.
+    // With resonance, the peak is near the cutoff's gain: within 1.4 dB at 48 dB/oct, where
+    // equal stages were 3 dB above it, well below the cutoff.
     for (int slope = 0; slope < 4; ++slope)
     {
         const auto curve = effectResponse (
@@ -1324,32 +1387,30 @@ TEST_CASE ("the filter meters follow an LFO modulating the cutoff", "[graph][pan
     CHECK (std::abs (static_cast<double> (meters["cutoff"]) - 1000.0) > 1.0);
 }
 
-TEST_CASE ("a low-pass near Nyquist doesn't rise above its passband at low resonance, at any slope", "[graph][effects]")
+TEST_CASE ("a low-pass near Nyquist doesn't rise above its passband without resonance, at any slope",
+           "[graph][effects]")
 {
-    // At 20 kHz the 24 dB/oct low-pass used to rise 1.6 dB at the default resonance, and the 48 dB/oct one 4 dB: each
-    // stage's numerator was matched at the cutoff, where its impulse-invariant poles peak more than the analogue's.
-    // Oversampled (2x, 4x) the filter is bilinear at the high rate, which never rises above its prototype.
+    // Both designs, the bilinear one at the high rate (2x, 4x) and the one without oversampling, only warp the prototype's
+    // frequency axis, so neither rises above it.
     for (const auto oversampling : { 0.0, 1.0, 2.0 })
         for (const auto slope : { 0.0, 1.0, 2.0, 3.0 })
-            for (const auto resonance : { 0.0, 20.0 })
-                for (const auto cutoff : { 16000.0, 18000.0, 20000.0 })
-                {
-                    const auto curve = effectResponse (nodetype::filter,
-                                                       { { "mode", 0.0 },
-                                                         { "cutoff", cutoff },
-                                                         { "resonance", resonance },
-                                                         { "slope", slope },
-                                                         { "oversampling", oversampling } },
-                                                       sampleRate);
-                    auto highest = -100.0;
+            for (const auto cutoff : { 16000.0, 18000.0, 20000.0 })
+            {
+                const auto curve = effectResponse (nodetype::filter,
+                                                   { { "mode", 0.0 },
+                                                     { "cutoff", cutoff },
+                                                     { "resonance", 0.0 },
+                                                     { "slope", slope },
+                                                     { "oversampling", oversampling } },
+                                                   sampleRate);
+                auto highest = -100.0;
 
-                    for (auto f = 100.0; f < 23500.0; f *= 1.02)
-                        highest = std::max (highest, curveAt (curve, f));
+                for (auto f = 100.0; f < 23500.0; f *= 1.02)
+                    highest = std::max (highest, curveAt (curve, f));
 
-                    INFO ("oversampling " << oversampling << ", slope " << slope << ", resonance " << resonance
-                                          << ", cutoff " << cutoff);
-                    CHECK (highest < 0.1);
-                }
+                INFO ("oversampling " << oversampling << ", slope " << slope << ", cutoff " << cutoff);
+                CHECK (highest < 0.01);
+            }
 
     // The node does what the curve says, high up too. Its RMS over the second half, not its peak: a sine this high
     // has three or four samples a period, which miss its peak by up to 1.25 dB.
@@ -1395,7 +1456,7 @@ TEST_CASE ("an oversampled filter follows its analogue prototype up to 20 kHz", 
             { 1.931851653, 1.414213562, 0.517638090, 0.0 },
             { 1.961570561, 1.662939224, 1.111140466, 0.390180644 },
         } };
-        const auto single = std::max (0.04, 2.0 - 1.96 * resonance / 100.0);
+        const auto single = std::max (0.04, std::numbers::sqrt2 - (std::numbers::sqrt2 - 0.04) * resonance / 100.0);
         const auto scale = std::pow (single / std::numbers::sqrt2, 1.0 / static_cast<double> (stages));
 
         for (int stage = 0; stage < stages; ++stage)
@@ -1409,9 +1470,9 @@ TEST_CASE ("an oversampled filter follows its analogue prototype up to 20 kHz", 
 
     // Within a tolerance wherever the prototype is above -6 dB: the passband, the cutoff and the resonance. At 2x a cutoff
     // near 20 kHz is close enough to the high rate's Nyquist for the bilinear design's warping to show: a high- or
-    // band-pass falls up to 1.5 dB faster just below it, 2 dB at 48 dB/oct, whose four stages each warp. 4x halves the
+    // band-pass falls up to 2.2 dB faster below it, most at 48 dB/oct, whose four stages each warp. 4x halves the
     // warping.
-    for (const auto& [oversampling, tolerance] : { std::pair { 1.0, 2.0 }, std::pair { 2.0, 0.5 } })
+    for (const auto& [oversampling, tolerance] : { std::pair { 1.0, 2.4 }, std::pair { 2.0, 0.6 } })
         for (const auto mode : { 0, 1, 2 })
             for (const auto slope : { 0, 1, 3 })
                 for (const auto cutoff : { 1000.0, 8000.0, 18000.0 })

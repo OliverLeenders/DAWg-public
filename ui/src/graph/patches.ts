@@ -160,7 +160,7 @@ const pluckedString: Patch = {
             voiceNode(ENVELOPE, NODE_TYPES.adsr, 1, 1, { attackMs: 0, decayMs: 6, sustain: 0, releaseMs: 0 }),
             voiceNode(BURST, NODE_TYPES.gain, 2, 0, { amplitude: 0 }, { 1: { param: 'amplitude', depth: 0.5, active: true } }),
             voiceNode(MIX, NODE_TYPES.mix, 3, 0),
-            voiceNode(LOOP, NODE_TYPES.feedback, 4, 0, { mode: 2, amount: 99, trim: 1.6 }, { 1: { param: 'pitch', depth: 1, active: true } }),
+            voiceNode(LOOP, NODE_TYPES.feedback, 4, 0, { mode: 2, amount: 99, trim: 0.9 }, { 1: { param: 'pitch', depth: 1, active: true } }),
             voiceNode(DAMPING, NODE_TYPES.filter, 5, 0, { mode: 0, cutoff: 7000, resonance: 0 }),
             voiceNode(OUTPUT, NODE_TYPES.voiceOutput, 6, 0),
           ].map((n) => [String(n.id), n]),

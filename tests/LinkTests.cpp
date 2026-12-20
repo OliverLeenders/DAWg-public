@@ -297,8 +297,6 @@ TEST_CASE ("linking two EQs mirrors every parameter with the gains inverted", "[
     CHECK_THAT (modelValue (rig.project, rig.trackId, rig.eqB, "mid1Used"), WithinAbs (1.0, 1e-9));
 
     // Both make their cuts as the reciprocals of their boosts, so the pair cancels (section 10).
-    CHECK_THAT (modelValue (rig.project, rig.trackId, rig.eqA, "cuts"), WithinAbs (1.0, 1e-9));
-    CHECK_THAT (modelValue (rig.project, rig.trackId, rig.eqB, "cuts"), WithinAbs (1.0, 1e-9));
 
     const auto inverted = std::ranges::count_if (rig.project.links, [] (const ParamLink& l)
                                                  { return l.mapping.kind == LinkMappingKind::inverted; });
@@ -390,13 +388,10 @@ TEST_CASE ("a de-emphasis EQ follows its automated emphasis as if mirrored by ha
     Rig byHand;
     emphasise (byHand);
 
-    for (const auto& [param, value] :
-         { std::pair { "mid1Used", 1.0 }, { "mid1Freq", 3000.0 }, { "mid1Gain", -9.0 }, { "cuts", 1.0 } })
+    for (const auto& [param, value] : { std::pair { "mid1Used", 1.0 }, { "mid1Freq", 3000.0 }, { "mid1Gain", -9.0 } })
         byHand.edit (
             "setNodeParam",
             { { "trackId", byHand.trackId }, { "nodeId", byHand.eqB }, { "param", param }, { "value", value } });
-
-    byHand.setA ("cuts", 1.0); // as linking the pair does
 
     byHand.edit (
         "addAutomationLane",
@@ -418,7 +413,7 @@ TEST_CASE ("a de-emphasis EQ follows its automated emphasis as if mirrored by ha
     CHECK_THAT (linked.liveValue (linked.eqB, "mid1Gain"),
                 WithinAbs (-linked.liveValue (linked.eqA, "mid1Gain"), 1e-4));
 
-    // The pair cancels the emphasis, its cuts mirroring its boosts; without the link, B stays flat and nothing does.
+    // The pair cancels the emphasis: each cut is its boost's reciprocal; without the link, B stays flat and nothing does.
     const auto cancelled = linked.residualDb();
     CHECK (cancelled < -90.0);
 
@@ -433,16 +428,16 @@ TEST_CASE ("a de-emphasis EQ follows its automated emphasis as if mirrored by ha
     CHECK (cancelled < linked.residualDb() - 20.0);
 }
 
-TEST_CASE ("with cuts mirroring boosts, a boost and a cut of the same band cancel", "[links][engine][eq]")
+TEST_CASE ("a boost and a cut of the same EQ band cancel", "[links][engine][eq]")
 {
     // EQ A boosts, EQ B cuts as much, with bells, a shelf and a tilt, one high and narrow.
-    const auto set = [] (Rig& rig, ObjectId eq, double sign, double cuts)
+    const auto set = [] (Rig& rig, ObjectId eq, double sign)
     {
         const std::initializer_list<std::pair<const char*, double>> values {
             { "mid1Used", 1.0 }, { "mid1Freq", 3000.0 },  { "mid1Gain", 9.0 * sign },  { "mid1Q", 1.4 },
             { "mid2Used", 1.0 }, { "mid2Freq", 18000.0 }, { "mid2Gain", 18.0 * sign }, { "mid2Q", 10.0 },
             { "lowUsed", 1.0 },  { "lowFreq", 120.0 },    { "lowGain", 6.0 * sign },   { "mid3Used", 1.0 },
-            { "mid3Type", 6.0 }, { "mid3Freq", 900.0 },   { "mid3Gain", 4.0 * sign },  { "cuts", cuts },
+            { "mid3Type", 6.0 }, { "mid3Freq", 900.0 },   { "mid3Gain", 4.0 * sign },
         };
 
         for (const auto& [param, value] : values)
@@ -450,25 +445,10 @@ TEST_CASE ("with cuts mirroring boosts, a boost and a cut of the same band cance
                       { { "trackId", rig.trackId }, { "nodeId", eq }, { "param", param }, { "value", value } });
     };
 
-    // Each rig holds an engine, too big for the stack four times over.
-    const auto mirrored = std::make_unique<Rig>();
-    set (*mirrored, mirrored->eqA, 1.0, 1.0);
-    set (*mirrored, mirrored->eqB, -1.0, 1.0);
-    CHECK (mirrored->residualDb() < -100.0);
-
-    const auto matched = std::make_unique<Rig>();
-    set (*matched, matched->eqA, 1.0, 0.0);
-    set (*matched, matched->eqB, -1.0, 0.0);
-    CHECK (matched->residualDb() > -60.0);
-
-    // Boosts don't change with the setting.
-    const auto boostMatched = std::make_unique<Rig>();
-    const auto boostMirrored = std::make_unique<Rig>();
-    set (*boostMatched, boostMatched->eqA, 1.0, 0.0);
-    set (*boostMirrored, boostMirrored->eqA, 1.0, 1.0);
-    const auto a = boostMatched->render();
-    const auto b = boostMirrored->render();
-    CHECK (std::ranges::equal (a.left(), b.left()));
+    const auto pair = std::make_unique<Rig>(); // holds an engine, too big for the stack
+    set (*pair, pair->eqA, 1.0);
+    set (*pair, pair->eqB, -1.0);
+    CHECK (pair->residualDb() < -100.0);
 }
 
 TEST_CASE ("a lane on a linked parameter doesn't play", "[links][engine][automation]")

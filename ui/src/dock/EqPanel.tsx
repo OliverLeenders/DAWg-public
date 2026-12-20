@@ -7,7 +7,6 @@ import type { ParamDescriptor } from '../bridge/protocol';
 import { useNodeAnalysis, useNodeDrag, useResponse } from './analysis';
 import type { PanelProps } from './panels';
 import { dbToY, drawCurve, drawFrequencyGrid, drawHandle, drawSpectrum, freqToX, xToFreq, yToDb } from './panelDraw';
-import { MenuItem } from '../components/MenuItem';
 import { IconButton, Power } from '../ui/controls';
 import { Menu } from '../ui/overlays';
 
@@ -484,20 +483,6 @@ export function EqPanel({ track, node, info }: PanelProps) {
                     {TYPE_NAMES[type]}
                   </button>
                 ))}
-                {/* How cuts are made (docs/design/parameter-linking.md, section 10): matched to the analogue cut, or the
-                    exact reciprocal of the boost, so a linked de-emphasis cancels. */}
-                <div className="menu-separator" />
-                <div className="menu-heading">Cuts</div>
-                <MenuItem
-                  checked={Math.round(value('cuts')) === 0}
-                  label="Matched to analogue"
-                  onClick={() => (setMenu(null), set({ cuts: 0 }))}
-                />
-                <MenuItem
-                  checked={Math.round(value('cuts')) === 1}
-                  label="Mirror boosts (cancel exactly)"
-                  onClick={() => (setMenu(null), set({ cuts: 1 }))}
-                />
               </>
             )}
           </Menu>
