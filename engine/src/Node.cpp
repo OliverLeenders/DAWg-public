@@ -107,8 +107,7 @@ size_t AnalyserTap::readSince (size_t& position, std::span<float> left, std::spa
 {
     const auto end = m_written.load (std::memory_order_acquire);
 
-    if (position > end)
-        position = end;
+    position = std::min (position, end);
 
     const auto count = std::min ({ end - position, left.size(), right.size(), capacity });
 

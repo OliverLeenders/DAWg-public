@@ -80,7 +80,10 @@ struct Colour
 
     [[nodiscard]] double next (int colour, double white) noexcept
     {
-        return colour == 1 ? pink (white) : colour == 2 ? brown (white) : white;
+        if (colour == 1)
+            return pink (white);
+
+        return colour == 2 ? brown (white) : white;
     }
 };
 

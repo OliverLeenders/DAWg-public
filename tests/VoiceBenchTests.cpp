@@ -8,6 +8,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -159,8 +160,10 @@ struct EffectSetup
                 if (swept != nullptr)
                 {
                     // Once a second up and down the range, as an envelope or LFO on the parameter would move it.
-                    const auto position =
-                        0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * static_cast<double> (sampleIndex) / sampleRate);
+                    const auto position = 0.5
+                                          - 0.5
+                                                * std::cos (juce::MathConstants<double>::twoPi
+                                                            * static_cast<double> (sampleIndex) / sampleRate);
                     sweep[n] = static_cast<float> (swept->minValue + (swept->maxValue - swept->minValue) * position);
                 }
             }
@@ -418,9 +421,9 @@ TEST_CASE ("Voice Instrument: cost of a few patches at 16 and 32 voices", "[.voi
 
     for (const auto& patch : patches())
     {
-        double shares[3] {};
+        std::array<double, 3> shares {};
 
-        for (int i = 0; i < 3; ++i)
+        for (size_t i = 0; i < shares.size(); ++i)
         {
             const auto count = i == 0 ? 16 : static_cast<int> (VoiceAllocator::maxVoices);
             PatchRig rig (count);

@@ -36,7 +36,7 @@ public:
         const auto attack = std::max (0.0, attackSeconds * sampleRate);
         m_attackStep = attack >= 1.0 ? 1.0 / attack : 1.0;
         m_value = attack >= 1.0 ? 0.0 : 1.0;
-        m_holdLeft = static_cast<long long> (std::llround (std::max (0.0, holdSeconds * sampleRate)));
+        m_holdLeft = std::llround (std::max (0.0, holdSeconds * sampleRate));
         // 1e-3 (-60 dB) after the decay's samples: c^n = 10^-3.
         m_decay = std::pow (10.0, -3.0 / std::max (1.0, decaySeconds * sampleRate));
         m_stage = m_value < 1.0 ? Stage::attack : Stage::hold;

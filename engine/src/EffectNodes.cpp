@@ -848,7 +848,7 @@ public:
         m_sampleRate = spec.sampleRate;
         m_cutoff.reset (spec.sampleRate, smoothingSeconds);
         m_modulatedCutoff.reset (spec.sampleRate, modulatedCutoffSeconds);
-        m_ladderGains.assign (static_cast<size_t> (std::max (spec.maxBlockSize, 1) / coefficientInterval + 1), 0.0);
+        m_ladderGains.assign (static_cast<size_t> (std::max (spec.maxBlockSize, 1) / coefficientInterval) + 1, 0.0);
 
         for (auto& oversampler : m_oversamplers)
             oversampler.prepare (static_cast<size_t> (std::max (spec.maxBlockSize, 1)));

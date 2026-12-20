@@ -534,6 +534,7 @@ private:
         A small pool of threads that render independent tracks (created on the message thread when the first
         engine is published; the audio thread only wakes and waits for them).
     */
+    // NOLINTNEXTLINE(cppcoreguidelines-virtual-class-destructor): the class is final, as its definition says.
     class WorkerPool;
     [[nodiscard]] static bool defaultParallelTracks() noexcept;
 

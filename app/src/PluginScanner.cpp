@@ -157,6 +157,7 @@ void PluginScanner::run()
     std::atomic<size_t> next { 0 };
     std::atomic<size_t> done { 0 };
     std::vector<std::thread> threads;
+    threads.reserve (workers);
     juce::CriticalSection timedOutLock;
     std::vector<size_t> timedOut;
 

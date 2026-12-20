@@ -383,9 +383,9 @@ public:
 
         // Copies all in the middle play the same on both sides: only the left is rendered and filtered, then copied.
         // The right is still written to by the full path, and ignored.
-        const auto mono =
-            std::ranges::all_of (unison.gains.begin(), unison.gains.begin() + unison.count,
-                                 [] (const std::array<float, 2>& g) { return juce::exactlyEqual (g[0], g[1]); });
+        const auto mono = std::ranges::all_of (
+            unison.gains.begin(), unison.gains.begin() + static_cast<std::ptrdiff_t> (unison.count),
+            [] (const std::array<float, 2>& g) { return juce::exactlyEqual (g[0], g[1]); });
 
         // The parameters, read once a block: each sample takes its modulated value where there is one, else these.
         const Fixed fixed { params().get (pitchParam),    params().get (fineParam),
@@ -491,7 +491,7 @@ public:
                 {
                     const auto fmValue = static_cast<double> (
                         fmFrom + (fmTo - fmFrom) * static_cast<float> (j + 1) / static_cast<float> (factor));
-                    const auto index = static_cast<size_t> (s * factor + j);
+                    const auto index = static_cast<size_t> (s) * static_cast<size_t> (factor) + static_cast<size_t> (j);
                     const auto resetHere = reset.has_value() && reset->first == j;
                     float left = 0.0f;
                     float right = 0.0f;
@@ -693,7 +693,9 @@ private:
         const auto from = m_lastSync;
         m_lastSync = value;
 
-        if (! (from <= 0.0f && value > 0.0f))
+        const auto rises = from <= 0.0f && value > 0.0f;
+
+        if (! rises)
             return std::nullopt;
 
         const auto crossing = static_cast<double> (from / (from - value)); // 0..1 across the base-rate interval

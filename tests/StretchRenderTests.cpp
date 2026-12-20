@@ -130,7 +130,8 @@ struct StretchRig
     // Waits for the queued renders and compiles again, so they play.
     void settle()
     {
-        REQUIRE (renderer->waitUntilIdle (60000));
+        // Under the thread sanitizer the renders take over a minute.
+        REQUIRE (renderer->waitUntilIdle (300000));
         recompile();
     }
 

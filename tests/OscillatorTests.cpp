@@ -581,8 +581,8 @@ TEST_CASE ("a plain oscillator plays what the full path plays", "[oscillator][ds
 }
 
 // A Noise node with some parameters set, rendered in one block (C1).
-[[nodiscard]] static StereoBuffer renderNoise (std::initializer_list<std::pair<const char*, float>> settings, int numSamples,
-                                        juce::uint64 identity = 0)
+[[nodiscard]] static StereoBuffer renderNoise (std::initializer_list<std::pair<const char*, float>> settings,
+                                               int numSamples, juce::uint64 identity = 0)
 {
     auto node = NodeRegistry::builtin().create (nodetype::noise);
     REQUIRE (node != nullptr);
@@ -608,7 +608,7 @@ TEST_CASE ("a plain oscillator plays what the full path plays", "[oscillator][ds
 TEST_CASE ("Noise is white and within range, stereo or the same on both sides", "[noise][dsp]")
 {
     const auto out = renderNoise ({ { "level", 0.0f } }, 48000);
-    const auto left = out.left();
+    const auto& left = out.left();
     const auto [low, high] = std::ranges::minmax (left);
     double mean = 0.0;
 

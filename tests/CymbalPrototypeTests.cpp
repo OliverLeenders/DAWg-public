@@ -248,7 +248,8 @@ TEST_CASE ("Cymbal prototype: write crash and ride WAVs, current and new", "[.cy
 
     // A crash hit, 4 s.
     {
-        std::vector<float> l (seconds (4.0)), r (l.size());
+        std::vector<float> l (seconds (4.0));
+        std::vector<float> r (l.size());
         addCurrent (currentCrash(), l, r, 0);
         write (directory, "crash-current.wav", l, r);
         std::fill (l.begin(), l.end(), 0.0f);
@@ -259,7 +260,8 @@ TEST_CASE ("Cymbal prototype: write crash and ride WAVs, current and new", "[.cy
 
     // Eighth rides for two bars, then a second to ring out; accents on the beats.
     {
-        std::vector<float> l (seconds (5.0)), r (l.size());
+        std::vector<float> l (seconds (5.0));
+        std::vector<float> r (l.size());
 
         for (size_t k = 0; k < 16; ++k)
         {
@@ -281,7 +283,8 @@ TEST_CASE ("Cymbal prototype: write crash and ride WAVs, current and new", "[.cy
 
     // The ride pattern with a crash on the first beat.
     {
-        std::vector<float> l (seconds (5.0)), r (l.size());
+        std::vector<float> l (seconds (5.0));
+        std::vector<float> r (l.size());
 
         for (size_t k = 0; k < 16; ++k)
             addPrototype (ride, static_cast<std::uint32_t> (k + 1), l, r, k * eighth, k % 2 == 0 ? 0.5f : 0.35f);
@@ -417,7 +420,8 @@ struct ModalBank
             return;
 
         Cymbal washOnly { spec.splashStart, 4000.0, 1.0f, 0.0f, 0.01, spec.t60, spec.width, 0.3, spec.splash };
-        std::vector<float> l (left.size()), r (left.size());
+        std::vector<float> l (left.size());
+        std::vector<float> r (left.size());
 
         for (const auto& [at, velocity] : hits)
             addPrototype (washOnly, static_cast<std::uint32_t> (at + 3), l, r, at, velocity);
@@ -484,7 +488,8 @@ TEST_CASE ("Cymbal prototype: write modal crash and ride WAVs", "[.cymbal-modal]
     const auto one =
         [&] (const Modal& m, const char* name, double length, const std::vector<std::pair<size_t, float>>& hits)
     {
-        std::vector<float> l (seconds (length)), r (l.size());
+        std::vector<float> l (seconds (length));
+        std::vector<float> r (l.size());
         const auto start = std::chrono::steady_clock::now();
         renderModal (m, hits, l, r);
         const auto ns = std::chrono::duration<double, std::nano> (std::chrono::steady_clock::now() - start).count();
@@ -521,7 +526,8 @@ TEST_CASE ("Cymbal prototype: the kit's cymbals' loudness", "[.cymbal-level]")
 {
     const auto rms = [] (const DrumHit& hit)
     {
-        std::vector<float> l (static_cast<size_t> (2.0 * rate)), r (l.size());
+        std::vector<float> l (static_cast<size_t> (2.0 * rate));
+        std::vector<float> r (l.size());
         addCurrent (hit, l, r, 0);
         double sum = 0.0;
         float peak = 0.0f;
@@ -559,14 +565,16 @@ TEST_CASE ("Cymbal prototype: write the engine's crash and ride", "[.cymbal-engi
     };
 
     {
-        std::vector<float> l (seconds (4.0)), r (l.size());
+        std::vector<float> l (seconds (4.0));
+        std::vector<float> r (l.size());
         timed ("crash-engine.wav", l.size(), [&] { addCurrent (currentCrash(), l, r, 0); });
         write (directory, "crash-engine.wav", l, r);
     }
 
     // Eighth rides on one voice, each hit a restrike.
     {
-        std::vector<float> l (seconds (5.0)), r (l.size());
+        std::vector<float> l (seconds (5.0));
+        std::vector<float> r (l.size());
         DrumVoice voice;
         voice.prepare (rate);
         const auto eighth = seconds (0.25);
@@ -609,14 +617,16 @@ TEST_CASE ("Cymbal prototype: a crashier crash", "[.cymbal-crash]")
 
     const auto one = [&] (const Modal& m, const char* name, float velocity = 1.0f)
     {
-        std::vector<float> l (static_cast<size_t> (4.0 * rate)), r (l.size());
+        std::vector<float> l (static_cast<size_t> (4.0 * rate));
+        std::vector<float> r (l.size());
         std::printf ("  %s%s", name, "\n");
         renderModal (m, { { 0, velocity } }, l, r);
         REQUIRE (std::ranges::all_of (l, [] (float x) { return std::isfinite (x) && std::abs (x) < 100.0f; }));
         const auto power = [&] (double from, double to, bool high)
         {
             const auto hp = SvfCoefficients::bilinear (SvfMode::highPass, 6000.0, std::numbers::sqrt2, rate);
-            SvfState a, b;
+            SvfState a;
+            SvfState b;
             double sum = 0.0;
             for (size_t i = 0; i < static_cast<size_t> (to * rate); ++i)
             {

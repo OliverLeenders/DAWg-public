@@ -642,7 +642,8 @@ TEST_CASE ("in Keep length a zone plays renders at its keys' pitches, as long as
 
     // The first compilation asks for the renders; once they're ready, the next plays them.
     rig.engine.setEngine (rig.compiler.compile (rig.project, spec));
-    REQUIRE (renderer.waitUntilIdle (60000));
+    // Under the thread sanitizer the renders take over a minute.
+    REQUIRE (renderer.waitUntilIdle (300000));
     const auto output = rig.play (samplesPerBeat * 2);
 
     // An octave up: 440 Hz, and still half a second long.

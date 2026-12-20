@@ -587,7 +587,7 @@ public:
     {
     }
 
-    void prepare (const ProcessSpec&) override { reset(); }
+    void prepare (const ProcessSpec& /*spec*/) override { reset(); }
 
     void reset() noexcept override
     {

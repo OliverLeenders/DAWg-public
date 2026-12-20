@@ -211,7 +211,8 @@ void Spectrogram::rebuild()
         Analyser analyser;
         analyser.frame = std::make_unique<ReassignmentFrame> (frameOrder);
         analyser.band = band;
-        analyser.hop = static_cast<double> (analyser.frame->size() / 8);
+        const auto eighth = analyser.frame->size() / 8; // a power of two, so whole
+        analyser.hop = static_cast<double> (eighth);
         analyser.rowSums.assign (static_cast<size_t> (m_settings.rows), {});
         m_analysers.push_back (std::move (analyser));
     };
@@ -345,7 +346,9 @@ void Spectrogram::splat (double row, double time, double power, double width, do
     // its power times hop / columnWidth in all, so a column of steady signal holds its power.
     const auto rows = m_settings.rows;
 
-    if (! (row > -1.0 && row < static_cast<double> (rows)) || power <= 0.0)
+    const auto onPicture = row > -1.0 && row < static_cast<double> (rows); // not for NaN either
+
+    if (! onPicture || power <= 0.0)
         return;
 
     const auto lower = static_cast<int> (std::floor (row));
@@ -375,8 +378,8 @@ void Spectrogram::splat (double row, double time, double power, double width, do
         if (lower >= 0)
             cells[static_cast<size_t> (lower)] += share * (1.0 - upperShare);
 
-        if (lower + 1 < rows)
-            cells[static_cast<size_t> (lower + 1)] += share * upperShare;
+        if (const auto upper = lower + 1; upper < rows)
+            cells[static_cast<size_t> (upper)] += share * upperShare;
     }
 }
 

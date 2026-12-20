@@ -6,6 +6,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <numbers>
@@ -36,7 +37,10 @@ constexpr double twoPi = 2.0 * std::numbers::pi;
         case 0:
             return std::sin (twoPi * t);
         case 1:
-            return t < 0.25 ? 4.0 * t : (t < 0.75 ? 2.0 - 4.0 * t : 4.0 * t - 4.0);
+            if (t < 0.25)
+                return 4.0 * t;
+
+            return t < 0.75 ? 2.0 - 4.0 * t : 4.0 * t - 4.0;
         case 2:
             return 2.0 * fractionOf (t + 0.5) - 1.0;
         default:
@@ -111,14 +115,15 @@ void appendResampled (std::vector<float>& cycles, std::span<const float> frame)
     forward.performRealOnlyForwardTransform (spectrum.data(), true);
 
     const juce::dsp::FFT inverse (fftOrder);
-    std::vector<float> cycle (2 * frameLength, 0.0f);
+    std::vector<float> cycle (size_t { 2 } * frameLength, 0.0f);
     const auto scale = static_cast<float> (frameLength) / static_cast<float> (length);
     const auto bins = std::min (length, frameLength) / 2 - 1;
 
     for (int k = 0; k <= bins; ++k)
     {
-        cycle[static_cast<size_t> (2 * k)] = spectrum[static_cast<size_t> (2 * k)] * scale;
-        cycle[static_cast<size_t> (2 * k + 1)] = spectrum[static_cast<size_t> (2 * k + 1)] * scale;
+        const auto real = 2 * static_cast<size_t> (k);
+        cycle[real] = spectrum[real] * scale;
+        cycle[real + 1] = spectrum[real + 1] * scale;
     }
 
     inverse.performRealOnlyInverseTransform (cycle.data());
@@ -226,7 +231,7 @@ std::vector<float> cyclesOf (const Recipe& recipe)
 
             for (int f = 0; f < builtinFrames; ++f)
                 for (int i = 0; i < frameLength; ++i)
-                    cycles[static_cast<size_t> (f * frameLength + i)] =
+                    cycles[static_cast<size_t> (f) * frameLength + static_cast<size_t> (i)] =
                         static_cast<float> (builtinSample (table, f, static_cast<double> (i) / frameLength));
 
             break;
@@ -284,8 +289,8 @@ std::shared_ptr<const Table> build (std::span<const float> cycles, bool normalis
     }
 
     const juce::dsp::FFT fft (fftOrder);
-    std::vector<float> spectrum (2 * frameLength);
-    std::vector<float> level (2 * frameLength);
+    std::vector<float> spectrum (size_t { 2 } * frameLength);
+    std::vector<float> level (size_t { 2 } * frameLength);
 
     for (int f = 0; f < table->frames; ++f)
     {
@@ -304,7 +309,8 @@ std::shared_ptr<const Table> build (std::span<const float> cycles, bool normalis
             // The harmonics this level keeps, without DC.
             const auto harmonics = topHarmonics >> l;
             std::ranges::fill (level, 0.0f);
-            std::copy (spectrum.begin() + 2, spectrum.begin() + 2 * (harmonics + 1), level.begin() + 2);
+            std::copy (spectrum.begin() + 2, spectrum.begin() + std::ptrdiff_t { 2 } * (harmonics + 1),
+                       level.begin() + 2);
             fft.performRealOnlyInverseTransform (level.data());
 
             auto* out = table->samples.data()
@@ -324,25 +330,25 @@ std::optional<int> frameLengthIn (const juce::File& file)
     if (! in.openedOk())
         return std::nullopt;
 
-    char id[4] {};
+    std::array<char, 4> id {};
 
-    if (in.read (id, 4) != 4 || std::memcmp (id, "RIFF", 4) != 0)
+    if (in.read (id.data(), 4) != 4 || std::memcmp (id.data(), "RIFF", 4) != 0)
         return std::nullopt;
 
     in.readInt(); // the RIFF size
 
-    if (in.read (id, 4) != 4 || std::memcmp (id, "WAVE", 4) != 0)
+    if (in.read (id.data(), 4) != 4 || std::memcmp (id.data(), "WAVE", 4) != 0)
         return std::nullopt;
 
     while (! in.isExhausted())
     {
-        if (in.read (id, 4) != 4)
+        if (in.read (id.data(), 4) != 4)
             return std::nullopt;
 
         const auto size = static_cast<juce::int64> (static_cast<juce::uint32> (in.readInt()));
         const auto next = in.getPosition() + size + (size & 1);
 
-        if (std::memcmp (id, "clm ", 4) == 0)
+        if (std::memcmp (id.data(), "clm ", 4) == 0)
         {
             juce::MemoryBlock text;
             in.readIntoMemoryBlock (text, std::min<juce::int64> (size, 256));

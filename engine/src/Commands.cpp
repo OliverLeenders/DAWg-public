@@ -6564,6 +6564,7 @@ void checkLink (const Project& project, const ParamLink& link)
                             const auto sources = padParamIds (from);
                             const auto targets = padParamIds (to);
                             std::vector<float> values;
+                            values.reserve (sources.size());
 
                             for (const auto& id : sources)
                                 values.push_back (drumValue (node, id));
@@ -7470,7 +7471,7 @@ void clampMarker (std::vector<TimingMarker>& markers, size_t index, double gap)
         throw CommandError ("No such pitch note");
 
     const auto frame = std::llround (requireNumber (args, "frame"));
-    const auto old = *it;
+    const auto& old = *it; // until both halves are done
 
     if (frame <= old.start || frame >= old.end)
         throw CommandError ("A note splits inside its voiced part");
@@ -8681,17 +8682,17 @@ void pruneParamLinks (Project& project)
     std::erase_if (project.links,
                    [&project] (const ParamLink& link)
                    {
-                       for (const auto* address : { &link.source, &link.target })
-                       {
-                           const auto* node = linkNodeOf (project, *address);
+                       const auto addresses = { &link.source, &link.target };
+                       return std::ranges::any_of (addresses,
+                                                   [&project] (const auto* address)
+                                                   {
+                                                       const auto* node = linkNodeOf (project, *address);
 
-                           // A plugin's parameters aren't known here; one that went stays, unused (L12).
-                           if (node == nullptr
-                               || (! nodetype::isPlugin (node->type) && ! paramOf (*node, address->param)))
-                               return true;
-                       }
-
-                       return false;
+                                                       // A plugin's parameters aren't known here; one that went stays, unused (L12).
+                                                       return node == nullptr
+                                                              || (! nodetype::isPlugin (node->type)
+                                                                  && ! paramOf (*node, address->param));
+                                                   });
                    });
 }
 

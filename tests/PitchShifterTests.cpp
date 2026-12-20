@@ -330,9 +330,7 @@ TEST_CASE ("pitch shifter trial", "[.][pitch-shift-tool]")
               { return std::round (n.centre) - n.centre; }, true },
             // The longest note 3 semitones up, the next longest 3 down.
             { "moved", [up, down] (const DetectedPitchNote&, size_t i, double, double)
-              { return i == up     ? 3.0
-                       : i == down ? -3.0
-                                   : 0.0; }, true },
+              { return (i == up ? 3.0 : 0.0) - (i == down ? 3.0 : 0.0); }, true },
             // Vibrato and jitter removed: each note follows its fitted shape.
             { "shape-only", [] (const DetectedPitchNote& n, size_t, double sung, double shape)
               { return n.centre + shape - sung; }, false },
@@ -343,7 +341,8 @@ TEST_CASE ("pitch shifter trial", "[.][pitch-shift-tool]")
 
         const auto hop = static_cast<int> (std::lround (0.01 * sampleRate));
         std::cout << file.getFileName() << ": " << analysis.notes.size() << " notes, "
-                  << audio.getNumSamples() / sampleRate << " s" << std::endl;
+                  << audio.getNumSamples() / sampleRate << " s" << '\n'
+                  << std::flush;
 
         for (const auto& [name, trial, smoothSteps] : trials)
             for (const auto& variant : variants)
@@ -359,7 +358,8 @@ TEST_CASE ("pitch shifter trial", "[.][pitch-shift-tool]")
                 const auto shifted = engine->render (audio, sampleRate, ratio, hop, {});
                 const auto seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - began).count();
                 std::cout << "  " << name << " " << variant << ": " << (audio.getNumSamples() / sampleRate) / seconds
-                          << "x real time" << std::endl;
+                          << "x real time" << '\n'
+                          << std::flush;
 
                 const auto suffix = variants.size() > 1 ? "." + variant : juce::String();
                 const auto target =

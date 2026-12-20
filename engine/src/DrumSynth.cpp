@@ -37,11 +37,11 @@ struct Override
 
 struct PadDefault
 {
-    const char* name;
-    DrumModel model;
-    int chokeGroup;
-    bool mono;
-    float level; // dB: the kit's balance, kick and snare at 0
+    const char* name = nullptr;
+    DrumModel model = DrumModel::off;
+    int chokeGroup = 0;
+    bool mono = false;
+    float level = 0.0f; // dB: the kit's balance, kick and snare at 0
     std::array<Override, 7> overrides;
 };
 

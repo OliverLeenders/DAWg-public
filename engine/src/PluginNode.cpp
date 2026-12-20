@@ -295,12 +295,12 @@ void PluginNode::enableSidechain()
 // The main bus layouts tried, in the order of m_mainLayouts (docs/design/mono-ports.md, MP4).
 constexpr std::array<PluginNode::MainLayout, 3> mainLayouts { { { 1, 1 }, { 1, 2 }, { 2, 2 } } };
 
-[[nodiscard]] juce::AudioChannelSet channelSet (int channels)
+[[nodiscard]] static juce::AudioChannelSet channelSet (int channels)
 {
     return channels == 1 ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo();
 }
 
-[[nodiscard]] int clampedChannels (int channels) noexcept
+[[nodiscard]] static int clampedChannels (int channels) noexcept
 {
     return std::clamp (channels, 1, 2);
 }

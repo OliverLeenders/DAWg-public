@@ -451,7 +451,8 @@ TEST_CASE ("Cymbal: a crash's coupling never rings on by itself", "[drums][voice
     const auto crash =
         DrumHit::defaults (DrumModel::cymbal).set ("wash", 0.0f).set ("sizzle", 0.0f).set ("level", 0.0f);
     const auto step = static_cast<int> (at (0.03));
-    std::vector<float> l (at (2.0)), r (l.size());
+    std::vector<float> l (at (2.0));
+    std::vector<float> r (l.size());
     DrumVoice voice;
     voice.prepare (sampleRate);
     voice.trigger (crash);
@@ -492,7 +493,8 @@ TEST_CASE ("Cymbal: a restrike rings the same cymbal on", "[drums][voices][cymba
     // second. A new voice for the second would cut nothing either, but it costs a second bank of modes.
     const auto hit = DrumHit::defaults (DrumModel::cymbal).set ("ride", 100.0f).set ("wash", 0.0f).set ("sizzle", 0.0f);
     const auto half = static_cast<int> (at (0.5));
-    std::vector<float> l (2 * static_cast<size_t> (half)), r (l.size());
+    std::vector<float> l (2 * static_cast<size_t> (half));
+    std::vector<float> r (l.size());
     DrumVoice voice;
     voice.prepare (sampleRate);
     voice.trigger (hit);

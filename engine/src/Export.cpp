@@ -145,6 +145,7 @@ juce::int64 renderRange (AudioEngine& engine, const ExportRange& range, double s
     const auto taps = tapSink != nullptr ? std::min (range.taps.size(), AudioEngine::maxExportTaps) : size_t { 0 };
     std::vector<std::vector<float>> buffers (2 + 2 * taps, std::vector<float> (static_cast<size_t> (blockSize)));
     std::vector<float*> outputs;
+    outputs.reserve (buffers.size());
 
     for (auto& buffer : buffers)
         outputs.push_back (buffer.data());

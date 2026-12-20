@@ -39,7 +39,7 @@ public:
     {
     }
 
-    void prepare (const ProcessSpec&) override {}
+    void prepare (const ProcessSpec& /*spec*/) override {}
 
     void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
 
@@ -51,7 +51,7 @@ public:
 
         for (size_t ch = 0; ch < 2; ++ch)
         {
-            const auto* a = context.audioInputs.size() > 0 ? context.audioInputs[0][ch] : nullptr;
+            const auto* a = ! context.audioInputs.empty() ? context.audioInputs[0][ch] : nullptr;
             const auto* b = context.audioInputs.size() > 1 ? context.audioInputs[1][ch] : nullptr;
 
             for (int s = 0; s < context.numSamples; ++s)

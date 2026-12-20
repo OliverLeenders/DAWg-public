@@ -239,7 +239,7 @@ private:
     [[nodiscard]] float filter (size_t index, size_t channel, float x) noexcept;
     void setFilter (size_t index, SvfMode mode, double cutoff, double k) noexcept;
     [[nodiscard]] float sines (size_t from, size_t to, double sweepRatio) noexcept;
-    [[nodiscard]] float drive (float x) noexcept;
+    [[nodiscard]] float drive (float x) const noexcept;
     [[nodiscard]] float burst (size_t filterIndex, size_t envelope, float gain) noexcept;
 
     [[nodiscard]] float kick() noexcept;

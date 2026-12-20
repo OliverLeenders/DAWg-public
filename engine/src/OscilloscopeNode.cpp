@@ -60,7 +60,7 @@ public:
 
     void prepare (const ProcessSpec& spec) override { m_sampleRate.store (spec.sampleRate); }
 
-    void configure (const GraphNode&) override {}
+    void configure (const GraphNode& /*node*/) override {}
 
     void process (const ProcessContext& context) noexcept override
     {

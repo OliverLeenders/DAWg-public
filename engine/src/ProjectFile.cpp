@@ -1224,9 +1224,8 @@ void version17NoiseToNode (juce::DynamicObject& node, juce::DynamicObject& param
 {
     const auto id = static_cast<juce::int64> (node.getProperty ("id"));
     auto noise = newObject();
-    noise->setProperty ("colour", waveform == Version17Waveform::pink    ? 1.0
-                                  : waveform == Version17Waveform::brown ? 2.0
-                                                                         : 0.0);
+    const auto brownOrWhite = waveform == Version17Waveform::brown ? 2.0 : 0.0;
+    noise->setProperty ("colour", waveform == Version17Waveform::pink ? 1.0 : brownOrWhite);
     noise->setProperty ("stereo", paramOr (params, "unison", 1.0) > 1.0 ? 1.0 : 0.0);
 
     for (const auto* keep : noiseKeeps)
@@ -1338,7 +1337,9 @@ void migrateVersion17Oscillator (juce::DynamicObject& node, const juce::var& con
             const auto param = fields != nullptr ? fields->getProperty ("param").toString() : juce::String();
 
             if (param == "waveform" || (param == "pulseWidth" && waveform != Version17Waveform::pulse))
+            {
                 gone.push_back (slot.name);
+            }
             else if (param == "pulseWidth")
             {
                 // The width's range is 98 %, the Position's 100 %, and a 1 % wider pulse is 1 / 0.48 % of Position.

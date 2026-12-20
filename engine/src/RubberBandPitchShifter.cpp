@@ -16,14 +16,14 @@ class RubberBandShifter final : public PitchShifter
 {
 public:
     explicit RubberBandShifter (RB::Options chosen)
-        : options (chosen)
+        : m_options (chosen)
     {
     }
 
     [[nodiscard]] juce::String identity() const override
     {
         return "rubberband " + juce::String (RUBBERBAND_VERSION) + " shift options "
-               + juce::String::toHexString (static_cast<int> (options));
+               + juce::String::toHexString (static_cast<int> (m_options));
     }
 
     [[nodiscard]] juce::AudioBuffer<float> render (const juce::AudioBuffer<float>& input, double sampleRate,
@@ -54,7 +54,7 @@ public:
             return ratio[i] + (ratio[i + 1] - ratio[i]) * f;
         };
 
-        RB shifter (static_cast<size_t> (sampleRate), channels, options);
+        RB shifter (static_cast<size_t> (sampleRate), channels, m_options);
         shifter.setMaxProcessSize (blockFrames);
         shifter.setPitchScale (ratioAt (0.0));
 
@@ -137,7 +137,7 @@ public:
     }
 
 private:
-    RB::Options options;
+    RB::Options m_options;
 };
 } // namespace
 

@@ -88,7 +88,10 @@ TEST_CASE ("SVF: fromBiquad realises the biquad it is given", "[drums][svf]")
 
     const auto svf = SvfCoefficients::fromBiquad (b0, b1, b2, a1, a2);
     SvfState state;
-    double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+    double x1 = 0.0;
+    double x2 = 0.0;
+    double y1 = 0.0;
+    double y2 = 0.0;
 
     for (int n = 0; n < 2000; ++n)
     {

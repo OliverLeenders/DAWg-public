@@ -388,7 +388,9 @@ namespace
     juce::MemoryOutputStream block;
     REQUIRE (juce::Base64::convertFromBase64 (block, text.toString()));
     std::vector<float> samples (block.getDataSize() / sizeof (float));
-    std::memcpy (samples.data(), block.getData(), samples.size() * sizeof (float));
+    if (! samples.empty()) // memcpy takes no null pointer, even for nothing
+        std::memcpy (samples.data(), block.getData(), samples.size() * sizeof (float));
+
     return samples;
 }
 } // namespace
@@ -434,7 +436,7 @@ TEST_CASE ("the Spectrogram node passes its input through and gives its panel co
     const auto last = bytes.end() - 512;
     const auto loudest = std::max_element (last, bytes.end());
     const auto grid = gridFor ({ .sampleRate = sampleRate, .fftOrder = 12 });
-    CHECK (std::abs (static_cast<double> (std::distance (last, loudest)) - grid->rowOf (1000.0)) <= 1.0);
+    CHECK (std::abs (static_cast<double> (loudest - last) - grid->rowOf (1000.0)) <= 1.0);
     CHECK (*loudest > 220);
 
     // Speeds past the finest columns only stretch the picture (S11).
@@ -489,7 +491,8 @@ TEST_CASE ("the Spectrogram node never allocates while processing", "[spectrogra
     std::vector<float> left (blockSize, 0.25f);
     std::vector<float> right (blockSize, 0.25f);
     const std::array<AudioInput, 1> inputs { AudioInput { left.data(), right.data() } };
-    std::vector<float> outLeft (blockSize), outRight (blockSize);
+    std::vector<float> outLeft (blockSize);
+    std::vector<float> outRight (blockSize);
     const std::array<AudioOutput, 1> outputs { AudioOutput { outLeft.data(), outRight.data() } };
     ProcessContext context;
     context.numSamples = blockSize;

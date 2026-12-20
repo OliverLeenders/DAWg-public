@@ -79,7 +79,7 @@ constexpr double shapeMedianSeconds = 0.09; // a median keeps a monotonic scoop 
     std::vector<double> sums (values.size() + 1, 0.0);
 
     for (int i = 0; i < count; ++i)
-        sums[static_cast<size_t> (i + 1)] = sums[static_cast<size_t> (i)] + values[static_cast<size_t> (i)];
+        sums[static_cast<size_t> (i) + 1] = sums[static_cast<size_t> (i)] + values[static_cast<size_t> (i)];
 
     std::vector<double> result (values.size());
 
@@ -213,9 +213,9 @@ struct Vibrato
 
         for (auto k = previous + 1; k < i; ++k)
         {
-            const auto a =
-                previous >= 0 ? dev[static_cast<size_t> (previous)] : (i < count ? dev[static_cast<size_t> (i)] : 0.0);
-            const auto b = i < count ? dev[static_cast<size_t> (i)] : a;
+            const auto next = i < count ? dev[static_cast<size_t> (i)] : 0.0;
+            const auto a = previous >= 0 ? dev[static_cast<size_t> (previous)] : next;
+            const auto b = i < count ? next : a;
             dev[static_cast<size_t> (k)] = previous >= 0 ? a + (b - a) * (k - previous) / (i - previous) : b;
         }
 
@@ -246,7 +246,7 @@ struct Vibrato
     {
         auto sum = 0.0;
         for (auto i = 0; i + lag < count; ++i)
-            sum += band[static_cast<size_t> (i)] * band[static_cast<size_t> (i + lag)];
+            sum += band[static_cast<size_t> (i)] * band[static_cast<size_t> (i) + static_cast<size_t> (lag)];
         return sum / (count - lag);
     };
 
@@ -312,9 +312,9 @@ struct Vibrato
     {
         const auto here = smooth[static_cast<size_t> (i)];
 
-        if (here > smooth[static_cast<size_t> (i - 1)] && here >= smooth[static_cast<size_t> (i + 1)])
+        if (here > smooth[static_cast<size_t> (i) - 1] && here >= smooth[static_cast<size_t> (i) + 1])
             peaks.push_back (i);
-        else if (here < smooth[static_cast<size_t> (i - 1)] && here <= smooth[static_cast<size_t> (i + 1)])
+        else if (here < smooth[static_cast<size_t> (i) - 1] && here <= smooth[static_cast<size_t> (i) + 1])
             troughs.push_back (i);
     }
 
@@ -396,6 +396,7 @@ struct SmoothFit
 [[nodiscard]] SmoothFit refineValues (const std::vector<Sample>& samples, const std::vector<size_t>& nodes)
 {
     std::vector<double> values;
+    values.reserve (nodes.size());
 
     for (const auto node : nodes)
         values.push_back (samples[node].value);
@@ -431,6 +432,7 @@ struct SmoothFit
 [[nodiscard]] SmoothFit fitSmooth (const std::vector<Sample>& samples, double tolerance)
 {
     std::vector<std::pair<double, double>> points;
+    points.reserve (samples.size());
 
     for (const auto& s : samples)
         points.emplace_back (static_cast<double> (s.time), s.value);
@@ -605,7 +607,7 @@ PitchTrack decodePitch (const PitchSalience& salience, float threshold, const st
     // normalised probabilities: a steady voiced frame and a steady unvoiced one cost about the same, so the
     // observations decide.
     const auto unvoiced = bins;
-    const auto states = static_cast<size_t> (bins + 1);
+    const auto states = static_cast<size_t> (bins) + 1;
     const auto logStay = std::log (1.0 - switchProbability);
     const auto logSwitch = std::log (switchProbability);
     std::array<double, maxStepBins + 1> logStep {};
@@ -891,7 +893,9 @@ std::vector<DetectedPitchNote> findPitchNotes (const PitchTrack& track, const st
             spans.erase (spans.begin() + static_cast<std::ptrdiff_t> (s + 1));
         }
         else
+        {
             ++s;
+        }
     }
 
     std::vector<DetectedPitchNote> notes;

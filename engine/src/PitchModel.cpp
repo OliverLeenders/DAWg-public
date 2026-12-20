@@ -67,15 +67,21 @@ enum class Kind
     fcpe,
 };
 
+[[nodiscard]] float thresholdOf (Kind kind, const juce::File& file)
+{
+    if (kind == Kind::fcpe)
+        return fcpeThreshold;
+
+    return file.getFileName().containsIgnoreCase ("tiny") ? crepeTinyThreshold : crepeThreshold;
+}
+
 class OnnxPitchModel final : public PitchModel
 {
 public:
     OnnxPitchModel (const juce::File& file, Kind kind, Ort::Session session, std::string input, std::string output)
         : m_kind (kind),
           m_identity (file.getFileNameWithoutExtension() + ":" + hashOf (file)),
-          m_threshold (kind == Kind::fcpe                               ? fcpeThreshold
-                       : file.getFileName().containsIgnoreCase ("tiny") ? crepeTinyThreshold
-                                                                        : crepeThreshold),
+          m_threshold (thresholdOf (kind, file)),
           m_session (std::move (session)),
           m_input (std::move (input)),
           m_output (std::move (output))
@@ -261,9 +267,13 @@ std::unique_ptr<PitchModel> loadPitchModel (const juce::File& file, juce::String
         Kind kind;
 
         if (input == "frames")
+        {
             kind = Kind::crepe;
+        }
         else if (input == "audio")
+        {
             kind = Kind::fcpe;
+        }
         else
         {
             error = "Unknown pitch model (input \"" + juce::String (input) + "\"): " + file.getFileName();

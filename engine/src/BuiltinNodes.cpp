@@ -26,7 +26,6 @@ namespace
 
 constexpr std::array<PortInfo, 1> stereoPort { { { PortType::audio, "Audio" } } };
 constexpr std::array<PortInfo, 1> eventPort { { { PortType::events, "Notes" } } };
-constexpr auto stereoModPorts = withModulationInputs (stereoPort);
 
 // A port that is mono when everything feeding the node is (docs/design/mono-ports.md, MP1).
 constexpr std::array<PortInfo, 1> adaptivePort { { { PortType::audio, "Audio", adaptiveChannels } } };

@@ -132,7 +132,7 @@ private:
     void importSfz (const juce::File& patch, ObjectId trackId, ObjectId nodeId);
     void importImpulse (juce::File file, ObjectId trackId, ObjectId nodeId);
     void importWavetable (juce::File file, ObjectId trackId, ObjectId nodeId);
-    void importNodeFile (juce::File file, ObjectId trackId, ObjectId nodeId, juce::Array<juce::var> after);
+    void importNodeFile (juce::File file, ObjectId trackId, ObjectId nodeId, const juce::Array<juce::var>& after);
     void locateMissing (ObjectId fileId);
     void registerRecordHandlers();
     void registerExplorerHandlers();
@@ -187,7 +187,7 @@ private:
     // Automation (docs/design/phase10-automation.md; AutomationControl.cpp).
     struct AutomationCapture;
     void registerAutomationHandlers();
-    void touchAutomation (ObjectId trackId, const AutomationTarget& target, bool touching);
+    void touchAutomation (ObjectId trackId, const AutomationTarget& touched, bool touching);
     void touchAutomationFromMidi (ObjectId trackId, const AutomationTarget& target);
     void syncAutomationOverrides();
     [[nodiscard]] double manualAutomationValue (const Track& track, const AutomationTarget& target) const;

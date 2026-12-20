@@ -260,7 +260,10 @@ using NoteSourceFactory = std::function<std::vector<Node*> (const GraphNode&)>;
 // so it recompiles; which channel it is doesn't.
 [[nodiscard]] int inputWidth (const Track& track) noexcept
 {
-    return track.inputChannel < 0 ? 0 : (track.inputStereo ? 2 : 1);
+    if (track.inputChannel < 0)
+        return 0;
+
+    return track.inputStereo ? 2 : 1;
 }
 
 [[nodiscard]] bool sameStructure (const Track& a, const Track& b)
@@ -712,7 +715,8 @@ private:
             {
                 // A source has nothing to grow its width from: stereo unless it answers mono itself (MP15).
                 const auto answer = m_sourceWidths != nullptr ? m_sourceWidths (node) : 0;
-                m_widths[node.id] = answer != 0 ? std::clamp (answer, 1, 2) : (descriptor->inputs.empty() ? 2 : 1);
+                const auto unanswered = descriptor->inputs.empty() ? 2 : 1;
+                m_widths[node.id] = answer != 0 ? std::clamp (answer, 1, 2) : unanswered;
             }
         }
 
@@ -820,10 +824,12 @@ private:
     {
         const auto deciding = m_deciding.find (nodeId);
         const auto index = m_graph.indexOfNode (nodeId);
-        const auto* descriptor =
-            deciding != m_deciding.end()
-                ? &deciding->second->descriptor()
-                : (index >= 0 ? m_registry.find (m_graph.nodes[static_cast<size_t> (index)].type) : nullptr);
+        const NodeDescriptor* descriptor = nullptr;
+
+        if (deciding != m_deciding.end())
+            descriptor = &deciding->second->descriptor();
+        else if (index >= 0)
+            descriptor = m_registry.find (m_graph.nodes[static_cast<size_t> (index)].type);
 
         if (descriptor == nullptr || port < 0)
             return 2;
@@ -1307,7 +1313,7 @@ private:
         {
             step.inputSlots.push_back (silenceSlot);
         }
-        else if (sources.size() == 1 && ! (width == 1 && sources[0].second == 2) && ! (sink && sources[0].second == 1))
+        else if (sources.size() == 1 && (width != 1 || sources[0].second != 2) && (! sink || sources[0].second != 1))
         {
             step.inputSlots.push_back (sources[0].first);
 

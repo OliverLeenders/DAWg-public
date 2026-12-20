@@ -121,7 +121,7 @@ constexpr int firstDrumKey = 36;     // drums take keys from a kick's
     const auto frames = audio.getNumSamples();
     const auto channels = std::max (1, audio.getNumChannels());
     std::vector<double> result;
-    result.reserve (static_cast<size_t> (frames / window + 1));
+    result.reserve (static_cast<size_t> (frames / window) + 1);
 
     for (int start = 0; start + window <= frames; start += window)
     {
@@ -561,6 +561,7 @@ void evenOutSeries (std::vector<Sound>& sounds)
 
     std::ranges::sort (series, {}, &std::pair<int, Sound*>::first);
     std::vector<SampleSlice> run;
+    run.reserve (series.size());
 
     for (const auto& [number, sound] : series)
         run.push_back (sound->slice);
@@ -683,7 +684,7 @@ std::optional<std::vector<PlannedZone>> planSampleZones (const std::vector<Sampl
 
         // What the file stores goes first: its root key exactly, else a note its title names (SM5a). A stored middle C
         // against a different note in the name is the default many recorders write, so the name wins then.
-        const auto stored = files[f].storedKey >= 0 && ! (files[f].storedKey == 60 && name.key >= 0 && name.key != 60);
+        const auto stored = files[f].storedKey >= 0 && (files[f].storedKey != 60 || name.key < 0 || name.key == 60);
 
         if (stored)
             name.key = std::clamp (files[f].storedKey, 0, 127);

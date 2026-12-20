@@ -38,12 +38,12 @@ struct PortInfo
     /**
         What the port carries.
     */
-    PortType type;
+    PortType type = PortType::audio;
 
     /**
         Display name.
     */
-    const char* name;
+    const char* name = nullptr;
 
     /**
         Audio ports: 1 (mono), 2 (stereo) or adaptiveChannels (docs/design/mono-ports.md, MP1). An adaptive port is

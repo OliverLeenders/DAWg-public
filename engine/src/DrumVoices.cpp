@@ -749,7 +749,7 @@ float DrumVoice::sines (size_t from, size_t to, double sweepRatio) noexcept
 
 // A soft clip scaled so a full-scale input stays at full scale. The kick's body is a low sine, whose harmonics stay
 // far below Nyquist, so it needs neither anti-aliasing nor oversampling.
-float DrumVoice::drive (float x) noexcept
+float DrumVoice::drive (float x) const noexcept
 {
     return m_driveGain <= 1.0f ? x : softClip (x * m_driveGain) * m_driveNorm;
 }

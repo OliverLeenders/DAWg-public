@@ -1,8 +1,10 @@
 # The clean-room reverb (README.md): its code is copied unchanged, so the DAWg checks it doesn't follow are off here
-# instead of being fixed in the copy. Its tail's inner loop is one function on purpose (per-sample code). All other
-# checks still apply.
+# instead of being fixed in the copy. Its tail's inner loop is one function on purpose (per-sample code), with scratch
+# arrays left unset until they are filled. All other checks still apply.
 InheritParentConfig: true
 Checks: >
+  -cppcoreguidelines-pro-type-member-init,
+  -readability-container-data-pointer,
   -readability-function-cognitive-complexity,
   -readability-identifier-naming,
   -readability-isolate-declaration,

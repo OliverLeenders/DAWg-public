@@ -335,7 +335,7 @@ TEST_CASE ("a component's cables flatten to direct ones", "[component]")
         return flattenComponents (graph);
     };
 
-    const auto has = [] (const TrackGraph& graph, Connection cable)
+    const auto has = [] (const TrackGraph& graph, const Connection& cable)
     { return std::ranges::find (graph.connections, cable) != graph.connections.end(); };
 
     SECTION ("a wire straight through is a plain cable, from each source to each target")
@@ -1044,7 +1044,7 @@ TEST_CASE ("a component's ports can be added, named and removed", "[component][c
         edited.connect (eq, 0, edited.box, 1);
         edited.connect (eq, 0, edited.box, 2);
 
-        const auto cabled = [&] (Connection cable)
+        const auto cabled = [&] (const Connection& cable)
         {
             const auto& cables = edited.track().graph.connections;
             return std::ranges::find (cables, cable) != cables.end();

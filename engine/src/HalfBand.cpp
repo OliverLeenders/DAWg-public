@@ -21,7 +21,7 @@ static_assert (Lanes::size() == 4, "a half-band runs four chains in one register
 
 [[nodiscard]] forcedinline std::array<float, 4> JUCE_VECTOR_CALLTYPE store (Lanes lanes) noexcept
 {
-    alignas (16) std::array<float, 4> aligned;
+    alignas (16) std::array<float, 4> aligned {};
     lanes.copyToRawArray (aligned.data());
     return aligned;
 }
@@ -57,6 +57,8 @@ HalfBand::HalfBand (float transitionWidth, float stopbandDb)
         juce::dsp::FilterDesign<float>::designIIRLowpassHalfBandPolyphaseAllpassMethod (transitionWidth, stopbandDb);
     std::vector<float> direct;
     std::vector<float> delayed;
+    direct.reserve (static_cast<size_t> (design.directPath.size()));
+    delayed.reserve (static_cast<size_t> (design.delayedPath.size()));
 
     for (int i = 0; i < design.directPath.size(); ++i)
         direct.push_back (design.directPath.getObjectPointer (i)->coefficients[0]);

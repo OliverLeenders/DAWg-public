@@ -113,8 +113,8 @@ float mapLinkValue (const LinkMapping& mapping, const ParamInfo* source, const P
     {
         const auto x = toDomain (LinkDomain::normalised, source, value);
         const auto width = mapping.inMax - mapping.inMin;
-        const auto t = std::abs (width) > 1.0e-9 ? std::clamp ((x - mapping.inMin) / width, 0.0, 1.0)
-                                                 : (x >= mapping.inMin ? 1.0 : 0.0);
+        const auto step = x >= mapping.inMin ? 1.0 : 0.0; // of a range with no width
+        const auto t = std::abs (width) > 1.0e-9 ? std::clamp ((x - mapping.inMin) / width, 0.0, 1.0) : step;
         const auto y = mapping.outMin + (mapping.outMax - mapping.outMin) * shapeAt (mapping.curve, t);
         return fromDomain (LinkDomain::normalised, target, y);
     }

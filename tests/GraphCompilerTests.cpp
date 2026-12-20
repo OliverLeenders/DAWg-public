@@ -71,13 +71,13 @@ private:
     std::unique_ptr<Node> m_delay;
 };
 
-// A modulation source: 0.25 plus a ramp up by 1 over a block, or only 0.25 when `ramp` is off.
-template <bool ramp>
+// A modulation source: 0.25 plus a ramp up by 1 over a block, or only 0.25 when `Ramp` is off.
+template <bool Ramp>
 class LevelNode final : public Node
 {
 public:
     static constexpr std::array<PortInfo, 1> output { { { PortType::modulation, "Mod", 1 } } };
-    static inline const NodeDescriptor descriptor { ramp ? "test.ramp" : "test.level", "Level", {}, output, {} };
+    static inline const NodeDescriptor descriptor { Ramp ? "test.ramp" : "test.level", "Level", {}, output, {} };
 
     LevelNode()
         : Node (descriptor)
@@ -90,7 +90,7 @@ public:
     {
         for (auto* channel : context.audioOutputs[0])
             for (int i = 0; i < context.numSamples; ++i)
-                channel[i] = 0.25f + (ramp ? static_cast<float> (i) / static_cast<float> (blockSize) : 0.0f);
+                channel[i] = 0.25f + (Ramp ? static_cast<float> (i) / static_cast<float> (blockSize) : 0.0f);
     }
 };
 
@@ -828,7 +828,13 @@ public:
     {
         const auto in = layouts.getMainInputChannels();
         const auto out = layouts.getMainOutputChannels();
-        const auto bit = in == 1 && out == 1 ? 1 : in == 1 && out == 2 ? 2 : in == 2 && out == 2 ? 4 : 0;
+        auto bit = 0;
+
+        if (in == 1 && (out == 1 || out == 2))
+            bit = out;
+        else if (in == 2 && out == 2)
+            bit = 4;
+
         return (m_accepted & bit) != 0;
     }
 

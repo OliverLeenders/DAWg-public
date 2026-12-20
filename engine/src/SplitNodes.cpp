@@ -112,8 +112,8 @@ public:
     {
         m_bank.reset();
 
-        if (m_linear != nullptr)
-            m_linear->reset();
+        if (auto* linear = m_linear.get())
+            linear->reset();
 
         m_snap = true;
     }

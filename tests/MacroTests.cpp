@@ -428,6 +428,7 @@ TEST_CASE ("a macro reaches a parameter inside a component", "[macros][engine][c
     const auto feed =
         std::ranges::find_if (track.graph.connections, [&] (const Connection& c) { return c.toNode == rig.gainId; });
     REQUIRE (feed != track.graph.connections.end());
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): the edits below replace the graph it is in.
     const auto from = *feed;
     rig.edit ("disconnect", { { "fromNode", from.fromNode },
                               { "fromPort", from.fromPort },

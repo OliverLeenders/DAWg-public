@@ -598,7 +598,7 @@ using PortLevels = std::array<std::pair<float, float>, maxPluginOutputs>;
 {
     constexpr int n = 64;
     std::vector<std::vector<float>> channels (2 * maxPluginOutputs, std::vector<float> (n, -1.0f));
-    std::array<AudioOutput, maxPluginOutputs> outputs;
+    std::array<AudioOutput, maxPluginOutputs> outputs {};
 
     for (size_t port = 0; port < outputs.size(); ++port)
         outputs[port] = { channels[2 * port].data(), channels[2 * port + 1].data() };

@@ -1250,7 +1250,7 @@ private:
     }
 
     // Reads the parameter list again where it changed: only while nothing uses it, before the first prepare.
-    void refreshParameterList()
+    void refreshParameterList() override
     {
         const auto* params = extension<clap_plugin_params_t> (CLAP_EXT_PARAMS);
 

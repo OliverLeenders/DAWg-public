@@ -1,6 +1,7 @@
 // Pitch detection for pitch correction (docs/design/pitch-correction.md, section 3).
 
 #include "dawg/PitchAnalysis.h"
+#include "dawg/VarUtils.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -427,14 +428,14 @@ TEST_CASE ("pitch analysis tool", "[.][pitch-tool]")
             [[maybe_unused]] const auto found = findPitchNotes (analysis.track, onsets);
             const auto notesSeconds =
                 std::chrono::duration<double> (std::chrono::steady_clock::now() - notesBegan).count();
-            std::cout << "decode " << decodeSeconds << " onsets " << onsetSeconds << " notes " << notesSeconds
-                      << std::endl;
+            std::cout << "decode " << decodeSeconds << " onsets " << onsetSeconds << " notes " << notesSeconds << '\n'
+                      << std::flush;
             const auto length = audio.getNumSamples() / reader->sampleRate;
 
             std::cout << file.getFileName() << " (" << length << " s), " << modelName << ": " << seconds
                       << " s (the model " << modelSeconds << " s), " << analysis.notes.size() << " notes\n";
 
-            auto* json = new juce::DynamicObject();
+            const auto json = newObject();
             json->setProperty ("file", file.getFullPathName());
             json->setProperty ("analyser", analysis.analyser);
             json->setProperty ("seconds", seconds);
@@ -442,7 +443,9 @@ TEST_CASE ("pitch analysis tool", "[.][pitch-tool]")
             json->setProperty ("hopSeconds", analysis.track.hopSeconds);
             json->setProperty ("startSeconds", analysis.track.startSeconds);
 
-            juce::Array<juce::var> pitch, voiced, level;
+            juce::Array<juce::var> pitch;
+            juce::Array<juce::var> voiced;
+            juce::Array<juce::var> level;
             for (size_t i = 0; i < analysis.track.size(); ++i)
             {
                 pitch.add (analysis.track.voiced (i) ? juce::var (analysis.track.pitch[i]) : juce::var());
@@ -456,7 +459,7 @@ TEST_CASE ("pitch analysis tool", "[.][pitch-tool]")
             juce::Array<juce::var> notes;
             for (const auto& note : analysis.notes)
             {
-                auto* n = new juce::DynamicObject();
+                const auto n = newObject();
                 n->setProperty ("leadStart", note.leadStart);
                 n->setProperty ("start", note.start);
                 n->setProperty ("end", note.end);
@@ -467,18 +470,17 @@ TEST_CASE ("pitch analysis tool", "[.][pitch-tool]")
                 juce::Array<juce::var> shape;
                 for (const auto& point : note.shape)
                 {
-                    auto* p = new juce::DynamicObject();
+                    const auto p = newObject();
                     p->setProperty ("time", point.time);
                     p->setProperty ("value", point.value);
-                    p->setProperty ("shape", point.shape == CurveShape::smooth ? "smooth"
-                                             : point.shape == CurveShape::free ? "free"
-                                                                               : "linear");
+                    const auto* const freeOrLinear = point.shape == CurveShape::free ? "free" : "linear";
+                    p->setProperty ("shape", point.shape == CurveShape::smooth ? "smooth" : freeOrLinear);
                     p->setProperty ("handleTime", point.handleTime);
                     p->setProperty ("handleValue", point.handleValue);
-                    shape.add (juce::var (p));
+                    shape.add (juce::var (p.get()));
                 }
                 n->setProperty ("shape", shape);
-                notes.add (juce::var (n));
+                notes.add (juce::var (n.get()));
             }
             json->setProperty ("notes", notes);
 
@@ -487,7 +489,7 @@ TEST_CASE ("pitch analysis tool", "[.][pitch-tool]")
             const auto out =
                 outputFolder.isEmpty() ? file.getSiblingFile (name) : juce::File (outputFolder).getChildFile (name);
             out.getParentDirectory().createDirectory();
-            out.replaceWithText (juce::JSON::toString (juce::var (json)));
+            out.replaceWithText (juce::JSON::toString (juce::var (json.get())));
         }
     }
 }

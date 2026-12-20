@@ -1655,6 +1655,7 @@ void MainComponent::importSamples (std::vector<juce::File> files, ObjectId track
             if (mapped)
             {
                 std::vector<SampleToMap> sounds;
+                sounds.reserve (imported.size());
 
                 for (const auto& file : imported)
                     sounds.push_back (
@@ -1726,7 +1727,7 @@ void MainComponent::importSfz (const juce::File& patchFile, ObjectId trackId, Ob
 
     m_audio->importFiles (
         std::move (samples),
-        [this, trackId, nodeId, patch = std::move (patch), name = patchFile.getFileName()] (
+        [this, trackId, nodeId, sfz = std::move (patch), name = patchFile.getFileName()] (
             const std::vector<AudioLibrary::Imported>& imported, const juce::StringArray& failed)
         {
             if (! failed.isEmpty())
@@ -1747,7 +1748,7 @@ void MainComponent::importSfz (const juce::File& patchFile, ObjectId trackId, Ob
 
             juce::Array<juce::var> zones;
 
-            for (const auto& region : patch.regions)
+            for (const auto& region : sfz.regions)
             {
                 const auto found = index.find (region.sample.getFullPathName());
 
@@ -1769,19 +1770,19 @@ void MainComponent::importSfz (const juce::File& patchFile, ObjectId trackId, Ob
                     makeObject (
                         { { "trackId", trackId }, { "nodeId", nodeId }, { "files", list }, { "zones", zones } }) } }));
 
-            if (patch.randomTakes)
+            if (sfz.randomTakes)
                 commands.add (makeObject ({ { "command", "setNodeParam" },
                                             { "args", makeObject ({ { "trackId", trackId },
                                                                     { "nodeId", nodeId },
                                                                     { "param", "takes" },
                                                                     { "value", 1.0 } }) } }));
 
-            if (patch.velocityTracking >= 0.0)
+            if (sfz.velocityTracking >= 0.0)
                 commands.add (makeObject ({ { "command", "setNodeParam" },
                                             { "args", makeObject ({ { "trackId", trackId },
                                                                     { "nodeId", nodeId },
                                                                     { "param", "velocity" },
-                                                                    { "value", patch.velocityTracking } }) } }));
+                                                                    { "value", sfz.velocityTracking } }) } }));
 
             const auto args = makeObject ({ { "label", "Add " + name }, { "commands", commands } });
 
@@ -1794,15 +1795,15 @@ void MainComponent::importSfz (const juce::File& patchFile, ObjectId trackId, Ob
             // What came in, and what didn't (SF6).
             auto hint = juce::String (zones.size()) + " zones from " + name;
 
-            if (patch.skipped > 0)
-                hint << "; " << patch.skipped << (patch.skipped == 1 ? " region" : " regions")
+            if (sfz.skipped > 0)
+                hint << "; " << sfz.skipped << (sfz.skipped == 1 ? " region" : " regions")
                      << " left out (release triggers or missing samples)";
 
-            if (! patch.ignored.isEmpty())
+            if (! sfz.ignored.isEmpty())
             {
-                auto shown = patch.ignored;
+                auto shown = sfz.ignored;
                 shown.removeRange (6, shown.size());
-                hint << "; not used: " << shown.joinIntoString (", ") << (patch.ignored.size() > 6 ? "…" : "");
+                hint << "; not used: " << shown.joinIntoString (", ") << (sfz.ignored.size() > 6 ? "…" : "");
             }
 
             m_bridge.emit ("dawg_hint", hint);
@@ -1887,10 +1888,11 @@ void MainComponent::importWavetable (juce::File file, ObjectId trackId, ObjectId
                                                          { "value", static_cast<int> (index) } }) } }));
     }
 
-    importNodeFile (std::move (file), trackId, nodeId, std::move (after));
+    importNodeFile (std::move (file), trackId, nodeId, after);
 }
 
-void MainComponent::importNodeFile (juce::File file, ObjectId trackId, ObjectId nodeId, juce::Array<juce::var> after)
+void MainComponent::importNodeFile (juce::File file, ObjectId trackId, ObjectId nodeId,
+                                    const juce::Array<juce::var>& after)
 {
     m_audio->importFiles (
         { std::move (file) },

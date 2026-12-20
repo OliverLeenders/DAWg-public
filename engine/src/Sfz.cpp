@@ -1,5 +1,7 @@
 #include "dawg/Sfz.h"
 
+#include "dawg/VarUtils.h"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -48,7 +50,7 @@ enum class Level
     juce::String result;
     auto inBlock = false;
 
-    for (auto line : juce::StringArray::fromLines (text))
+    for (const auto& line : juce::StringArray::fromLines (text))
     {
         // Comments: /* */ across lines, // to the end of one.
         juce::String kept;
@@ -167,7 +169,7 @@ void readLine (const juce::String& line, const std::function<void (const juce::S
 
         const auto atWordStart = i == 0 || juce::CharacterFunctions::isWhitespace (line[i - 1]) || line[i - 1] == '>';
 
-        if (! atWordStart || ! (juce::CharacterFunctions::isLetterOrDigit (line[i]) || line[i] == '_'))
+        if (! atWordStart || (! juce::CharacterFunctions::isLetterOrDigit (line[i]) && line[i] != '_'))
             continue;
 
         auto j = i;
@@ -323,7 +325,7 @@ SfzPatch readSfz (const juce::String& text, const juce::File& folder,
         region.lowVelocity = region.lowVelocity <= 1 ? 0 : region.lowVelocity;
         region.highVelocity = std::clamp (static_cast<int> (number (opcodes, "hivel", 127)), region.lowVelocity, 127);
 
-        auto* fields = new juce::DynamicObject();
+        const auto fields = newObject();
         region.fields = fields;
         fields->setProperty ("rootKey", root);
         fields->setProperty ("lowKey", region.lowKey);
@@ -357,10 +359,13 @@ SfzPatch readSfz (const juce::String& text, const juce::File& folder,
             fields->setProperty ("pan", std::clamp (pan / 100.0, -1.0, 1.0));
 
         const auto* loopMode = find (opcodes, { "loop_mode", "loopmode" });
-        const auto mode = loopMode == nullptr              ? juce::String ("gate")
-                          : *loopMode == "one_shot"        ? juce::String ("oneShot")
-                          : loopMode->startsWith ("loop_") ? juce::String ("loop")
-                                                           : juce::String ("gate");
+        juce::String mode ("gate");
+
+        if (loopMode != nullptr && *loopMode == "one_shot")
+            mode = "oneShot";
+        else if (loopMode != nullptr && loopMode->startsWith ("loop_"))
+            mode = "loop";
+
         fields->setProperty ("mode", mode);
 
         if (mode == "loop")
