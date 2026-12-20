@@ -129,14 +129,23 @@ export interface Snap {
  * @param low    The value at the plot's bottom: 0 symmetric, -1 asymmetric.
  * @param inner  The plot's side in pixels, without its inset.
  * @param others The points that stay where they are.
+ * @param between The times the point may take: a dragged one stays between its neighbours.
  */
-export function snapPoint(time: number, value: number, low: number, inner: number, others: CurvePoint[]): Snap {
+export function snapPoint(
+  time: number,
+  value: number,
+  low: number,
+  inner: number,
+  others: CurvePoint[],
+  between: [number, number] = [0, cycle],
+): Snap {
+  time = Math.max(between[0], Math.min(between[1], time));
   const valueOn = (t: number) => low + (1 - low) * (t / cycle);
   const timeOn = (v: number) => Math.round(((v - low) / (1 - low)) * cycle);
   const dx = (t: number) => (Math.abs(t - time) / cycle) * inner;
   const dy = (v: number) => (Math.abs(v - value) / (1 - low)) * inner;
 
-  const free = { time: Math.round(Math.max(0, Math.min(cycle, time))), value: Math.max(low, Math.min(1, value)) };
+  const free = { time: Math.round(time), value: Math.max(low, Math.min(1, value)) };
   const columns = GRID.map((part) => part * cycle).filter((t) => dx(t) <= SNAP_PX);
   const rows = [...GRID.map((part) => low + part * (1 - low)), ...others.map((p) => p[1])].filter((v) => dy(v) <= SNAP_PX);
 
@@ -156,7 +165,7 @@ export function snapPoint(time: number, value: number, low: number, inner: numbe
   const distance = (s: Snap) => Math.hypot(dx(s.time), dy(s.value));
   const nearest = (snaps: Snap[]) =>
     snaps
-      .filter((s) => !taken.has(s.time) && dx(s.time) <= SNAP_PX && dy(s.value) <= SNAP_PX)
+      .filter((s) => s.time >= between[0] && s.time <= between[1] && !taken.has(s.time) && dx(s.time) <= SNAP_PX && dy(s.value) <= SNAP_PX)
       .sort((a, b) => distance(a) - distance(b))[0];
   return nearest(crossings) ?? nearest(lines) ?? free;
 }

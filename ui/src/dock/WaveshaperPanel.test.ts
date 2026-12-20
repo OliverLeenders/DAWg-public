@@ -205,4 +205,10 @@ describe('snapping a point of the drawn curve', () => {
     expect(at(0.51, 0.3, 0, onColumn).time).toBe(Math.round(0.51 * T));
     expect(at(0.99, 0.6).time).toBe(Math.round(0.99 * T));
   });
+
+  it('stays between the neighbours of a dragged point', () => {
+    const limits: [number, number] = [1, T * 0.6 - 1];
+    expect(snapPoint(T * 0.9, 0.9, 0, 160, others, limits)).toEqual({ time: T * 0.6 - 1, value: 0.9 });
+    expect(snapPoint(T * 0.9, 0.41, 0, 160, others, limits)).toMatchObject({ time: T * 0.6 - 1, value: 0.4, row: 0.4 });
+  });
 });

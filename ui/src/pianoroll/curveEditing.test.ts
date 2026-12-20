@@ -14,6 +14,7 @@ import {
   movePoints,
   pastePoints,
   pointsInRect,
+  ORDER_GAP,
   shiftPoints,
   type CurveMapping,
 } from './curveEditing';
@@ -382,5 +383,27 @@ describe('straightenSegment', () => {
     expect(straight[0]).toEqual([0, 0, 3, 0, 0.5, 0.5]);
     for (const t of [10, 40, 75]) expect(evaluateCurve(straight, t, 0)).toBeCloseTo(t / 100, 6);
     expect(straightenSegment(bent, 1)).toBe(bent);
+  });
+});
+
+describe('keeping the order of the points', () => {
+  const curve: CurvePoint[] = [[0, 0, 0, 0], [200, 0.5, 0, 0], [400, 0.2, 0, 0], [600, 0.8, 0, 0], [1000, 0, 0, 0]];
+  const ordered = { ...map, keepOrder: true };
+  const times = (points: CurvePoint[]) => points.map((p) => p[0]);
+
+  it('stops a dragged point short of its neighbours, on both sides', () => {
+    const right = movePoints(curve, [1], 1, 900, 50, ordered);
+    expect(times(right.points)).toEqual([0, 400 - ORDER_GAP, 400, 600, 1000]);
+    expect(right.indices).toEqual([1]);
+    expect(times(movePoints(curve, [2], 2, 10, 50, ordered).points)).toEqual([0, 200, 200 + ORDER_GAP, 600, 1000]);
+  });
+
+  it('stops a group where its first point reaches one that stays', () => {
+    expect(times(movePoints(curve, [1, 2], 1, 900, 50, ordered).points)).toEqual([0, 400 - ORDER_GAP, 600 - ORDER_GAP, 600, 1000]);
+    expect(times(movePoints(curve, [1, 3], 1, 900, 50, ordered).points)).toEqual([0, 400 - ORDER_GAP, 400, 800 - ORDER_GAP, 1000]);
+  });
+
+  it('lets points pass each other in the other lanes', () => {
+    expect(times(movePoints(curve, [1], 1, 900, 50, map).points)).toEqual([0, 400, 600, 900, 1000]);
   });
 });

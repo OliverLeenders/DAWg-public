@@ -9,6 +9,7 @@ import {
   handlePosition,
   handleTimeFor,
   hitCurve,
+  moveLimits,
   movePoints,
   type CurveMapping,
   type CurveTarget,
@@ -84,9 +85,11 @@ export function WaveshaperCurveEditor({
     maxTime: cycle,
     neutral: 0,
     anchorStart: symmetric,
+    keepOrder: true,
   };
 
-  const snapAt = (x: number, y: number, others: CurvePoint[]) => snapPoint(mapping.fromX(x), mapping.fromY(y), low, inner, others);
+  const snapAt = (x: number, y: number, others: CurvePoint[], between?: [number, number]) =>
+    snapPoint(mapping.fromX(x), mapping.fromY(y), low, inner, others, between);
 
   /** The mapping with the pointer held at a snapped position, so the position comes through exactly. */
   const held = (at: Snap): CurveMapping => ({ ...mapping, fromX: () => at.time, fromY: () => at.value });
@@ -160,10 +163,12 @@ export function WaveshaperCurveEditor({
           if (current.kind === 'bend') {
             preview.current = pinned(bendSegmentToPointer(points, current.target.segment, mapping, at.x, at.y, current.grab).points);
           } else {
-            // From the points as they were when the drag began: one passed on the way is still there afterwards.
+            // A point stops at its neighbours (keepOrder), so a drag never reorders the curve; it snaps between them.
             const { start, indices, target } = current;
             const free = e.ctrlKey || e.metaKey || (symmetric && target.index === 0);
-            const snap = free ? null : snapAt(at.x, at.y, start.filter((_, i) => !indices.includes(i)));
+            const [back, forward] = moveLimits(start, indices, mapping);
+            const from = start[target.index][0];
+            const snap = free ? null : snapAt(at.x, at.y, start.filter((_, i) => !indices.includes(i)), [from + back, from + forward]);
             const moved = movePoints(start, indices, target.index, at.x, at.y, snap ? held(snap) : mapping, true);
             // The move adds a difference to the value; at equal heights the segment between must be exactly flat.
             const point = moved.points[moved.indices[indices.indexOf(target.index)]];
