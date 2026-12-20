@@ -93,6 +93,13 @@ of 0.7 and the shelves within 0.4 dB (they were up to 4.7 and 6.4 dB off at 18 k
 at 18 kHz and 44.1 kHz is 2.5 dB off on its skirt, where the matched boost was 0.9 dB. The Filter without oversampling, the
 dynamics' key filters, the Bit Crusher's filters and the Convolution Reverb's cuts use the same design.
 
+**(C11) The hovered or dragged band shows its phase shift.** A dashed line in the band's colour, beside its own curve:
+what the band does to the phase, from its running filter's coefficients (`phases` in the EQ's response, in degrees). Zero is
+the 0 dB line; the edges are ±90° (±180° for a sharp shelf or tilt), and ±90° per 6 dB/octave for a pass filter, rounded up
+to 90, 180, 360 or 720, with the scale named on the right. The phase isn't wrapped, so a steep filter's has no jumps; only a
+notch's has, at its frequency. It is the running filter's own phase: a low-pass's turns back towards zero near Nyquist, where an analogue one's doesn't. There is no line for the bands together: it would cover the curve for something only of
+interest while a band is moved.
+
 **(C6) Several nodes can be watched.** `nodes.watch` takes a list, so the EQ's spectrum and the compressor's meters
 both run while the Channel view shows. Each node's analysis arrives keyed by `trackId:nodeId`.
 
@@ -130,7 +137,7 @@ both run while the Channel view shows. Each node's analysis arrives keyed by `tr
   between (a bell too when the band asked for is taken). A press near the 0 dB line and a drag adds one too: a bell
   in the middle and a shelf at those edges, whichever way it is dragged. The context menu adds any free band. A
   double-click on a handle bypasses the band or switches it back on; Delete or the handle's menu takes it out of use.
-  The hovered or dragged band shows its own curve and a tooltip with its name and values. HP and LP handles sit on
+  The hovered or dragged band shows its own curve, its phase shift (C11) and a tooltip with its name and values. HP and LP handles sit on
   the 0 dB line and move only in frequency; the wheel (one step per notch, also while the handle is held) or their
   menu sets their slope. The wheel or Alt with a vertical drag sets a bell's or shelf's Q. A handle's menu sets the
   band to Stereo, Mid or Side (C8); `nodes.response` then adds the side's curve (`side`, with `y` the mid's).

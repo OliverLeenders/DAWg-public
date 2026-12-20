@@ -742,11 +742,11 @@ namespace
     return static_cast<double> (curve["y"][best]);
 }
 
-// The same for one band's own curve, which shares the summed curve's x grid.
-[[nodiscard]] double bandCurveAt (const juce::var& curve, int band, double x)
+// The same for one band's own curve (or with "phases" its phase), which shares the summed curve's x grid.
+[[nodiscard]] double bandCurveAt (const juce::var& curve, int band, double x, const char* key = "bands")
 {
     const auto& xs = *curve["x"].getArray();
-    const auto& ys = *curve["bands"][band].getArray();
+    const auto& ys = *curve[key][band].getArray();
     int best = 0;
 
     for (int i = 1; i < xs.size(); ++i)
@@ -756,6 +756,44 @@ namespace
     return static_cast<double> (ys[best]);
 }
 } // namespace
+
+TEST_CASE ("the EQ's response has each band's phase shift, unwrapped", "[graph][panels]")
+{
+    const auto phaseOf = [] (double type, double slope, double gain, double frequency)
+    {
+        const auto curve = effectResponse (nodetype::eq,
+                                           { { "mid1Freq", 1000.0 },
+                                             { "mid1Used", 1.0 },
+                                             { "mid1Type", type },
+                                             { "mid1Slope", slope },
+                                             { "mid1Gain", gain },
+                                             { "mid1Q", 1.0 } },
+                                           sampleRate);
+        REQUIRE (curve["phases"].size() == 8);
+        return bandCurveAt (curve, 2, frequency, "phases");
+    };
+
+    // A bell leads below its frequency and lags above it, and its cut does the opposite.
+    CHECK_THAT (phaseOf (0.0, 0.0, 12.0, 1000.0), WithinAbs (0.0, 0.5));
+    CHECK (phaseOf (0.0, 0.0, 12.0, 700.0) > 25.0);
+    CHECK (phaseOf (0.0, 0.0, 12.0, 1400.0) < -25.0);
+    CHECK_THAT (phaseOf (0.0, 0.0, -12.0, 700.0), WithinAbs (-phaseOf (0.0, 0.0, 12.0, 700.0), 0.2));
+
+    // A pass filter is half way at its frequency: 45 degrees per 6 dB/octave, up to 360 without a wrap.
+    for (const auto slope : { 0.0, 1.0, 2.0, 3.0, 7.0 })
+    {
+        INFO ("slope " << slope);
+        const auto half = 45.0 * (slope + 1.0);
+        CHECK_THAT (phaseOf (4.0, slope, 0.0, 1000.0), WithinAbs (-half, 0.06 * half));
+        CHECK_THAT (phaseOf (3.0, slope, 0.0, 1000.0), WithinAbs (half, 0.06 * half));
+        CHECK_THAT (phaseOf (3.0, slope, 0.0, 20.0), WithinAbs (2.0 * half, 0.1 * half));
+    }
+
+    // A notch jumps from -90 to 90 degrees at its frequency.
+    CHECK_THAT (phaseOf (5.0, 0.0, 0.0, 1000.0), WithinAbs (0.0, 0.5));
+    CHECK (phaseOf (5.0, 0.0, 0.0, 930.0) < -70.0);
+    CHECK (phaseOf (5.0, 0.0, 0.0, 1070.0) > 70.0);
+}
 
 TEST_CASE ("response curves come from the coefficients the effects run", "[graph][panels]")
 {

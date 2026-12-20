@@ -170,6 +170,32 @@ export function drawCurve(
   }
 }
 
+/** A band's phase shift in degrees, as a dashed line about the 0 dB line with `range` at the top and bottom edges, and
+    its scale named on the right, halfway up and down. */
+export function drawPhase(
+  ctx: CanvasRenderingContext2D,
+  size: Size,
+  theme: Theme,
+  xs: number[],
+  degrees: number[],
+  range: number,
+  colour: string,
+) {
+  ctx.globalAlpha = 0.55;
+  ctx.setLineDash([4, 4]);
+  drawCurve(ctx, size, xs, degrees, range, colour, 1.25);
+  ctx.setLineDash([]);
+
+  ctx.globalAlpha = 0.8;
+  ctx.fillStyle = colour;
+  ctx.font = font(theme, 'xs');
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'top';
+  for (const at of [range / 2, -range / 2]) ctx.fillText(`${at > 0 ? '+' : ''}${at}°`, size.width - 3, dbToY(at, size.height, range) + 2);
+  ctx.textAlign = 'left';
+  ctx.globalAlpha = 1;
+}
+
 /** A round handle, filled when active. */
 export function drawHandle(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, colour: string, active: boolean, label?: string) {
   ctx.beginPath();

@@ -294,6 +294,25 @@ public:
     }
 
     /**
+        The phase shift in radians at an angular frequency, from the coefficients in use. Both polynomials have their
+        roots inside the unit circle or on it, so each one's angle stays within half a turn of zero and needs no
+        unwrapping.
+    */
+    [[nodiscard]] double phase (double w) const noexcept
+    {
+        const auto z1 = std::polar (1.0, -w);
+        const auto z2 = z1 * z1;
+        const auto numerator = m_b0 + m_b1 * z1 + m_b2 * z2;
+        const auto denominator = 1.0 + m_a1 * z1 + m_a2 * z2;
+
+        // At a notch's frequency the phase jumps by half a turn, from -90 to 90 degrees.
+        if (std::abs (numerator) < 1.0e-9)
+            return 0.0;
+
+        return std::arg (numerator) - std::arg (denominator);
+    }
+
+    /**
         Moves the state to mid and side (from left and right), or back. The filter is linear, so its state transforms
         like the signal: a section running on both channels carries on without a click when the domain changes.
     */
@@ -5603,6 +5622,29 @@ void tidyFrequencies (std::vector<double>& frequencies)
     return db;
 }
 
+// A band's phase shift in degrees at the frequencies, its running sections' together: a steep pass filter turns the
+// phase more than once round.
+[[nodiscard]] std::vector<double> bandPhaseDegrees (const EqNode::Sections& sections,
+                                                    const std::array<int, EqNode::passSections>& band,
+                                                    const std::vector<double>& frequencies, double sampleRate)
+{
+    std::vector<double> degrees (frequencies.size(), 0.0);
+
+    for (const auto section : band)
+    {
+        if (section < 0 || ! sections.active[static_cast<size_t> (section)])
+            continue;
+
+        for (size_t i = 0; i < frequencies.size(); ++i)
+        {
+            const auto w = 2.0 * pi * std::min (frequencies[i], 0.4999 * sampleRate) / sampleRate;
+            degrees[i] += sections.filters[static_cast<size_t> (section)].phase (w) * 180.0 / pi;
+        }
+    }
+
+    return degrees;
+}
+
 [[nodiscard]] juce::var eqResponse (const std::map<juce::String, double>& params, double sampleRate)
 {
     const auto values = valuesOf (eqParams, params);
@@ -5644,6 +5686,7 @@ void tidyFrequencies (std::vector<double>& frequencies)
     std::vector<double> mid (frequencies.size(), 0.0);
     std::vector<double> side (frequencies.size(), 0.0);
     juce::Array<juce::var> perBand;
+    juce::Array<juce::var> phases;
 
     // One curve per band (an HP or LP is its sections together); bands that don't run are flat.
     for (const auto& band : EqNode::bandSections)
@@ -5661,10 +5704,12 @@ void tidyFrequencies (std::vector<double>& frequencies)
         }
 
         perBand.add (toArray (db));
+        phases.add (toArray (bandPhaseDegrees (sections, band, frequencies, sampleRate), 10.0));
     }
 
     // With bands on the mid or the side only, y is the mid's curve and side the side's.
-    auto result = makeObject ({ { "x", toArray (frequencies) }, { "y", toArray (mid) }, { "bands", perBand } });
+    auto result = makeObject (
+        { { "x", toArray (frequencies) }, { "y", toArray (mid) }, { "bands", perBand }, { "phases", phases } });
 
     if (sections.midSide())
         result.getDynamicObject()->setProperty ("side", toArray (side));

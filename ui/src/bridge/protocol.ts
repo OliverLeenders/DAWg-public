@@ -571,6 +571,8 @@ export interface ResponseCurve {
   x: number[];
   y: number[];
   bands?: number[][];
+  /** Each EQ band's phase shift in degrees, unwrapped: a 48 dB/oct pass filter turns it by up to 720. */
+  phases?: number[][];
   /** The EQ with a band on the mid or the side only: the side's curve (y is then the mid's). */
   side?: number[];
 }

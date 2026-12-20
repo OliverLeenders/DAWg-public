@@ -6,7 +6,7 @@ import { formatParam, noteHint, parseParam } from '../graph/params';
 import type { ParamDescriptor } from '../bridge/protocol';
 import { useNodeAnalysis, useNodeDrag, useResponse } from './analysis';
 import type { PanelProps } from './panels';
-import { dbToY, drawCurve, drawFrequencyGrid, drawHandle, drawSpectrum, freqToX, xToFreq, yToDb } from './panelDraw';
+import { dbToY, drawCurve, drawFrequencyGrid, drawHandle, drawPhase, drawSpectrum, freqToX, xToFreq, yToDb } from './panelDraw';
 import { IconButton, Power } from '../ui/controls';
 import { Menu } from '../ui/overlays';
 
@@ -17,7 +17,7 @@ import { Menu } from '../ui/overlays';
 // those edges. The context menu adds any type. A double-click on a handle bypasses the band or switches it back on;
 // Delete or the handle's menu removes it, and the menu sets its type, channels and slope. The wheel or Alt with a
 // vertical drag sets Q; the wheel steps an HP's or LP's slope (6 to 48 dB/oct), also while its handle is held. The
-// hovered or dragged band shows its own curve and its values. A band filters both channels, or only the mid or the
+// hovered or dragged band shows its own curve, its phase shift as a dashed line and its values. A band filters both channels, or only the mid or the
 // side; a mid or side band's handle carries an M or S, and the panel then draws the mid's and the side's curves.
 
 const RANGE = 24; // dB above and below 0
@@ -65,6 +65,15 @@ const TYPE_NAMES: Record<BandType, string> = {
 const hasGain = (type: BandType) => type === 'bell' || type === 'lowShelf' || type === 'highShelf' || type === 'tilt';
 const hasSlope = (type: BandType) => type === 'hp' || type === 'lp';
 const hasQ = (type: BandType) => !hasSlope(type);
+
+/** The phase shift, in degrees, at the panel's top and bottom edges for a band: an HP or LP turns the phase by 90 per
+    6 dB/oct, wherever its frequency is, and a bell or notch by at most 90. A sharp shelf or tilt (a high Q) goes further,
+    so the phase itself counts too. Doubling steps, so the scale rarely changes while a band is moved. */
+export function phaseRange(type: BandType, slope: number, phase: number[]): number {
+  const full = hasSlope(type) ? 90 * (Math.round(slope) + 1) : 90;
+  const largest = phase.reduce((most, degrees) => Math.max(most, Math.abs(degrees)), full);
+  return 90 * Math.pow(2, Math.ceil(Math.log2(largest / 90)));
+}
 
 /** A band's parameters, by the ids of its first type (`id` is their prefix), and its colour: a cut's, or the nth
     band's (tokens.css, --eq-cut and --eq-band-n). */
@@ -171,8 +180,11 @@ export function EqPanel({ track, node, info }: PanelProps) {
     } else drawSpectrum(ctx, canvas.size, theme, spectrum);
     if (shown !== null && curve?.bands?.[shown] && isUsed(BANDS[shown]) && isOn(BANDS[shown])) {
       const mode = modeOf(BANDS[shown]);
+      const colour = mode === 0 ? bandColour(theme, BANDS[shown]) : modeColours[mode];
       ctx.globalAlpha = 0.6;
-      drawCurve(ctx, canvas.size, curve.x, curve.bands[shown], RANGE, mode === 0 ? bandColour(theme, BANDS[shown]) : modeColours[mode], 1.5, true);
+      drawCurve(ctx, canvas.size, curve.x, curve.bands[shown], RANGE, colour, 1.5, true);
+      const phase = curve.phases?.[shown];
+      if (phase) drawPhase(ctx, canvas.size, theme, curve.x, phase, phaseRange(typeOf(BANDS[shown]), value(param(BANDS[shown], 'Slope')), phase), colour);
       ctx.globalAlpha = 1;
     }
     if (curve?.side) {
