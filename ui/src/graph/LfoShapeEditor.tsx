@@ -92,7 +92,7 @@ export function LfoShapeEditor({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<
-    | { kind: 'points'; target: Extract<CurveTarget, { kind: 'point' }>; indices: number[]; moved: boolean }
+    | { kind: 'points'; start: CurvePoint[]; target: Extract<CurveTarget, { kind: 'point' }>; indices: number[]; moved: boolean }
     | { kind: 'bend'; target: Extract<CurveTarget, { kind: 'handle' }>; grab: { x: number; y: number } }
     | null
   >(null);
@@ -235,7 +235,7 @@ export function LfoShapeEditor({
           } else {
             const indices = e.shiftKey ? [...selected, target.index] : selected.has(target.index) ? [...selected] : [target.index];
             setSelected(new Set(indices));
-            drag.current = { kind: 'points', target, indices, moved: false };
+            drag.current = { kind: 'points', start: points, target, indices, moved: false };
           }
           svg.current?.setPointerCapture(e.pointerId);
         }}
@@ -247,7 +247,8 @@ export function LfoShapeEditor({
             const bent = bendSegmentToPointer(points, current.target.segment, mapping, at.x, at.y, current.grab);
             preview.current = bent.points;
           } else {
-            const moved = movePoints(points, current.indices, current.target.index, at.x, at.y, mapping, e.ctrlKey || e.metaKey);
+            // From the points as they were when the drag began: one passed on the way is still there afterwards.
+            const moved = movePoints(current.start, current.indices, current.target.index, at.x, at.y, mapping, e.ctrlKey || e.metaKey);
             preview.current = moved.points;
             setSelected(new Set(moved.indices));
             current.moved = true;
@@ -309,7 +310,7 @@ export function LfoShapeEditor({
               e.stopPropagation();
               const indices = e.shiftKey ? [...selected, index] : selected.has(index) ? [...selected] : [index];
               setSelected(new Set(indices));
-              drag.current = { kind: 'points', target: { kind: 'point', index }, indices, moved: false };
+              drag.current = { kind: 'points', start: points, target: { kind: 'point', index }, indices, moved: false };
               svg.current?.setPointerCapture(e.pointerId);
             }}
           />
