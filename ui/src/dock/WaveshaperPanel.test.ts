@@ -14,6 +14,7 @@ import {
   pinOrigin,
   plotSize,
   positiveHalf,
+  snapPoint,
   symmetricReach,
   SYMMETRIC_PRESETS,
   timeAt,
@@ -167,5 +168,41 @@ describe('the waveshaper level dot on the drawn curve', () => {
   it('hides for a quiet input', () => {
     expect(drawnDot({ input: 0.0001, shaperInput: 0.1, shaped: 0.1 }, false, 0.001)).toBeNull();
     expect(drawnDot(null, false, 0.001)).toBeNull();
+  });
+});
+
+describe('snapping a point of the drawn curve', () => {
+  const T = TICKS_PER_BEAT;
+  const others: CurvePoint[] = [[0, 0, 0, 0], [T * 0.6, 0.4, 0, 0], [T, 1, 0, 0]];
+  // A 160 px plot: the reach of 6 px is 0.0375 of it.
+  const at = (u: number, v: number, low = 0, rest = others) => snapPoint(u * T, v, low, 160, rest);
+
+  it('leaves a point away from every line where it is', () => {
+    expect(at(0.15, 0.62)).toEqual({ time: Math.round(0.15 * T), value: 0.62 });
+  });
+
+  it('takes a grid line, or the crossing of two', () => {
+    expect(at(0.26, 0.62)).toMatchObject({ time: T / 4, value: 0.62, column: T / 4 });
+    expect(at(0.26, 0.73)).toMatchObject({ time: T / 4, value: 0.75, column: T / 4, row: 0.75, diagonal: false });
+  });
+
+  it("takes another point's height exactly", () => {
+    expect(at(0.15, 0.415)).toMatchObject({ time: Math.round(0.15 * T), value: 0.4, row: 0.4 });
+  });
+
+  it('takes the neutral line, on both plots', () => {
+    const half = at(0.6 + 0.01, 0.6 + 0.03);
+    expect(half.diagonal).toBe(true);
+    expect(half.value).toBeCloseTo(half.time / T, 12);
+    const whole = at(0.36, inputAt(0.38 * T), -1);
+    expect(whole.diagonal).toBe(true);
+    expect(whole.value).toBeCloseTo(inputAt(whole.time), 12);
+    expect(at(0.5, 0.02, -1)).toMatchObject({ time: T / 2, value: 0, diagonal: true });
+  });
+
+  it("doesn't land on another point's time", () => {
+    const onColumn: CurvePoint[] = [[0, 0, 0, 0], [T / 2, 0.9, 0, 0], [T, 1, 0, 0]];
+    expect(at(0.51, 0.3, 0, onColumn).time).toBe(Math.round(0.51 * T));
+    expect(at(0.99, 0.6).time).toBe(Math.round(0.99 * T));
   });
 });

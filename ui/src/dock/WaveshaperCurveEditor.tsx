@@ -14,18 +14,20 @@ import {
   type CurveTarget,
   straightenSegment,
 } from '../pianoroll/curveEditing';
-import { drawnPoints, mirrored, pinOrigin, PLOT_PAD, positiveHalf } from './waveshaper';
+import { drawnPoints, mirrored, pinOrigin, PLOT_PAD, positiveHalf, snapPoint, type Snap } from './waveshaper';
 
 // The waveshaper's drawn curve (docs/design/waveshaper.md, S6, S12): an SVG over the panel's plot square, edited with
 // the LFO shape editor's gestures. The curve is f(u) for the shaper's input u from -1
 // to 1 (times 0..TICKS_PER_BEAT) and values -1..1; a commit dispatches setModulationShape, as the LFO's editor does.
 // Symmetric, the editor shows only the positive half (u and values 0..1) filling the square, with its first point
-// pinned at the origin, and a commit stores that half with its mirror image, so the whole curve always plays as drawn.
+// pinned at the origin. A point snaps to the grid, the other points' heights and the neutral line, each shown while it
+// holds the point; Ctrl/Cmd moves it freely. A commit stores that half with its mirror image, so the whole curve always plays as drawn.
 
 const cycle = TICKS_PER_BEAT;
 
 const HINT =
-  'Alt-click adds; drag moves; double-click deletes; drag a handle to bend; double-click a handle to straighten';
+  'Double-click adds a point, or deletes the one under it; drag moves it, snapping to the grid, the other points and the ' +
+  'neutral line (Ctrl: freely); drag a handle to bend; double-click a handle to straighten';
 
 export function WaveshaperCurveEditor({
   track,
@@ -43,11 +45,12 @@ export function WaveshaperCurveEditor({
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<
-    | { kind: 'points'; target: Extract<CurveTarget, { kind: 'point' }>; indices: number[]; moved: boolean }
+    | { kind: 'points'; start: CurvePoint[]; target: Extract<CurveTarget, { kind: 'point' }>; indices: number[]; moved: boolean }
     | { kind: 'bend'; target: Extract<CurveTarget, { kind: 'handle' }>; grab: { x: number; y: number } }
     | null
   >(null);
   const preview = useRef(points);
+  const [guides, setGuides] = useState<Snap | null>(null);
 
   useEffect(() => {
     const next = shown(node);
@@ -83,6 +86,17 @@ export function WaveshaperCurveEditor({
     anchorStart: symmetric,
   };
 
+  const snapAt = (x: number, y: number, others: CurvePoint[]) => snapPoint(mapping.fromX(x), mapping.fromY(y), low, inner, others);
+
+  /** The mapping with the pointer held at a snapped position, so the position comes through exactly. */
+  const held = (at: Snap): CurveMapping => ({ ...mapping, fromX: () => at.time, fromY: () => at.value });
+
+  const add = (at: { x: number; y: number }, free: boolean) => {
+    const added = addPoint(points, at.x, at.y, free ? mapping : held(snapAt(at.x, at.y, points)), free);
+    setSelected(new Set([added.index]));
+    commit(pinned(added.points));
+  };
+
   const position = (e: ReactPointerEvent<SVGElement> | ReactMouseEvent<SVGElement>) => {
     const rect = svg.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
@@ -93,6 +107,7 @@ export function WaveshaperCurveEditor({
     const current = drag.current;
     if (!current) return;
     drag.current = null;
+    setGuides(null);
     if (e && svg.current?.hasPointerCapture(e.pointerId)) svg.current.releasePointerCapture(e.pointerId);
     if (current.kind === 'points' && current.moved) commit(preview.current);
     if (current.kind === 'bend') commit(preview.current);
@@ -122,9 +137,7 @@ export function WaveshaperCurveEditor({
           const target = hitCurve(points, at.x, at.y, mapping);
           if (!target) {
             if (e.altKey) {
-              const added = addPoint(points, at.x, at.y, mapping, e.ctrlKey || e.metaKey);
-              setSelected(new Set([added.index]));
-              commit(pinned(added.points));
+              add(at, e.ctrlKey || e.metaKey);
             } else {
               setSelected(new Set());
             }
@@ -136,7 +149,7 @@ export function WaveshaperCurveEditor({
           } else {
             const indices = e.shiftKey ? [...selected, target.index] : selected.has(target.index) ? [...selected] : [target.index];
             setSelected(new Set(indices));
-            drag.current = { kind: 'points', target, indices, moved: false };
+            drag.current = { kind: 'points', start: points, target, indices, moved: false };
           }
           svg.current?.setPointerCapture(e.pointerId);
         }}
@@ -147,7 +160,16 @@ export function WaveshaperCurveEditor({
           if (current.kind === 'bend') {
             preview.current = pinned(bendSegmentToPointer(points, current.target.segment, mapping, at.x, at.y, current.grab).points);
           } else {
-            const moved = movePoints(points, current.indices, current.target.index, at.x, at.y, mapping, e.ctrlKey || e.metaKey);
+            // From the points as they were when the drag began: one passed on the way is still there afterwards.
+            const { start, indices, target } = current;
+            const free = e.ctrlKey || e.metaKey || (symmetric && target.index === 0);
+            const snap = free ? null : snapAt(at.x, at.y, start.filter((_, i) => !indices.includes(i)));
+            const moved = movePoints(start, indices, target.index, at.x, at.y, snap ? held(snap) : mapping, true);
+            // The move adds a difference to the value; at equal heights the segment between must be exactly flat.
+            const point = moved.points[moved.indices[indices.indexOf(target.index)]];
+            const landed = snap !== null && Math.abs(point[0] - snap.time) < 1 && Math.abs(point[1] - snap.value) < 1e-9;
+            if (landed) point[1] = snap.value;
+            setGuides(landed ? snap : null);
             preview.current = pinned(moved.points);
             setSelected(new Set(moved.indices));
             current.moved = true;
@@ -162,6 +184,8 @@ export function WaveshaperCurveEditor({
             commit(pinned(deletePoints(points, [target.index], mapping.anchorStart)));
           } else if (target?.kind === 'handle') {
             commit(straightenSegment(points, target.segment));
+          } else if (!target && !e.altKey) {
+            add(at, e.ctrlKey || e.metaKey);
           }
         }}
         onPointerUp={finish}
@@ -169,6 +193,15 @@ export function WaveshaperCurveEditor({
         onLostPointerCapture={() => finish()}
       >
         <title>{HINT}</title>
+        {guides?.column !== undefined && (
+          <line className="waveshaper-guide" x1={mapping.toX(guides.column)} x2={mapping.toX(guides.column)} y1={0} y2={size} />
+        )}
+        {guides?.row !== undefined && (
+          <line className="waveshaper-guide" x1={0} x2={size} y1={mapping.toY(guides.row)} y2={mapping.toY(guides.row)} />
+        )}
+        {guides?.diagonal && (
+          <line className="waveshaper-guide" x1={mapping.toX(0)} x2={mapping.toX(cycle)} y1={mapping.toY(low)} y2={mapping.toY(1)} />
+        )}
         <path d={path} className="waveshaper-curve" />
         {points.map(([time, value], index) => (
           <circle

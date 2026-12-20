@@ -13,6 +13,7 @@ import {
   DRAWN,
   drawnDot,
   drawnPoints,
+  GRID,
   inputRange,
   isSymmetric,
   mirrored,
@@ -74,7 +75,7 @@ export function WaveshaperPanel({ track, node, info }: PanelProps) {
 
     ctx.lineWidth = 1;
     ctx.strokeStyle = theme.border;
-    for (const v of shown ? [0.25, 0.5, 0.75] : [-0.5, 0, 0.5]) {
+    for (const v of GRID.slice(1, -1).map((part) => low + part * (1 - low))) {
       ctx.globalAlpha = v === 0 ? 1 : 0.45;
       ctx.beginPath();
       ctx.moveTo(Math.round(toX(v)) + 0.5, 0);

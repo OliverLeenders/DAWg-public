@@ -279,8 +279,11 @@ drawn curve, from the meters' `shaperInput` and `shaped` (the running curve at `
 quadrant when symmetric.
 
 With Shape on Drawn, the plot shows the drawn curve `f(u)` instead and is the curve editor: the LFO editor's gestures
-(Alt-click adds a point, drag moves, double-click deletes, drag a segment's handle to bend it, double-click the handle
-to straighten). Symmetric, it shows `u` and values from 0 to 1 (S6); asymmetric, both from −1 to 1. Below it, a
+(a double-click on empty space or an Alt-click adds a point, drag moves, double-click deletes, drag a segment's handle to
+bend it, double-click the handle to straighten). A point that is added or dragged snaps, within 6 px, to the plot's grid
+(quarters, its edges included), to the other points' heights and to the neutral diagonal, where output equals input; a
+crossing of two of them beats a single one. The lines that hold it light up while it's dragged, and Ctrl/Cmd places it
+freely. It doesn't snap to a time another point has, which it would replace. Symmetric, it shows `u` and values from 0 to 1 (S6); asymmetric, both from −1 to 1. Below it, a
 Symmetric / Asymmetric switch and a row of curve presets: Identity, Soft, Fold and Steps, defined as positive halves
 and mirrored, and in the asymmetric mode also Half. A light band marks the range of `u` a full-scale input reaches at
 the current Drive and Bias (`b ± g` clipped to the plot; symmetric, from 0 to `|b| + g`), so it's clear which part of
@@ -339,7 +342,7 @@ The Drawn preset sets the curve with `setModulationShape`, as the LFO presets se
 * Commands: `setModulationShape` on a Waveshaper anchors the curve at both ends with its own values, and is refused
   on other node types except the LFO.
 * The registry test (NodeGraphTests.cpp), the reset-equals-fresh table (ModulationTests.cpp) and `effectResponse`.
-* UI (ui/src/dock/WaveshaperPanel.test.ts): the drive range band (both modes), the mapping between the editor and `u`,
+* UI (ui/src/dock/WaveshaperPanel.test.ts): the drive range band (both modes), what a point snaps to, the mapping between the editor and `u`,
   the mirroring (the whole curve equals the half and its image off the points, beyond the ends too, with a point at
   the origin, for the presets and for bent and held segments), the positive half and the pinned origin, the drawn
   curve presets, the identity for a new node, the layout helper that sizes the plot, and the card's minimum width.

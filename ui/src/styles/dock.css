@@ -555,6 +555,7 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .waveshaper-plot .panel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; border: none; }
 .waveshaper-editor { position: absolute; left: 0; top: 0; touch-action: none; cursor: crosshair; }
 .waveshaper-curve { fill: none; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+.waveshaper-guide { stroke: var(--text); stroke-width: 1; opacity: 0.6; pointer-events: none; }
 .waveshaper-point { fill: var(--accent); stroke: var(--bg); stroke-width: 1; cursor: grab; }
 .waveshaper-point.selected { fill: var(--text); stroke: var(--accent); stroke-width: 1.5; }
 .waveshaper-handle { fill: var(--bg); stroke: var(--accent); stroke-width: 1; cursor: move; }
