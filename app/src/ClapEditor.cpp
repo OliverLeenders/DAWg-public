@@ -58,7 +58,11 @@ struct PluginView final : public juce::XEmbedComponent
     void addToPeerIfNeeded() {}
 
     // The window the plugin's editor goes into.
-    [[nodiscard]] void* handle() { return reinterpret_cast<void*> (static_cast<uintptr_t> (getHostWindowID())); }
+    [[nodiscard]] void* handle()
+    {
+        const auto window = static_cast<uintptr_t> (getHostWindowID());
+        return reinterpret_cast<void*> (window); // NOLINT(performance-no-int-to-ptr): an X11 window is a number
+    }
 };
  #endif
 

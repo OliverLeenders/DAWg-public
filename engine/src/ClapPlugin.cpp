@@ -1080,12 +1080,158 @@ private:
         return buses;
     }
 
+    // The plugin a host belongs to, or nullptr while it is still being created.
+    [[nodiscard]] static auto* instanceFrom (const clap_host_t* host)
+    {
+        return static_cast<ClapHost*> (host->host_data)->instance.load();
+    }
+
+    [[nodiscard]] static const clap_host_gui_t& hostGui()
+    {
+        static const clap_host_gui_t gui {
+            [] (const clap_host_t*) {},
+            [] (const clap_host_t* self, uint32_t width, uint32_t height) -> bool
+            {
+                auto* instance = instanceFrom (self);
+                return instance != nullptr && instance->requestEditorResize (width, height);
+            },
+            [] (const clap_host_t*) -> bool { return false; },
+            [] (const clap_host_t*) -> bool { return false; },
+            [] (const clap_host_t*, bool) {},
+        };
+        return gui;
+    }
+
+    // What a plugin asks for while it is being created waits in its host.
+    [[nodiscard]] static const clap_host_timer_support_t& hostTimers()
+    {
+        static const clap_host_timer_support_t timers {
+            [] (const clap_host_t* self, uint32_t period, clap_id* timerId) -> bool
+            {
+                if (auto* instance = instanceFrom (self))
+                    return instance->registerTimer (period, *timerId);
+
+                auto& early = *static_cast<ClapHost*> (self->host_data);
+                *timerId = early.nextEarlyTimer++;
+                early.earlyTimers.emplace_back (*timerId, period);
+                return true;
+            },
+            [] (const clap_host_t* self, clap_id timerId) -> bool
+            {
+                if (auto* instance = instanceFrom (self))
+                    return instance->unregisterTimer (timerId);
+
+                auto& early = static_cast<ClapHost*> (self->host_data)->earlyTimers;
+                return std::erase_if (early, [timerId] (const auto& timer) { return timer.first == timerId; }) > 0;
+            },
+        };
+        return timers;
+    }
+
+    [[nodiscard]] static const clap_host_params_t& hostParams()
+    {
+        static const clap_host_params_t params {
+            [] (const clap_host_t* self, clap_param_rescan_flags flags)
+            {
+                auto* instance = instanceFrom (self);
+
+                if (instance == nullptr)
+                    return;
+
+                if ((flags & CLAP_PARAM_RESCAN_ALL) != 0)
+                    instance->parameterListChanged();
+                else if ((flags & CLAP_PARAM_RESCAN_VALUES) != 0)
+                    instance->rescanValues();
+            },
+            [] (const clap_host_t*, clap_id, clap_param_clear_flags) {},
+            [] (const clap_host_t* self)
+            {
+                if (auto* instance = instanceFrom (self))
+                    instance->requestFlush();
+            },
+        };
+        return params;
+    }
+
+#if JUCE_LINUX || JUCE_BSD
+    [[nodiscard]] static const clap_host_posix_fd_support_t& hostPosixFds()
+    {
+        static const clap_host_posix_fd_support_t posixFds {
+            [] (const clap_host_t* self, int fd, clap_posix_fd_flags_t flags) -> bool
+            {
+                if (auto* instance = instanceFrom (self))
+                    return instance->registerFd (fd, flags);
+
+                return static_cast<ClapHost*> (self->host_data)->earlyFds.try_emplace (fd, flags).second;
+            },
+            [] (const clap_host_t* self, int fd, clap_posix_fd_flags_t flags) -> bool
+            {
+                if (auto* instance = instanceFrom (self))
+                    return instance->modifyFd (fd, flags);
+
+                auto& early = static_cast<ClapHost*> (self->host_data)->earlyFds;
+                const auto found = early.find (fd);
+
+                if (found == early.end())
+                    return false;
+
+                found->second = flags;
+                return true;
+            },
+            [] (const clap_host_t* self, int fd) -> bool
+            {
+                if (auto* instance = instanceFrom (self))
+                    return instance->unregisterFd (fd);
+
+                return static_cast<ClapHost*> (self->host_data)->earlyFds.erase (fd) > 0;
+            },
+        };
+        return posixFds;
+    }
+#endif
+
+    // The host's side of a CLAP extension, or nullptr for one DAWg hasn't got.
+    [[nodiscard]] static const void* hostExtension (const char* id)
+    {
+        static const clap_host_thread_check_t threadCheck {
+            [] (const clap_host_t*) -> bool { return juce::MessageManager::existsAndIsCurrentThread(); },
+            [] (const clap_host_t*) -> bool { return isClapAudioThread; },
+        };
+        static const clap_host_log_t log { [] (const clap_host_t*, clap_log_severity, const char* message)
+                                           {
+                                               juce::ignoreUnused (message);
+                                               DBG ("CLAP: " << text (message));
+                                           } };
+        static const clap_host_latency_t latency { [] (const clap_host_t* self)
+                                                   {
+                                                       if (auto* instance = instanceFrom (self))
+                                                           instance->latencyChanged();
+                                                   } };
+        static const clap_host_state_t state { [] (const clap_host_t*) {} };
+        if (std::strcmp (id, CLAP_EXT_THREAD_CHECK) == 0)
+            return &threadCheck;
+        if (std::strcmp (id, CLAP_EXT_LOG) == 0)
+            return &log;
+        if (std::strcmp (id, CLAP_EXT_LATENCY) == 0)
+            return &latency;
+        if (std::strcmp (id, CLAP_EXT_STATE) == 0)
+            return &state;
+        if (std::strcmp (id, CLAP_EXT_PARAMS) == 0)
+            return &hostParams();
+        if (std::strcmp (id, CLAP_EXT_GUI) == 0)
+            return &hostGui();
+        if (std::strcmp (id, CLAP_EXT_TIMER_SUPPORT) == 0)
+            return &hostTimers();
+#if JUCE_LINUX || JUCE_BSD
+        if (std::strcmp (id, CLAP_EXT_POSIX_FD_SUPPORT) == 0)
+            return &hostPosixFds();
+#endif
+
+        return nullptr;
+    }
+
     static void fillHost (ClapHost& owner)
     {
-        const auto instanceOf = [] (const clap_host_t* host)
-        { return static_cast<ClapHost*> (host->host_data)->instance.load(); };
-        static const auto instanceFrom = instanceOf;
-
         auto& host = owner.host;
         host.clap_version = CLAP_VERSION;
         host.host_data = &owner;
@@ -1093,127 +1239,7 @@ private:
         host.vendor = "DAWg";
         host.url = "";
         host.version = "0.1.0";
-        host.get_extension = [] (const clap_host_t*, const char* id) -> const void*
-        {
-            static const clap_host_thread_check_t threadCheck {
-                [] (const clap_host_t*) -> bool { return juce::MessageManager::existsAndIsCurrentThread(); },
-                [] (const clap_host_t*) -> bool { return isClapAudioThread; },
-            };
-            static const clap_host_log_t log { [] (const clap_host_t*, clap_log_severity, const char* message)
-                                               {
-                                                   juce::ignoreUnused (message);
-                                                   DBG ("CLAP: " << text (message));
-                                               } };
-            static const clap_host_latency_t latency { [] (const clap_host_t* self)
-                                                       {
-                                                           if (auto* instance = instanceFrom (self))
-                                                               instance->latencyChanged();
-                                                       } };
-            static const clap_host_state_t state { [] (const clap_host_t*) {} };
-            static const clap_host_gui_t gui {
-                [] (const clap_host_t*) {},
-                [] (const clap_host_t* self, uint32_t width, uint32_t height) -> bool
-                {
-                    auto* instance = instanceFrom (self);
-                    return instance != nullptr && instance->requestEditorResize (width, height);
-                },
-                [] (const clap_host_t*) -> bool { return false; },
-                [] (const clap_host_t*) -> bool { return false; },
-                [] (const clap_host_t*, bool) {},
-            };
-            static const clap_host_timer_support_t timers {
-                [] (const clap_host_t* self, uint32_t period, clap_id* timerId) -> bool
-                {
-                    if (auto* instance = instanceFrom (self))
-                        return instance->registerTimer (period, *timerId);
-
-                    auto& early = *static_cast<ClapHost*> (self->host_data);
-                    *timerId = early.nextEarlyTimer++;
-                    early.earlyTimers.emplace_back (*timerId, period);
-                    return true;
-                },
-                [] (const clap_host_t* self, clap_id timerId) -> bool
-                {
-                    if (auto* instance = instanceFrom (self))
-                        return instance->unregisterTimer (timerId);
-
-                    auto& early = static_cast<ClapHost*> (self->host_data)->earlyTimers;
-                    return std::erase_if (early, [timerId] (const auto& timer) { return timer.first == timerId; }) > 0;
-                },
-            };
-            static const clap_host_params_t params {
-                [] (const clap_host_t* self, clap_param_rescan_flags flags)
-                {
-                    auto* instance = instanceFrom (self);
-
-                    if (instance == nullptr)
-                        return;
-
-                    if ((flags & CLAP_PARAM_RESCAN_ALL) != 0)
-                        instance->parameterListChanged();
-                    else if ((flags & CLAP_PARAM_RESCAN_VALUES) != 0)
-                        instance->rescanValues();
-                },
-                [] (const clap_host_t*, clap_id, clap_param_clear_flags) {},
-                [] (const clap_host_t* self)
-                {
-                    if (auto* instance = instanceFrom (self))
-                        instance->requestFlush();
-                },
-            };
-
-            if (std::strcmp (id, CLAP_EXT_THREAD_CHECK) == 0)
-                return &threadCheck;
-            if (std::strcmp (id, CLAP_EXT_LOG) == 0)
-                return &log;
-            if (std::strcmp (id, CLAP_EXT_LATENCY) == 0)
-                return &latency;
-            if (std::strcmp (id, CLAP_EXT_STATE) == 0)
-                return &state;
-            if (std::strcmp (id, CLAP_EXT_PARAMS) == 0)
-                return &params;
-            if (std::strcmp (id, CLAP_EXT_GUI) == 0)
-                return &gui;
-            if (std::strcmp (id, CLAP_EXT_TIMER_SUPPORT) == 0)
-                return &timers;
-#if JUCE_LINUX || JUCE_BSD
-            static const clap_host_posix_fd_support_t posixFds {
-                [] (const clap_host_t* self, int fd, clap_posix_fd_flags_t flags) -> bool
-                {
-                    if (auto* instance = instanceFrom (self))
-                        return instance->registerFd (fd, flags);
-
-                    return static_cast<ClapHost*> (self->host_data)->earlyFds.try_emplace (fd, flags).second;
-                },
-                [] (const clap_host_t* self, int fd, clap_posix_fd_flags_t flags) -> bool
-                {
-                    if (auto* instance = instanceFrom (self))
-                        return instance->modifyFd (fd, flags);
-
-                    auto& early = static_cast<ClapHost*> (self->host_data)->earlyFds;
-                    const auto found = early.find (fd);
-
-                    if (found == early.end())
-                        return false;
-
-                    found->second = flags;
-                    return true;
-                },
-                [] (const clap_host_t* self, int fd) -> bool
-                {
-                    if (auto* instance = instanceFrom (self))
-                        return instance->unregisterFd (fd);
-
-                    return static_cast<ClapHost*> (self->host_data)->earlyFds.erase (fd) > 0;
-                },
-            };
-
-            if (std::strcmp (id, CLAP_EXT_POSIX_FD_SUPPORT) == 0)
-                return &posixFds;
-#endif
-
-            return nullptr;
-        };
+        host.get_extension = [] (const clap_host_t*, const char* id) { return hostExtension (id); };
         host.request_restart = [] (const clap_host_t* self)
         {
             if (auto* instance = instanceFrom (self))

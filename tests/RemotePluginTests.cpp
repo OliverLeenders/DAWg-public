@@ -889,9 +889,10 @@ TEST_CASE ("an installed plugin plays, saves and reloads in another process", "[
 
 #ifdef __linux__
     // Killed from outside: known as a crash, and Reload brings it back with its state.
-    // The bracket keeps pkill's own shell, whose command line holds the pattern, from matching it.
-    const auto pattern = juce::String ("[") + remotePluginHelperId[0] + "]" + (remotePluginHelperId + 1);
-    REQUIRE (std::system (("pkill -KILL -f -- '" + pattern + "'").toRawUTF8()) == 0);
+    juce::ChildProcess pkill;
+    REQUIRE (pkill.start (juce::StringArray { "pkill", "-KILL", "-f", "--", remotePluginHelperId }));
+    REQUIRE (pkill.waitForProcessToFinish (10000));
+    REQUIRE (pkill.getExitCode() == 0);
     const auto until = juce::Time::getMillisecondCounterHiRes() + 3000.0;
 
     while (! remote->crashed() && juce::Time::getMillisecondCounterHiRes() < until)

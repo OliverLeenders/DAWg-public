@@ -71,7 +71,14 @@ struct SpectrogramSettings
     int rows = 512;
 
     /** Whether every setting matches, so the picture can carry on. */
-    bool operator== (const SpectrogramSettings&) const = default;
+    [[nodiscard]] bool operator== (const SpectrogramSettings& other) const noexcept
+    {
+        return juce::exactlyEqual (sampleRate, other.sampleRate) && fftOrder == other.fftOrder && method == other.method
+               && cleanup == other.cleanup && multiResolution == other.multiResolution
+               && juce::exactlyEqual (columnsPerSecond, other.columnsPerSecond)
+               && juce::exactlyEqual (lowHz, other.lowHz) && juce::exactlyEqual (highHz, other.highHz)
+               && rows == other.rows;
+    }
 };
 
 /**
