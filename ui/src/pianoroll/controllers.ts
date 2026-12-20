@@ -6,6 +6,7 @@ import {
   deletePoints,
   handlePosition,
   handleTimeFor,
+  handleValueFor,
   hitCurve,
   movePoints,
   pointsInRect,
@@ -156,7 +157,7 @@ export function drawControllerLane(
         const x = tickToX(view, pass.start + t - pass.contentAt);
         if (x < x0 - 4 || x > x1 + 4) continue;
         ctx.beginPath();
-        ctx.arc(x, toY(evaluateCurve(points, t, neutral)), 3.5, 0, Math.PI * 2);
+        ctx.arc(x, toY(handleValueFor(points, s, t)), 3.5, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
