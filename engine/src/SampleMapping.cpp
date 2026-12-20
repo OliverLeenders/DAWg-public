@@ -283,6 +283,60 @@ void evenOut (std::vector<SampleSlice>& slices)
 
     return ranges;
 }
+
+// A side, a microphone or a take (TL4). Returns whether the token names one.
+[[nodiscard]] bool readPlace (const juce::String& token, SampleName& result)
+{
+    const auto lower = token.toLowerCase();
+
+    if (lower == "l" || lower == "left")
+    {
+        result.side = -1;
+        return true;
+    }
+
+    if (lower == "r" || lower == "right")
+    {
+        result.side = 1;
+        return true;
+    }
+
+    if ((lower.endsWith ("mic") && lower.length() > 3) || lower == "oh" || lower == "ohl" || lower == "ohr"
+        || lower == "room" || lower == "close")
+    {
+        result.microphone = token;
+        return true;
+    }
+
+    if (isNumber (token) && token.length() >= 2 && token[0] == '0')
+    {
+        result.take = true;
+        return true;
+    }
+
+    return false;
+}
+
+// A trailing range: two numbers, the second above the first, neither a take's (rototom_1_05 is a take).
+void readTrailingRange (const juce::StringArray& tokens, SampleName& result, juce::StringArray& piece)
+{
+    const auto takeNumber = [] (const juce::String& token) { return token.length() >= 2 && token[0] == '0'; };
+
+    if (tokens.size() >= 2 && isNumber (tokens[tokens.size() - 2]) && isNumber (tokens[tokens.size() - 1])
+        && ! takeNumber (tokens[tokens.size() - 2]) && ! takeNumber (tokens[tokens.size() - 1]))
+    {
+        const auto low = tokens[tokens.size() - 2].getIntValue();
+        const auto high = tokens[tokens.size() - 1].getIntValue();
+
+        if (high <= 127 && high - low >= 4)
+        {
+            result.lowVelocity = low;
+            result.highVelocity = high;
+            piece.removeString (tokens[tokens.size() - 2]);
+            piece.removeString (tokens[tokens.size() - 1]);
+        }
+    }
+}
 } // namespace
 
 SampleName parseSampleName (const juce::String& name)
@@ -323,28 +377,7 @@ SampleName parseSampleName (const juce::String& name)
             named = true;
         }
 
-        // A side, a microphone, a take (TL4).
-        if (lower == "l" || lower == "left")
-        {
-            result.side = -1;
-            named = true;
-        }
-        else if (lower == "r" || lower == "right")
-        {
-            result.side = 1;
-            named = true;
-        }
-        else if ((lower.endsWith ("mic") && lower.length() > 3) || lower == "oh" || lower == "ohl" || lower == "ohr"
-                 || lower == "room" || lower == "close")
-        {
-            result.microphone = token;
-            named = true;
-        }
-        else if (isNumber (token) && token.length() >= 2 && token[0] == '0')
-        {
-            result.take = true;
-            named = true;
-        }
+        named = readPlace (token, result) || named;
 
         if (named)
             continue;
@@ -358,24 +391,7 @@ SampleName parseSampleName (const juce::String& name)
         piece.add (token);
     }
 
-    // A trailing range: two numbers, the second above the first, neither a take's (rototom_1_05 is a take).
-    const auto takeNumber = [] (const juce::String& token) { return token.length() >= 2 && token[0] == '0'; };
-
-    if (tokens.size() >= 2 && isNumber (tokens[tokens.size() - 2]) && isNumber (tokens[tokens.size() - 1])
-        && ! takeNumber (tokens[tokens.size() - 2]) && ! takeNumber (tokens[tokens.size() - 1]))
-    {
-        const auto low = tokens[tokens.size() - 2].getIntValue();
-        const auto high = tokens[tokens.size() - 1].getIntValue();
-
-        if (high <= 127 && high - low >= 4)
-        {
-            result.lowVelocity = low;
-            result.highVelocity = high;
-            piece.removeString (tokens[tokens.size() - 2]);
-            piece.removeString (tokens[tokens.size() - 1]);
-        }
-    }
-
+    readTrailingRange (tokens, result, piece);
     result.piece = piece.joinIntoString (" ");
 
     // A MIDI number beside the note: an octave above the name's key when the name counts C3 as 60.
@@ -398,20 +414,12 @@ double soundPitch (const juce::AudioBuffer<float>& audio, double sampleRate, juc
                       std::min<juce::int64> (end, audio.getNumSamples()));
 }
 
-std::vector<SampleSlice> analyseSample (const juce::AudioBuffer<float>& audio, double sampleRate)
+namespace
 {
-    const auto frames = static_cast<juce::int64> (audio.getNumSamples());
-    const auto window = std::max (1, static_cast<int> (windowSeconds * sampleRate));
-    const auto level = levels (audio, window);
-
-    if (level.empty())
-        return { SampleSlice {} };
-
-    const auto peak = *std::ranges::max_element (level);
-    const auto threshold = std::max (peak - belowPeakDb, -90.0);
+// Where sounds start: above the threshold after a while below it.
+[[nodiscard]] std::vector<juce::int64> soundStarts (const std::vector<double>& level, double threshold, int window)
+{
     const auto quietWindows = static_cast<int> (quietSeconds / windowSeconds);
-
-    // Where sounds start: above the threshold after a while below it.
     std::vector<juce::int64> starts;
     auto quiet = quietWindows;
 
@@ -430,6 +438,58 @@ std::vector<SampleSlice> analyseSample (const juce::AudioBuffer<float>& audio, d
         }
     }
 
+    return starts;
+}
+
+// The slot lengths that put a later sound in one of the first slots after the first sound, shortest first.
+[[nodiscard]] std::vector<double> possiblePeriods (const std::vector<juce::int64>& starts, double shortest)
+{
+    const auto first = starts.front();
+    std::vector<double> periods;
+
+    for (size_t j = 1; j < starts.size(); ++j)
+        for (auto m = 1; m <= mostSlots; ++m)
+            if (const auto period = static_cast<double> (starts[j] - first) / m; period >= shortest)
+                periods.push_back (period);
+
+    std::ranges::sort (periods);
+    return periods;
+}
+
+// The sound at the start of each of `n` slots, where there is one.
+[[nodiscard]] std::vector<std::optional<juce::int64>> soundsAt (const std::vector<juce::int64>& starts, double first,
+                                                                double period, int n, double tolerance)
+{
+    std::vector<std::optional<juce::int64>> sounds (static_cast<size_t> (n));
+
+    for (auto k = 0; k < n; ++k)
+    {
+        const auto at = first + k * period;
+        const auto found = std::ranges::find_if (starts, [&] (juce::int64 s)
+                                                 { return std::abs (static_cast<double> (s) - at) <= tolerance; });
+
+        if (found != starts.end())
+            sounds[static_cast<size_t> (k)] = *found;
+    }
+
+    return sounds;
+}
+} // namespace
+
+std::vector<SampleSlice> analyseSample (const juce::AudioBuffer<float>& audio, double sampleRate)
+{
+    const auto frames = static_cast<juce::int64> (audio.getNumSamples());
+    const auto window = std::max (1, static_cast<int> (windowSeconds * sampleRate));
+    const auto level = levels (audio, window);
+
+    if (level.empty())
+        return { SampleSlice {} };
+
+    const auto peak = *std::ranges::max_element (level);
+    const auto threshold = std::max (peak - belowPeakDb, -90.0);
+
+    const auto starts = soundStarts (level, threshold, window);
+
     // The slots: the shortest period from the first sound whose grid the sounds fall on, a slot or two without a sound
     // of its own allowed, the last one as long as the file leaves (SM3).
     if (starts.size() >= 2)
@@ -437,37 +497,17 @@ std::vector<SampleSlice> analyseSample (const juce::AudioBuffer<float>& audio, d
         const auto first = starts.front();
         const auto tolerance = gridSeconds * sampleRate;
         const auto shortest = shortestSlot * sampleRate;
-        std::vector<double> periods;
 
-        for (size_t j = 1; j < starts.size(); ++j)
-            for (auto m = 1; m <= mostSlots; ++m)
-                if (const auto period = static_cast<double> (starts[j] - first) / m; period >= shortest)
-                    periods.push_back (period);
-
-        std::ranges::sort (periods);
-
-        for (const auto period : periods)
+        for (const auto period : possiblePeriods (starts, shortest))
         {
             const auto n = static_cast<int> ((static_cast<double> (frames - first) - shortest) / period) + 1;
 
             if (n < 3 || n > mostSlots)
                 continue;
 
-            std::vector<std::optional<juce::int64>> sounds (static_cast<size_t> (n));
-            auto hits = 0;
-
-            for (auto k = 0; k < n; ++k)
-            {
-                const auto at = static_cast<double> (first) + k * period;
-                const auto found = std::ranges::find_if (
-                    starts, [&] (juce::int64 s) { return std::abs (static_cast<double> (s) - at) <= tolerance; });
-
-                if (found != starts.end())
-                {
-                    sounds[static_cast<size_t> (k)] = *found;
-                    ++hits;
-                }
-            }
+            const auto sounds = soundsAt (starts, static_cast<double> (first), period, n, tolerance);
+            const auto hits = static_cast<int> (
+                std::ranges::count_if (sounds, [] (const std::optional<juce::int64>& s) { return s.has_value(); }));
 
             if (hits < 2 || (n - hits) * 4 > n)
                 continue;
@@ -670,12 +710,20 @@ namespace
 }
 } // namespace
 
-std::optional<std::vector<PlannedZone>> planSampleZones (const std::vector<SampleToMap>& files)
+namespace
+{
+// The files' sounds, and what their names and pitches say of them together.
+struct Found
 {
     std::vector<Sound> sounds;
-    auto named = 0;
-    auto pitched = 0;
-    std::map<int, int> shifts;
+    int named = 0;             // files of one sound that name its note
+    int pitched = 0;           // sounds with a pitch
+    std::map<int, int> shifts; // how many pitches lie so many semitones (an octave or none) off the named note
+};
+
+[[nodiscard]] Found soundsOf (const std::vector<SampleToMap>& files)
+{
+    Found found;
 
     for (size_t f = 0; f < files.size(); ++f)
     {
@@ -692,7 +740,7 @@ std::optional<std::vector<PlannedZone>> planSampleZones (const std::vector<Sampl
             name.key = parseSampleName (files[f].title).key;
 
         if (whole && name.key >= 0)
-            ++named;
+            ++found.named;
 
         for (const auto& slice : files[f].slices)
         {
@@ -703,66 +751,52 @@ std::optional<std::vector<PlannedZone>> planSampleZones (const std::vector<Sampl
                 sound.name.key = -1;
 
             if (slice.pitch > 0.0)
-                ++pitched;
+                ++found.pitched;
 
             if (sound.name.key >= 0 && slice.pitch > 0.0 && ! sound.exact)
             {
                 const auto off = static_cast<int> (std::lround ((slice.pitch - sound.name.key) / 12.0)) * 12;
 
                 if (std::abs (off) == 12)
-                    ++shifts[off];
+                    ++found.shifts[off];
                 else if (off == 0)
-                    ++shifts[0];
+                    ++found.shifts[0];
             }
 
-            sounds.push_back (sound);
+            found.sounds.push_back (sound);
         }
     }
 
-    if (sounds.empty())
-        return std::nullopt;
+    return found;
+}
 
-    // Melodic or drums (SM6).
-    const auto melodic =
-        named * 2 >= static_cast<int> (files.size()) || pitched * 4 >= static_cast<int> (sounds.size()) * 3;
-
-    if (! melodic)
-        return sounds.size() > 1 ? std::optional (withStoredLoops (drumZones (sounds), files)) : std::nullopt;
-
-    // The octave the names count middle C in (SM5): what the MIDI numbers beside them say, or else the pitches.
+// The octave the names count middle C in (SM5): what the MIDI numbers beside them say, or else the pitches.
+[[nodiscard]] int octaveShift (const std::vector<Sound>& sounds, const std::map<int, int>& shifts)
+{
     std::map<int, int> hints;
 
     for (const auto& sound : sounds)
         if (sound.name.octaveHint != 0 && ! sound.exact)
             ++hints[sound.name.octaveHint];
 
+    if (! hints.empty())
+        return std::ranges::max_element (hints, {}, [] (const auto& entry) { return entry.second; })->first;
+
+    const auto compared =
+        std::accumulate (shifts.begin(), shifts.end(), 0, [] (int sum, const auto& e) { return sum + e.second; });
+
     auto shift = 0;
 
-    if (! hints.empty())
-    {
-        shift = std::ranges::max_element (hints, {}, [] (const auto& entry) { return entry.second; })->first;
-    }
-    else
-    {
-        const auto compared =
-            std::accumulate (shifts.begin(), shifts.end(), 0, [] (int sum, const auto& e) { return sum + e.second; });
+    for (const auto& [off, count] : shifts)
+        if (off != 0 && count * 2 > compared)
+            shift = off;
 
-        for (const auto& [off, count] : shifts)
-            if (off != 0 && count * 2 > compared)
-                shift = off;
-    }
+    return shift;
+}
 
-    evenOutSeries (sounds);
-
-    for (auto& sound : sounds)
-    {
-        if (sound.name.key >= 0)
-            sound.key = std::clamp (sound.name.key + (sound.exact ? 0 : shift), 0, 127);
-        else if (sound.slice.pitch > 0.0)
-            sound.key = std::clamp (static_cast<int> (std::lround (sound.slice.pitch)), 0, 127);
-    }
-
-    // Takes of one piece are one note: the key most of them were found at (TL4).
+// Takes of one piece are one note: the key most of them were found at (TL4).
+void shareTakeKeys (std::vector<Sound>& sounds)
+{
     std::map<juce::String, std::map<int, int>> takeKeys;
 
     for (const auto& sound : sounds)
@@ -774,18 +808,17 @@ std::optional<std::vector<PlannedZone>> planSampleZones (const std::vector<Sampl
             sound.key =
                 std::ranges::max_element (takeKeys[sound.name.piece], {}, [] (const auto& e) { return e.second; })
                     ->first;
+}
 
-    // A sound with neither a name nor a pitch has no key to go on.
-    std::erase_if (sounds, [] (const Sound& s) { return s.key < 0; });
+// A layer is a loudness, or none.
+[[nodiscard]] int layerOf (const Sound& sound)
+{
+    return sound.name.lowVelocity >= 0 ? -2 : sound.name.velocity;
+}
 
-    if (sounds.empty())
-        return std::nullopt;
-
-    std::ranges::stable_sort (sounds, [] (const Sound& a, const Sound& b)
-                              { return a.sortName.compareNatural (b.sortName) < 0; });
-
-    // A layer is a loudness, or none; key ranges are per layer (SM7).
-    const auto layerOf = [] (const Sound& s) { return s.name.lowVelocity >= 0 ? -2 : s.name.velocity; };
+// The keys each root plays, halfway to its neighbours, per layer (SM7).
+[[nodiscard]] std::map<int, std::map<int, std::pair<int, int>>> keyRangesOf (const std::vector<Sound>& sounds)
+{
     std::map<int, std::vector<int>> rootsByLayer;
 
     for (const auto& sound : sounds)
@@ -805,6 +838,48 @@ std::optional<std::vector<PlannedZone>> planSampleZones (const std::vector<Sampl
             keyRanges[layer][roots[i]] = { low, high };
         }
     }
+
+    return keyRanges;
+}
+} // namespace
+
+std::optional<std::vector<PlannedZone>> planSampleZones (const std::vector<SampleToMap>& files)
+{
+    auto [sounds, named, pitched, shifts] = soundsOf (files);
+
+    if (sounds.empty())
+        return std::nullopt;
+
+    // Melodic or drums (SM6).
+    const auto melodic =
+        named * 2 >= static_cast<int> (files.size()) || pitched * 4 >= static_cast<int> (sounds.size()) * 3;
+
+    if (! melodic)
+        return sounds.size() > 1 ? std::optional (withStoredLoops (drumZones (sounds), files)) : std::nullopt;
+
+    const auto shift = octaveShift (sounds, shifts);
+    evenOutSeries (sounds);
+
+    for (auto& sound : sounds)
+    {
+        if (sound.name.key >= 0)
+            sound.key = std::clamp (sound.name.key + (sound.exact ? 0 : shift), 0, 127);
+        else if (sound.slice.pitch > 0.0)
+            sound.key = std::clamp (static_cast<int> (std::lround (sound.slice.pitch)), 0, 127);
+    }
+
+    shareTakeKeys (sounds);
+
+    // A sound with neither a name nor a pitch has no key to go on.
+    std::erase_if (sounds, [] (const Sound& s) { return s.key < 0; });
+
+    if (sounds.empty())
+        return std::nullopt;
+
+    std::ranges::stable_sort (sounds, [] (const Sound& a, const Sound& b)
+                              { return a.sortName.compareNatural (b.sortName) < 0; });
+
+    auto keyRanges = keyRangesOf (sounds);
 
     // Every layer spans the keyboard, so the loudnesses split the velocities the same way on every key.
     std::vector<int> loudnesses;

@@ -156,12 +156,50 @@ struct BlockStats
     return statsOf (std::move (times));
 }
 
-void runSteps (const Project& project, Rig& rig, const ProcessSpec& spec, int block, int blocks)
+// Index of a step within its track (master last), total ticks spent in it, and the most voices seen.
+struct StepCost
 {
-    const auto compiled = rig.compiler.compile (project, spec);
-    const auto& engine = *compiled;
-    const auto deadlineMs = 1000.0 * block / spec.sampleRate;
+    std::string name;
+    juce::int64 ticks = 0;
+    int voices = 0;
+};
 
+using StepCosts = std::vector<std::vector<StepCost>>; // by track
+
+// Runs one track's steps for a block, one at a time, adding what each took to `costs`.
+void runTrackSteps (const CompiledTrack& track, const CompiledEngine& engine, const ProcessContext& base,
+                    std::vector<StepCost>& costs, bool measured)
+{
+    for (size_t s = 0; s < track.steps.size(); ++s)
+    {
+        const auto region = track.steps[s].regionSteps;
+        const auto count = region > 0 ? region : size_t { 1 };
+        const auto start = juce::Time::getHighResolutionTicks();
+        dawg::runSteps (std::span (track.steps).subspan (s, count), engine.eventBuffers.get(), base, 0,
+                        engine.spec.maxBlockSize);
+        const auto spent = juce::Time::getHighResolutionTicks() - start;
+
+        if (measured)
+        {
+            costs[s].ticks += spent;
+
+            if (auto* node = track.steps[s].node; node != nullptr)
+                if (const auto meters = node->meters(); meters.hasProperty ("voices"))
+                    costs[s].voices = std::max (costs[s].voices, static_cast<int> (meters["voices"]));
+        }
+
+        if (region > 0)
+        {
+            costs[s].name = "loop region of " + std::to_string (region) + " steps from " + costs[s].name;
+            s += region - 1;
+        }
+    }
+}
+
+[[nodiscard]] StepCosts measureSteps (const CompiledEngine& engine, const std::vector<const CompiledTrack*>& tracks,
+                                      const Project& project, int block, int blocks)
+{
+    const auto& spec = engine.spec;
     std::vector<float> silence (static_cast<size_t> (spec.maxBlockSize) * 2, 0.0f);
     const AudioInput silent { silence.data(), silence.data() + spec.maxBlockSize };
 
@@ -171,23 +209,7 @@ void runSteps (const Project& project, Rig& rig, const ProcessSpec& spec, int bl
     timeMap.anchor (project.loop.enabled ? loopStart : 0.0, 0);
     juce::int64 position = 0;
 
-    // Index of a step within its track (master last), total ticks spent in it, and the most voices seen.
-    struct StepCost
-    {
-        std::string name;
-        juce::int64 ticks = 0;
-        int voices = 0;
-    };
-
-    std::vector<const CompiledTrack*> tracks;
-
-    for (const auto& track : engine.tracks)
-        tracks.push_back (&track);
-
-    if (engine.master.has_value())
-        tracks.push_back (&*engine.master);
-
-    std::vector<std::vector<StepCost>> costs (tracks.size());
+    StepCosts costs (tracks.size());
 
     for (size_t t = 0; t < tracks.size(); ++t)
         for (const auto& step : tracks[t]->steps)
@@ -219,30 +241,7 @@ void runSteps (const Project& project, Rig& rig, const ProcessSpec& spec, int bl
             base.audio = track.audio.get();
             base.input = silent;
 
-            for (size_t s = 0; s < track.steps.size(); ++s)
-            {
-                const auto region = track.steps[s].regionSteps;
-                const auto count = region > 0 ? region : size_t { 1 };
-                const auto start = juce::Time::getHighResolutionTicks();
-                dawg::runSteps (std::span (track.steps).subspan (s, count), engine.eventBuffers.get(), base, 0,
-                                spec.maxBlockSize);
-                const auto spent = juce::Time::getHighResolutionTicks() - start;
-
-                if (b >= 50)
-                {
-                    costs[t][s].ticks += spent;
-
-                    if (auto* node = track.steps[s].node; node != nullptr)
-                        if (const auto meters = node->meters(); meters.hasProperty ("voices"))
-                            costs[t][s].voices = std::max (costs[t][s].voices, static_cast<int> (meters["voices"]));
-                }
-
-                if (region > 0)
-                {
-                    costs[t][s].name = "loop region of " + std::to_string (region) + " steps from " + costs[t][s].name;
-                    s += region - 1;
-                }
-            }
+            runTrackSteps (track, engine, base, costs[t], b >= 50);
         }
 
         position += block;
@@ -253,6 +252,25 @@ void runSteps (const Project& project, Rig& rig, const ProcessSpec& spec, int bl
             looped = true;
         }
     }
+
+    return costs;
+}
+
+void runSteps (const Project& project, Rig& rig, const ProcessSpec& spec, int block, int blocks)
+{
+    const auto compiled = rig.compiler.compile (project, spec);
+    const auto& engine = *compiled;
+    const auto deadlineMs = 1000.0 * block / spec.sampleRate;
+
+    std::vector<const CompiledTrack*> tracks;
+
+    for (const auto& track : engine.tracks)
+        tracks.push_back (&track);
+
+    if (engine.master.has_value())
+        tracks.push_back (&*engine.master);
+
+    const auto costs = measureSteps (engine, tracks, project, block, blocks);
 
     std::printf ("\nPer step, run one at a time on one thread (share of a %.2f ms block):\n", deadlineMs);
     double totalMs = 0.0;

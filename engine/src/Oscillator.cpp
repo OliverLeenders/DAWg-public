@@ -361,17 +361,7 @@ public:
         shape.table = builtin != nullptr ? builtin : built;
 
         // Oversampled, the copies render at the higher rate, which is then filtered back down (A8).
-        // A block longer than prepared for (which the engine never sends) plays at 1x rather than overrun the buffer.
-        const auto wanted = oversamplingShift();
-        const auto shift = static_cast<size_t> (context.numSamples) << wanted <= m_high[0].size() ? wanted : 0;
-
-        if (shift != m_shift)
-        {
-            m_halving.reset();
-            m_quartering.reset();
-            m_shift = shift;
-        }
-
+        const auto shift = chooseShift (context.numSamples);
         const auto factor = 1 << shift;
         const auto rate = m_sampleRate * static_cast<double> (factor);
         const auto count = static_cast<size_t> (context.numSamples);
@@ -403,159 +393,7 @@ public:
         }
         else
         {
-            // The pitch usually holds still for many samples (a note's pitch): its exponential, and the copies' phase
-            // steps and table levels, are worked out again only when it changes.
-            Recent pitch;
-            // The copies' state, kept local for the block: members could be overwritten by the stores to the output,
-            // as far as the compiler knows, so it would load and store them every sample.
-            alignas (16) auto phases = m_phases;
-            alignas (16) CopyFloats reads = m_reads;
-            alignas (16) CopyFloats feedback = m_feedback;
-            alignas (16) CopyFloats lastValues = m_lastValues;
-            alignas (16) std::array<float, maxUnison> leftGains {};
-            alignas (16) std::array<float, maxUnison> rightGains {};
-
-            for (size_t i = 0; i < unison.count; ++i)
-            {
-                leftGains[i] = unison.gains[i][0];
-                rightGains[i] = unison.gains[i][1];
-            }
-
-            // Lanes past the last copy play nothing: zero gains, and a step of zero.
-            const auto groups = (unison.count + laneCount - 1) / laneCount;
-            const auto starts = m_starts;
-            auto lastFm = m_lastFm;
-
-            alignas (16) std::array<double, maxUnison> steps {};
-            std::array<int, maxUnison> levels {};
-            // Each copy's frames, worked out again when its level or the position changes.
-            std::array<wavetable::Frames, maxUnison> frames {};
-            auto framesPosition = -1.0;
-
-            for (int s = 0; s < context.numSamples; ++s)
-            {
-                const auto pitchValue = signals.pitch != nullptr ? signals.pitch[s] : fixed.pitch;
-                const auto fineValue = signals.fine != nullptr ? signals.fine[s] : fixed.fine;
-
-                if (pitch.changed (pitchValue, fineValue))
-                {
-                    const auto frequency = frequencyOf (pitchValue, fineValue);
-
-                    for (size_t i = 0; i < unison.count; ++i)
-                    {
-                        steps[i] = std::min (0.49, frequency * unison.ratios[i] / rate);
-                        levels[i] = wavetable::levelFor (steps[i], rate);
-                    }
-
-                    framesPosition = -1.0;
-                }
-
-                shape.position = std::clamp (
-                    static_cast<double> (signals.position != nullptr ? signals.position[s] : fixed.position) / 100.0,
-                    0.0, 1.0);
-
-                if (! juce::exactlyEqual (shape.position, framesPosition))
-                {
-                    framesPosition = shape.position;
-
-                    for (size_t i = 0; i < unison.count; ++i)
-                        frames[i] = framesOf (shape, levels[i]);
-                }
-
-                const auto fmDepth =
-                    fmCycles * static_cast<double> (signals.fmAmount != nullptr ? signals.fmAmount[s] : fixed.fmAmount)
-                    / 100.0;
-                const auto feedbackDepth =
-                    feedbackCycles
-                    * static_cast<double> (signals.feedback != nullptr ? signals.feedback[s] : fixed.feedback) / 100.0;
-
-                const auto foldAmount = std::clamp (
-                    static_cast<double> (signals.fold != nullptr ? signals.fold[s] : fixed.fold) / 100.0, 0.0, 1.0);
-                const auto knee =
-                    0.5
-                    - kneeRange
-                          * std::clamp (static_cast<double> (signals.distortion != nullptr ? signals.distortion[s]
-                                                                                           : fixed.distortion)
-                                            / 100.0,
-                                        0.0, 1.0);
-
-                // The FM input, at this rate: a straight line from the last base-rate sample to this one.
-                const auto fmFrom = lastFm;
-                const auto fmTo = fm != nullptr ? fm[s] : 0.0f;
-                lastFm = fmTo;
-
-                // A rising zero crossing on Sync: the subsample after it, and how far into the interval before that it lies.
-                const auto reset = syncReset (sync != nullptr ? sync[s] : 0.0f, factor);
-
-                for (int j = 0; j < factor; ++j)
-                {
-                    const auto fmValue = static_cast<double> (
-                        fmFrom + (fmTo - fmFrom) * static_cast<float> (j + 1) / static_cast<float> (factor));
-                    const auto index = static_cast<size_t> (s) * static_cast<size_t> (factor) + static_cast<size_t> (j);
-                    const auto resetHere = reset.has_value() && reset->first == j;
-                    float left = 0.0f;
-                    float right = 0.0f;
-
-                    const auto fmOffset = fmDepth * fmValue;
-
-                    if (resetHere)
-                    {
-                        for (size_t i = 0; i < unison.count; ++i)
-                        {
-                            const auto value = restart (frames[i], *reset, phases[i], starts[i], steps[i],
-                                                        fmOffset + feedbackDepth * feedback[i], knee, foldAmount, index,
-                                                        reads[i], render, unison.gains[i]);
-                            feedback[i] = static_cast<float> (0.5 * (value + lastValues[i]));
-                            lastValues[i] = static_cast<float> (value);
-                            left += static_cast<float> (value) * unison.gains[i][0];
-                            right += static_cast<float> (value) * unison.gains[i][1];
-                        }
-                    }
-                    else if (unison.count == 1)
-                    {
-                        // One copy fills one lane of four: the scalar route is quicker.
-                        const auto value = copyAt (frames[0], phases[0], reads[0],
-                                                   fmOffset + feedbackDepth * feedback[0], knee, foldAmount);
-                        phases[0] = wrap (phases[0] + steps[0]);
-                        feedback[0] = static_cast<float> (0.5 * (value + lastValues[0]));
-                        lastValues[0] = static_cast<float> (value);
-                        left = static_cast<float> (value) * unison.gains[0][0];
-                        right = static_cast<float> (value) * unison.gains[0][1];
-                    }
-                    else
-                    {
-                        auto lefts = splat (0.0f);
-                        auto rights = splat (0.0f);
-
-                        for (size_t group = 0; group < groups; ++group)
-                        {
-                            const auto first = group * laneCount;
-                            const auto phase = advance (phases.data() + first, steps.data() + first);
-                            const auto value = copiesAt (
-                                frames, phase, Lanes::fromRawArray (feedback.data() + first),
-                                static_cast<float> (fmOffset), static_cast<float> (feedbackDepth), knee, foldAmount,
-                                first, std::min (laneCount, unison.count - first), reads.data() + first);
-                            const auto last = Lanes::fromRawArray (lastValues.data() + first);
-                            (splat (0.5f) * (value + last)).copyToRawArray (feedback.data() + first);
-                            value.copyToRawArray (lastValues.data() + first);
-                            lefts += value * Lanes::fromRawArray (leftGains.data() + first);
-                            rights += value * Lanes::fromRawArray (rightGains.data() + first);
-                        }
-
-                        left = lefts.sum();
-                        right = rights.sum();
-                    }
-
-                    render[0][index] = left;
-                    render[1][index] = right;
-                }
-            }
-
-            m_phases = phases;
-            m_reads = reads;
-            m_feedback = feedback;
-            m_lastValues = lastValues;
-            m_lastFm = lastFm;
+            renderFull (context.numSamples, factor, rate, unison, shape, signals, fixed, { fm, sync }, render);
         }
 
         if (high)
@@ -571,40 +409,7 @@ public:
         if (mono)
             juce::FloatVectorOperations::copy (out[1], out[0], context.numSamples);
 
-        // The level, after the decimation, at the base rate. An unmodulated level is worked out once.
-        // Settled within a millionth, it snaps to its gain, and the block is one multiplication.
-        if (signals.level == nullptr)
-        {
-            m_levelGain = dbToGain (fixed.level);
-
-            if (std::abs (m_level - m_levelGain) <= 1.0e-6f * m_levelGain)
-            {
-                m_level = m_levelGain;
-                juce::FloatVectorOperations::multiply (out[0], m_level, context.numSamples);
-                juce::FloatVectorOperations::multiply (out[1], m_level, context.numSamples);
-                return;
-            }
-        }
-
-        // Kept local: a member could be overwritten by the stores to the output, as far as the compiler knows.
-        Recent level;
-        auto current = m_level;
-        auto gain = m_levelGain;
-
-        for (int s = 0; s < context.numSamples; ++s)
-        {
-            const auto levelDb = signals.level != nullptr ? signals.level[s] : fixed.level;
-
-            if (level.changed (levelDb, 0.0f))
-                gain = dbToGain (levelDb);
-
-            current += (gain - current) * m_levelCoefficient;
-            out[0][s] *= current;
-            out[1][s] *= current;
-        }
-
-        m_level = current;
-        m_levelGain = gain;
+        applyLevel ({ out[0], out[1] }, context.numSamples, signals.level, fixed.level);
     }
 
 private:
@@ -657,6 +462,23 @@ private:
     {
         const auto quality = std::clamp (static_cast<int> (std::lround (params().get (qualityParam))), 0, 2);
         return m_modulated ? std::max (quality, 1) : quality;
+    }
+
+    // The oversampling for this block. A block longer than prepared for (which the engine never sends) plays at 1x rather
+    // than overrun the buffer.
+    [[nodiscard]] int chooseShift (int numSamples) noexcept
+    {
+        const auto wanted = oversamplingShift();
+        const auto shift = static_cast<size_t> (numSamples) << wanted <= m_high[0].size() ? wanted : 0;
+
+        if (shift != m_shift)
+        {
+            m_halving.reset();
+            m_quartering.reset();
+            m_shift = shift;
+        }
+
+        return shift;
     }
 
     // An audio input's left channel, or nullptr when the node has no such input.
@@ -821,6 +643,245 @@ private:
             m_lastValues[i] = static_cast<float> (last);
             m_feedback[i] = static_cast<float> (0.5 * (last + previous));
         }
+    }
+
+    // A parameter's modulated value at a sample, or its own.
+    [[nodiscard]] static forcedinline float valueAt (const float* signal, int sample, float own) noexcept
+    {
+        return signal != nullptr ? signal[sample] : own;
+    }
+
+    // How far FM, Feedback and shaping go at a sample: FM and Feedback in cycles, Fold 0 to 1, Phase distortion as the
+    // knee distort() takes.
+    struct Depths
+    {
+        double fm = 0.0;
+        double feedback = 0.0;
+        double fold = 0.0;
+        double knee = 0.5;
+    };
+
+    [[nodiscard]] static forcedinline Depths depthsAt (const Signals& signals, const Fixed& fixed, int s) noexcept
+    {
+        const auto fmAmount = static_cast<double> (valueAt (signals.fmAmount, s, fixed.fmAmount));
+        const auto feedback = static_cast<double> (valueAt (signals.feedback, s, fixed.feedback));
+        const auto foldAmount = static_cast<double> (valueAt (signals.fold, s, fixed.fold));
+        const auto distortion = static_cast<double> (valueAt (signals.distortion, s, fixed.distortion));
+        return { fmCycles * fmAmount / 100.0, feedbackCycles * feedback / 100.0,
+                 std::clamp (foldAmount / 100.0, 0.0, 1.0),
+                 0.5 - kneeRange * std::clamp (distortion / 100.0, 0.0, 1.0) };
+    }
+
+    // The copies' state, kept local for the block: members could be overwritten by the stores to the output, as far as
+    // the compiler knows, so it would load and store them every sample. Lanes past the last copy play nothing: zero
+    // gains, and a step of zero.
+    struct Copies
+    {
+        alignas (16) std::array<double, maxUnison> phases {};
+        alignas (16) std::array<double, maxUnison> steps {};
+        alignas (16) CopyFloats reads {};
+        alignas (16) CopyFloats feedback {};
+        alignas (16) CopyFloats lastValues {};
+        alignas (16) CopyFloats leftGains {};
+        alignas (16) CopyFloats rightGains {};
+        std::array<int, maxUnison> levels {};
+        std::array<wavetable::Frames, maxUnison> frames {};
+    };
+
+    // What the copies add up to at a subsample.
+    struct Stereo
+    {
+        float left = 0.0f;
+        float right = 0.0f;
+    };
+
+    // Every copy restarted by Sync in this subsample.
+    [[nodiscard]] static forcedinline Stereo playRestarted (Copies& copies, const Unison& unison,
+                                                            const std::array<double, maxUnison>& starts,
+                                                            std::pair<int, double> reset, const Depths& depths,
+                                                            double fmOffset, size_t index,
+                                                            const std::array<float*, 2>& render) noexcept
+    {
+        Stereo sum;
+
+        for (size_t i = 0; i < unison.count; ++i)
+        {
+            const auto value = restart (copies.frames[i], reset, copies.phases[i], starts[i], copies.steps[i],
+                                        fmOffset + depths.feedback * copies.feedback[i], depths.knee, depths.fold,
+                                        index, copies.reads[i], render, unison.gains[i]);
+            copies.feedback[i] = static_cast<float> (0.5 * (value + copies.lastValues[i]));
+            copies.lastValues[i] = static_cast<float> (value);
+            sum.left += static_cast<float> (value) * unison.gains[i][0];
+            sum.right += static_cast<float> (value) * unison.gains[i][1];
+        }
+
+        return sum;
+    }
+
+    // One copy fills one lane of four: the scalar route is quicker.
+    [[nodiscard]] static forcedinline Stereo playOne (Copies& copies, const Unison& unison, const Depths& depths,
+                                                      double fmOffset) noexcept
+    {
+        const auto value = copyAt (copies.frames[0], copies.phases[0], copies.reads[0],
+                                   fmOffset + depths.feedback * copies.feedback[0], depths.knee, depths.fold);
+        copies.phases[0] = wrap (copies.phases[0] + copies.steps[0]);
+        copies.feedback[0] = static_cast<float> (0.5 * (value + copies.lastValues[0]));
+        copies.lastValues[0] = static_cast<float> (value);
+        return { static_cast<float> (value) * unison.gains[0][0], static_cast<float> (value) * unison.gains[0][1] };
+    }
+
+    [[nodiscard]] static forcedinline Stereo playLanes (Copies& copies, size_t count, const Depths& depths,
+                                                        double fmOffset) noexcept
+    {
+        auto lefts = splat (0.0f);
+        auto rights = splat (0.0f);
+
+        for (size_t first = 0; first < count; first += laneCount)
+        {
+            const auto phase = advance (copies.phases.data() + first, copies.steps.data() + first);
+            const auto value =
+                copiesAt (copies.frames, phase, Lanes::fromRawArray (copies.feedback.data() + first),
+                          static_cast<float> (fmOffset), static_cast<float> (depths.feedback), depths.knee, depths.fold,
+                          first, std::min (laneCount, count - first), copies.reads.data() + first);
+            const auto last = Lanes::fromRawArray (copies.lastValues.data() + first);
+            (splat (0.5f) * (value + last)).copyToRawArray (copies.feedback.data() + first);
+            value.copyToRawArray (copies.lastValues.data() + first);
+            lefts += value * Lanes::fromRawArray (copies.leftGains.data() + first);
+            rights += value * Lanes::fromRawArray (copies.rightGains.data() + first);
+        }
+
+        return { lefts.sum(), rights.sum() };
+    }
+
+    // The copies with FM, Feedback, Sync or shaping, `factor` subsamples a sample, into `render`. `inputs` are the FM
+    // and Sync inputs, or nullptr.
+    void renderFull (int numSamples, int factor, double rate, const Unison& unison, Shape shape, const Signals& signals,
+                     const Fixed& fixed, const std::array<const float*, 2>& inputs,
+                     const std::array<float*, 2>& render) noexcept
+    {
+        const auto [fm, sync] = inputs;
+        Copies copies;
+        copies.phases = m_phases;
+        copies.reads = m_reads;
+        copies.feedback = m_feedback;
+        copies.lastValues = m_lastValues;
+
+        for (size_t i = 0; i < unison.count; ++i)
+        {
+            copies.leftGains[i] = unison.gains[i][0];
+            copies.rightGains[i] = unison.gains[i][1];
+        }
+
+        const auto starts = m_starts;
+        auto lastFm = m_lastFm;
+
+        // The pitch usually holds still for many samples (a note's pitch): its exponential, and the copies' phase steps
+        // and table levels, are worked out again only when it changes; their frames when the level or the position does.
+        Recent pitch;
+        auto framesPosition = -1.0;
+
+        for (int s = 0; s < numSamples; ++s)
+        {
+            const auto pitchValue = valueAt (signals.pitch, s, fixed.pitch);
+            const auto fineValue = valueAt (signals.fine, s, fixed.fine);
+
+            if (pitch.changed (pitchValue, fineValue))
+            {
+                const auto frequency = frequencyOf (pitchValue, fineValue);
+
+                for (size_t i = 0; i < unison.count; ++i)
+                {
+                    copies.steps[i] = std::min (0.49, frequency * unison.ratios[i] / rate);
+                    copies.levels[i] = wavetable::levelFor (copies.steps[i], rate);
+                }
+
+                framesPosition = -1.0;
+            }
+
+            shape.position =
+                std::clamp (static_cast<double> (valueAt (signals.position, s, fixed.position)) / 100.0, 0.0, 1.0);
+
+            if (! juce::exactlyEqual (shape.position, framesPosition))
+            {
+                framesPosition = shape.position;
+
+                for (size_t i = 0; i < unison.count; ++i)
+                    copies.frames[i] = framesOf (shape, copies.levels[i]);
+            }
+
+            const auto depths = depthsAt (signals, fixed, s);
+
+            // The FM input, at this rate: a straight line from the last base-rate sample to this one.
+            const auto fmFrom = lastFm;
+            const auto fmTo = valueAt (fm, s, 0.0f);
+            lastFm = fmTo;
+
+            // A rising zero crossing on Sync: the subsample after it, and how far into the interval before that it lies.
+            const auto reset = syncReset (valueAt (sync, s, 0.0f), factor);
+
+            for (int j = 0; j < factor; ++j)
+            {
+                const auto fmValue = static_cast<double> (
+                    fmFrom + (fmTo - fmFrom) * static_cast<float> (j + 1) / static_cast<float> (factor));
+                const auto fmOffset = depths.fm * fmValue;
+                const auto index = static_cast<size_t> (s) * static_cast<size_t> (factor) + static_cast<size_t> (j);
+                Stereo sum;
+
+                if (reset.has_value() && reset->first == j)
+                    sum = playRestarted (copies, unison, starts, *reset, depths, fmOffset, index, render);
+                else if (unison.count == 1)
+                    sum = playOne (copies, unison, depths, fmOffset);
+                else
+                    sum = playLanes (copies, unison.count, depths, fmOffset);
+
+                render[0][index] = sum.left;
+                render[1][index] = sum.right;
+            }
+        }
+
+        m_phases = copies.phases;
+        m_reads = copies.reads;
+        m_feedback = copies.feedback;
+        m_lastValues = copies.lastValues;
+        m_lastFm = lastFm;
+    }
+
+    // The level, after the decimation, at the base rate. An unmodulated level is worked out once.
+    // Settled within a millionth, it snaps to its gain, and the block is one multiplication.
+    void applyLevel (const std::array<float*, 2>& out, int numSamples, const float* signal, float own) noexcept
+    {
+        if (signal == nullptr)
+        {
+            m_levelGain = dbToGain (own);
+
+            if (std::abs (m_level - m_levelGain) <= 1.0e-6f * m_levelGain)
+            {
+                m_level = m_levelGain;
+                juce::FloatVectorOperations::multiply (out[0], m_level, numSamples);
+                juce::FloatVectorOperations::multiply (out[1], m_level, numSamples);
+                return;
+            }
+        }
+
+        // Kept local: a member could be overwritten by the stores to the output, as far as the compiler knows.
+        Recent level;
+        auto current = m_level;
+        auto gain = m_levelGain;
+
+        for (int s = 0; s < numSamples; ++s)
+        {
+            const auto levelDb = valueAt (signal, s, own);
+
+            if (level.changed (levelDb, 0.0f))
+                gain = dbToGain (levelDb);
+
+            current += (gain - current) * m_levelCoefficient;
+            out[0][s] *= current;
+            out[1][s] *= current;
+        }
+
+        m_level = current;
+        m_levelGain = gain;
     }
 
     // Four copies' values at one subsample of the full path, `count` of them real: each read at its phase moved by the

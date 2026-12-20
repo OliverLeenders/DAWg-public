@@ -250,6 +250,257 @@ struct Region
     juce::String group;
     juce::String offBy;
 };
+
+// Where a patch's samples are, and how far its keys are moved, as <control> says so far.
+struct Control
+{
+    juce::File folder;
+    juce::String defaultPath;
+    int keyOffset = 0;
+};
+
+// Reads an opcode under <control>. Returns whether it is one that moves the samples or the keys.
+[[nodiscard]] bool readControl (Control& control, const juce::String& name, const juce::String& value)
+{
+    if (name == "default_path")
+        control.defaultPath = value.replaceCharacter ('\\', '/');
+    else if (name == "note_offset")
+        control.keyOffset += value.getIntValue();
+    else if (name == "octave_offset")
+        control.keyOffset += 12 * value.getIntValue();
+    else
+        return false;
+
+    return true;
+}
+
+// A region's opcodes: its own, over its group's, its master's and the global ones.
+[[nodiscard]] Opcodes opcodesOf (std::map<Level, Opcodes>& levels)
+{
+    Opcodes opcodes;
+
+    for (const auto level : { Level::global, Level::master, Level::group, Level::region })
+        for (const auto& [name, value] : levels[level])
+            opcodes[name] = value;
+
+    return opcodes;
+}
+
+// Reads a region's key range into it; returns its root key.
+[[nodiscard]] int readKeys (Region& region, const Opcodes& opcodes, int keyOffset)
+{
+    const auto keyIn = [&] (const char* name, int fallback)
+    {
+        const auto* value = find (opcodes, { name });
+        const auto key = value != nullptr ? keyOf (*value) : std::nullopt;
+        return std::clamp (key ? *key + keyOffset : fallback, 0, 127);
+    };
+
+    auto root = 60;
+
+    if (find (opcodes, { "key" }) != nullptr)
+        region.lowKey = region.highKey = root = keyIn ("key", 60);
+
+    region.lowKey = keyIn ("lokey", region.lowKey);
+    region.highKey = std::max (region.lowKey, keyIn ("hikey", region.highKey));
+
+    if (const auto* centre = find (opcodes, { "pitch_keycenter" }); centre != nullptr && keyOf (*centre))
+        root = keyIn ("pitch_keycenter", root);
+    else if (find (opcodes, { "key" }) == nullptr && region.lowKey == region.highKey)
+        root = region.lowKey;
+
+    return root;
+}
+
+void readVelocities (Region& region, const Opcodes& opcodes)
+{
+    region.lowVelocity = std::clamp (static_cast<int> (number (opcodes, "lovel", 0)), 0, 127);
+    region.lowVelocity = region.lowVelocity <= 1 ? 0 : region.lowVelocity;
+    region.highVelocity = std::clamp (static_cast<int> (number (opcodes, "hivel", 127)), region.lowVelocity, 127);
+}
+
+// The part of the sample a region plays, its tuning, level and pan.
+void readSound (juce::DynamicObject& fields, const Opcodes& opcodes)
+{
+    if (const auto offset = number (opcodes, "offset", 0); offset > 0)
+        fields.setProperty ("start", static_cast<juce::int64> (offset));
+
+    // SFZ's ends are the last frame played.
+    if (const auto end = number (opcodes, "end", 0); end > 0)
+        fields.setProperty ("end", static_cast<juce::int64> (end) + 1);
+
+    const auto tune = number (opcodes, "tune", number (opcodes, "pitch", 0)) / 100.0 + number (opcodes, "transpose", 0);
+
+    if (! juce::exactlyEqual (tune, 0.0))
+        fields.setProperty ("tune", std::clamp (tune, -48.0, 48.0));
+
+    auto gain = number (opcodes, "volume", 0);
+
+    if (const auto amplitude = number (opcodes, "amplitude", 100);
+        amplitude > 0 && ! juce::exactlyEqual (amplitude, 100.0))
+        gain += 20.0 * std::log10 (amplitude / 100.0);
+
+    if (! juce::exactlyEqual (gain, 0.0))
+        fields.setProperty ("gainDb", std::clamp (gain, -60.0, 24.0));
+
+    if (const auto pan = number (opcodes, "pan", 0); ! juce::exactlyEqual (pan, 0.0))
+        fields.setProperty ("pan", std::clamp (pan / 100.0, -1.0, 1.0));
+}
+
+void readLoop (juce::DynamicObject& fields, const Opcodes& opcodes)
+{
+    const auto* loopMode = find (opcodes, { "loop_mode", "loopmode" });
+    juce::String mode ("gate");
+
+    if (loopMode != nullptr && *loopMode == "one_shot")
+        mode = "oneShot";
+    else if (loopMode != nullptr && loopMode->startsWith ("loop_"))
+        mode = "loop";
+
+    fields.setProperty ("mode", mode);
+
+    if (mode == "loop")
+    {
+        if (const auto* start = find (opcodes, { "loop_start", "loopstart" }))
+            fields.setProperty ("loopStart", static_cast<juce::int64> (start->getLargeIntValue()));
+
+        if (const auto* end = find (opcodes, { "loop_end", "loopend" }))
+            fields.setProperty ("loopEnd", static_cast<juce::int64> (end->getLargeIntValue()) + 1);
+    }
+}
+
+// The amplitude envelope, in seconds and percent; a region without one keeps a new zone's.
+void readEnvelope (juce::DynamicObject& fields, const Opcodes& opcodes)
+{
+    if (find (opcodes, { "ampeg_attack" }) != nullptr)
+        fields.setProperty ("attackMs", std::clamp (number (opcodes, "ampeg_attack", 0) * 1000.0, 0.0, 10000.0));
+
+    if (find (opcodes, { "ampeg_decay" }) != nullptr)
+        fields.setProperty ("decayMs", std::clamp (number (opcodes, "ampeg_decay", 0) * 1000.0, 0.0, 10000.0));
+
+    if (find (opcodes, { "ampeg_sustain" }) != nullptr)
+        fields.setProperty ("sustain", std::clamp (number (opcodes, "ampeg_sustain", 100) / 100.0, 0.0, 1.0));
+
+    if (find (opcodes, { "ampeg_release" }) != nullptr)
+        fields.setProperty ("releaseMs", std::clamp (number (opcodes, "ampeg_release", 0) * 1000.0, 0.0, 10000.0));
+}
+
+// Velocity crossfades (SF7).
+void readFades (juce::DynamicObject& fields, const Opcodes& opcodes)
+{
+    for (const auto& [opcode, field] :
+         { std::pair { "xfin_lovel", "fadeInLowVelocity" }, std::pair { "xfin_hivel", "fadeInHighVelocity" },
+           std::pair { "xfout_lovel", "fadeOutLowVelocity" }, std::pair { "xfout_hivel", "fadeOutHighVelocity" } })
+        if (find (opcodes, { opcode }) != nullptr)
+            fields.setProperty (field, std::clamp (static_cast<int> (number (opcodes, opcode, 0)), 0, 127));
+}
+
+// When a region takes its turn among others, and what cuts it off.
+void readTurns (Region& region, const Opcodes& opcodes)
+{
+    const auto random = find (opcodes, { "lorand", "hirand" }) != nullptr;
+    region.alternates = random || number (opcodes, "seq_length", 1) > 1;
+    region.sequence = static_cast<int> (number (opcodes, "seq_position", 1));
+    region.randomLow = number (opcodes, "lorand", 0.0);
+    region.randomHigh = number (opcodes, "hirand", 1.0);
+
+    if (const auto* group = find (opcodes, { "group" }))
+        region.group = *group;
+
+    if (const auto* offBy = find (opcodes, { "off_by" }))
+        region.offBy = *offBy;
+}
+
+// A region from its opcodes, its levels' included; none if it has no sample to play or is a release trigger's.
+[[nodiscard]] std::optional<Region> readRegion (const Opcodes& opcodes, const Control& control,
+                                                const std::function<bool (const juce::File&)>& exists)
+{
+    const auto* sample = find (opcodes, { "sample" });
+    const auto* trigger = find (opcodes, { "trigger" });
+
+    if (sample == nullptr || (trigger != nullptr && trigger->startsWithIgnoreCase ("release")))
+        return std::nullopt;
+
+    Region region;
+    region.sample = control.folder.getChildFile ((control.defaultPath + *sample).replaceCharacter ('\\', '/'));
+
+    if (! exists (region.sample))
+        return std::nullopt;
+
+    const auto root = readKeys (region, opcodes, control.keyOffset);
+    readVelocities (region, opcodes);
+
+    const auto fields = newObject();
+    region.fields = fields;
+    fields->setProperty ("rootKey", root);
+    fields->setProperty ("lowKey", region.lowKey);
+    fields->setProperty ("highKey", region.highKey);
+    fields->setProperty ("lowVelocity", region.lowVelocity);
+    fields->setProperty ("highVelocity", region.highVelocity);
+
+    readSound (*fields, opcodes);
+    readLoop (*fields, opcodes);
+    readEnvelope (*fields, opcodes);
+    readFades (*fields, opcodes);
+    readTurns (region, opcodes);
+    return region;
+}
+
+// Choke groups: the groups another region is cut off by, numbered as they appear (SF4).
+void setChokeGroups (const std::vector<Region>& regions)
+{
+    juce::StringArray chokes;
+
+    for (const auto& region : regions)
+        if (region.offBy.isNotEmpty() && chokes.size() < mostChokeGroups)
+            chokes.addIfNotAlreadyThere (region.offBy);
+
+    for (const auto& region : regions)
+        if (const auto index = chokes.indexOf (region.group); region.group.isNotEmpty() && index >= 0)
+            region.fields->setProperty ("chokeGroup", index + 1);
+}
+
+[[nodiscard]] bool overlap (const Region& a, const Region& b)
+{
+    return a.lowKey <= b.highKey && b.lowKey <= a.highKey && a.lowVelocity <= b.highVelocity
+           && b.lowVelocity <= a.highVelocity;
+}
+
+// Whether two regions are takes of each other: the same keys and velocities, each played at a different turn or random
+// value; with the same turn and value they play together, so they're layers.
+[[nodiscard]] bool areTakes (const Region& a, const Region& b)
+{
+    const auto turns = a.sequence != b.sequence || ! juce::exactlyEqual (a.randomLow, b.randomLow)
+                       || ! juce::exactlyEqual (a.randomHigh, b.randomHigh);
+    return a.alternates && b.alternates && turns && a.lowKey == b.lowKey && a.highKey == b.highKey
+           && a.lowVelocity == b.lowVelocity && a.highVelocity == b.highVelocity;
+}
+
+// Layers: each region in the lowest layer it overlaps nothing in; takes in the layer of the first of them (SF5).
+void setLayers (const std::vector<Region>& regions)
+{
+    std::vector<std::vector<const Region*>> layers (mostLayers);
+
+    for (const auto& region : regions)
+    {
+        auto chosen = mostLayers - 1;
+
+        for (auto layer = 0; layer < mostLayers; ++layer)
+        {
+            const auto& placed = layers[static_cast<size_t> (layer)];
+
+            if (std::ranges::none_of (placed, [&] (const Region* other)
+                                      { return overlap (region, *other) && ! areTakes (region, *other); }))
+            {
+                chosen = layer;
+                break;
+            }
+        }
+
+        layers[static_cast<size_t> (chosen)].push_back (&region);
+        region.fields->setProperty ("layer", chosen + 1);
+    }
+}
 } // namespace
 
 SfzPatch readSfz (const juce::String& text, const juce::File& folder,
@@ -264,8 +515,7 @@ SfzPatch readSfz (const juce::String& text, const juce::File& folder,
     auto current = Level::other;
     auto inRegion = false;
     std::vector<Region> regions;
-    juce::String defaultPath;
-    auto keyOffset = 0;
+    Control control { folder, {}, 0 };
 
     const auto finishRegion = [&]
     {
@@ -273,147 +523,26 @@ SfzPatch readSfz (const juce::String& text, const juce::File& folder,
             return;
 
         inRegion = false;
-        Opcodes opcodes;
-
-        for (const auto level : { Level::global, Level::master, Level::group, Level::region })
-            for (const auto& [name, value] : levels[level])
-                opcodes[name] = value;
+        const auto opcodes = opcodesOf (levels);
 
         for (const auto& [name, value] : opcodes)
             if (! known (name))
                 patch.ignored.addIfNotAlreadyThere (ignoredName (name));
 
-        const auto* sample = find (opcodes, { "sample" });
-        const auto* trigger = find (opcodes, { "trigger" });
+        auto region = readRegion (opcodes, control, exists);
 
-        if (sample == nullptr || (trigger != nullptr && trigger->startsWithIgnoreCase ("release")))
+        if (! region)
         {
             ++patch.skipped;
             return;
         }
 
-        Region region;
-        region.sample = folder.getChildFile ((defaultPath + *sample).replaceCharacter ('\\', '/'));
-
-        if (! exists (region.sample))
-        {
-            ++patch.skipped;
-            return;
-        }
-
-        const auto keyIn = [&] (const char* name, int fallback)
-        {
-            const auto* value = find (opcodes, { name });
-            const auto key = value != nullptr ? keyOf (*value) : std::nullopt;
-            return std::clamp (key ? *key + keyOffset : fallback, 0, 127);
-        };
-
-        auto root = 60;
-
-        if (find (opcodes, { "key" }) != nullptr)
-            region.lowKey = region.highKey = root = keyIn ("key", 60);
-
-        region.lowKey = keyIn ("lokey", region.lowKey);
-        region.highKey = std::max (region.lowKey, keyIn ("hikey", region.highKey));
-
-        if (const auto* centre = find (opcodes, { "pitch_keycenter" }); centre != nullptr && keyOf (*centre))
-            root = keyIn ("pitch_keycenter", root);
-        else if (find (opcodes, { "key" }) == nullptr && region.lowKey == region.highKey)
-            root = region.lowKey;
-
-        region.lowVelocity = std::clamp (static_cast<int> (number (opcodes, "lovel", 0)), 0, 127);
-        region.lowVelocity = region.lowVelocity <= 1 ? 0 : region.lowVelocity;
-        region.highVelocity = std::clamp (static_cast<int> (number (opcodes, "hivel", 127)), region.lowVelocity, 127);
-
-        const auto fields = newObject();
-        region.fields = fields;
-        fields->setProperty ("rootKey", root);
-        fields->setProperty ("lowKey", region.lowKey);
-        fields->setProperty ("highKey", region.highKey);
-        fields->setProperty ("lowVelocity", region.lowVelocity);
-        fields->setProperty ("highVelocity", region.highVelocity);
-
-        if (const auto offset = number (opcodes, "offset", 0); offset > 0)
-            fields->setProperty ("start", static_cast<juce::int64> (offset));
-
-        // SFZ's ends are the last frame played.
-        if (const auto end = number (opcodes, "end", 0); end > 0)
-            fields->setProperty ("end", static_cast<juce::int64> (end) + 1);
-
-        const auto tune =
-            number (opcodes, "tune", number (opcodes, "pitch", 0)) / 100.0 + number (opcodes, "transpose", 0);
-
-        if (! juce::exactlyEqual (tune, 0.0))
-            fields->setProperty ("tune", std::clamp (tune, -48.0, 48.0));
-
-        auto gain = number (opcodes, "volume", 0);
-
-        if (const auto amplitude = number (opcodes, "amplitude", 100);
-            amplitude > 0 && ! juce::exactlyEqual (amplitude, 100.0))
-            gain += 20.0 * std::log10 (amplitude / 100.0);
-
-        if (! juce::exactlyEqual (gain, 0.0))
-            fields->setProperty ("gainDb", std::clamp (gain, -60.0, 24.0));
-
-        if (const auto pan = number (opcodes, "pan", 0); ! juce::exactlyEqual (pan, 0.0))
-            fields->setProperty ("pan", std::clamp (pan / 100.0, -1.0, 1.0));
-
-        const auto* loopMode = find (opcodes, { "loop_mode", "loopmode" });
-        juce::String mode ("gate");
-
-        if (loopMode != nullptr && *loopMode == "one_shot")
-            mode = "oneShot";
-        else if (loopMode != nullptr && loopMode->startsWith ("loop_"))
-            mode = "loop";
-
-        fields->setProperty ("mode", mode);
-
-        if (mode == "loop")
-        {
-            if (const auto* start = find (opcodes, { "loop_start", "loopstart" }))
-                fields->setProperty ("loopStart", static_cast<juce::int64> (start->getLargeIntValue()));
-
-            if (const auto* end = find (opcodes, { "loop_end", "loopend" }))
-                fields->setProperty ("loopEnd", static_cast<juce::int64> (end->getLargeIntValue()) + 1);
-        }
-
-        // The amplitude envelope, in seconds and percent; a region without one keeps a new zone's.
-        if (find (opcodes, { "ampeg_attack" }) != nullptr)
-            fields->setProperty ("attackMs", std::clamp (number (opcodes, "ampeg_attack", 0) * 1000.0, 0.0, 10000.0));
-
-        if (find (opcodes, { "ampeg_decay" }) != nullptr)
-            fields->setProperty ("decayMs", std::clamp (number (opcodes, "ampeg_decay", 0) * 1000.0, 0.0, 10000.0));
-
-        if (find (opcodes, { "ampeg_sustain" }) != nullptr)
-            fields->setProperty ("sustain", std::clamp (number (opcodes, "ampeg_sustain", 100) / 100.0, 0.0, 1.0));
-
-        if (find (opcodes, { "ampeg_release" }) != nullptr)
-            fields->setProperty ("releaseMs", std::clamp (number (opcodes, "ampeg_release", 0) * 1000.0, 0.0, 10000.0));
-
-        // Velocity crossfades (SF7), and how much velocity changes the level, for the whole Sampler.
-        for (const auto& [opcode, field] :
-             { std::pair { "xfin_lovel", "fadeInLowVelocity" }, std::pair { "xfin_hivel", "fadeInHighVelocity" },
-               std::pair { "xfout_lovel", "fadeOutLowVelocity" }, std::pair { "xfout_hivel", "fadeOutHighVelocity" } })
-            if (find (opcodes, { opcode }) != nullptr)
-                fields->setProperty (field, std::clamp (static_cast<int> (number (opcodes, opcode, 0)), 0, 127));
-
+        // How much velocity changes the level is for the whole Sampler.
         if (find (opcodes, { "amp_veltrack" }) != nullptr && patch.velocityTracking < 0.0)
             patch.velocityTracking = std::clamp (number (opcodes, "amp_veltrack", 100), 0.0, 100.0);
 
-        const auto random = find (opcodes, { "lorand", "hirand" }) != nullptr;
-        patch.randomTakes = patch.randomTakes || random;
-        region.alternates = random || number (opcodes, "seq_length", 1) > 1;
-        region.sequence = static_cast<int> (number (opcodes, "seq_position", 1));
-        region.randomLow = number (opcodes, "lorand", 0.0);
-        region.randomHigh = number (opcodes, "hirand", 1.0);
-
-        if (const auto* group = find (opcodes, { "group" }))
-            region.group = *group;
-
-        if (const auto* offBy = find (opcodes, { "off_by" }))
-            region.offBy = *offBy;
-
-        regions.push_back (std::move (region));
+        patch.randomTakes = patch.randomTakes || find (opcodes, { "lorand", "hirand" }) != nullptr;
+        regions.push_back (std::move (*region));
     };
 
     for (const auto& line : juce::StringArray::fromLines (source))
@@ -436,13 +565,7 @@ SfzPatch readSfz (const juce::String& text, const juce::File& folder,
             {
                 if (current == Level::control)
                 {
-                    if (name == "default_path")
-                        defaultPath = value.replaceCharacter ('\\', '/');
-                    else if (name == "note_offset")
-                        keyOffset += value.getIntValue();
-                    else if (name == "octave_offset")
-                        keyOffset += 12 * value.getIntValue();
-                    else if (! known (name))
+                    if (! readControl (control, name, value) && ! known (name))
                         patch.ignored.addIfNotAlreadyThere (ignoredName (name));
 
                     return;
@@ -454,56 +577,8 @@ SfzPatch readSfz (const juce::String& text, const juce::File& folder,
 
     finishRegion();
 
-    // Choke groups: the groups another region is cut off by, numbered as they appear (SF4).
-    juce::StringArray chokes;
-
-    for (const auto& region : regions)
-        if (region.offBy.isNotEmpty() && chokes.size() < mostChokeGroups)
-            chokes.addIfNotAlreadyThere (region.offBy);
-
-    for (auto& region : regions)
-        if (const auto index = chokes.indexOf (region.group); region.group.isNotEmpty() && index >= 0)
-            region.fields->setProperty ("chokeGroup", index + 1);
-
-    // Layers: each region in the lowest layer it overlaps nothing in; takes in the layer of the first of them (SF5).
-    std::vector<std::vector<const Region*>> layers (mostLayers);
-
-    for (auto& region : regions)
-    {
-        const auto overlaps = [&] (const Region* other)
-        {
-            return region.lowKey <= other->highKey && other->lowKey <= region.highKey
-                   && region.lowVelocity <= other->highVelocity && other->lowVelocity <= region.highVelocity;
-        };
-        // Takes of each other: the same keys and velocities, each played at a different turn or random value; with the
-        // same turn and value they play together, so they're layers.
-        const auto sameTake = [&] (const Region* other)
-        {
-            const auto turns = region.sequence != other->sequence
-                               || ! juce::exactlyEqual (region.randomLow, other->randomLow)
-                               || ! juce::exactlyEqual (region.randomHigh, other->randomHigh);
-            return region.alternates && other->alternates && turns && region.lowKey == other->lowKey
-                   && region.highKey == other->highKey && region.lowVelocity == other->lowVelocity
-                   && region.highVelocity == other->highVelocity;
-        };
-
-        auto chosen = mostLayers - 1;
-
-        for (auto layer = 0; layer < mostLayers; ++layer)
-        {
-            const auto& placed = layers[static_cast<size_t> (layer)];
-
-            if (std::ranges::none_of (placed,
-                                      [&] (const Region* other) { return overlaps (other) && ! sameTake (other); }))
-            {
-                chosen = layer;
-                break;
-            }
-        }
-
-        layers[static_cast<size_t> (chosen)].push_back (&region);
-        region.fields->setProperty ("layer", chosen + 1);
-    }
+    setChokeGroups (regions);
+    setLayers (regions);
 
     // Takes in seq_position order; the others keep theirs (a layer's other regions don't overlap, so their order
     // doesn't matter).

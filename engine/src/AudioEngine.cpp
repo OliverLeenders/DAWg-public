@@ -2285,12 +2285,8 @@ void AudioEngine::mixRenderedTrack (const CompiledEngine& engine, const Compiled
             mixTrack (track, mix, toGroup ? busChannels (track.outputBus) : bus, numSamples);
         }
 
-        // A freeze renders what each Output to track sends to its output track too (AU15).
         if (root && toMain)
-            for (size_t k = 0; k < taps.size(); ++k)
-                for (const auto& output : track.busOutputs)
-                    if (output.node == m_exportTaps[k].load())
-                        addRamped (taps[k], output.source, { 1.0f, 1.0f }, { 1.0f, 1.0f }, 2, numSamples);
+            mixExportTaps (track, taps, numSamples);
 
         // A stem export renders its tracks dry.
         if (! stems && ! track.header)
@@ -2299,6 +2295,16 @@ void AudioEngine::mixRenderedTrack (const CompiledEngine& engine, const Compiled
 
     // Keys make no sound: they run whatever the track's mute, solo or a stem export (K2).
     mixSends (track, mix, busChannels, wanted, numSamples, true);
+}
+
+// A freeze renders what each Output to track sends to its output track too (docs/design/audio-features.md, AU15).
+void AudioEngine::mixExportTaps (const CompiledTrack& track, std::span<const std::array<float*, 2>> taps,
+                                 int numSamples) const noexcept
+{
+    for (size_t k = 0; k < taps.size(); ++k)
+        for (const auto& output : track.busOutputs)
+            if (output.node == m_exportTaps[k].load())
+                addRamped (taps[k], output.source, { 1.0f, 1.0f }, { 1.0f, 1.0f }, 2, numSamples);
 }
 
 bool AudioEngine::isExportTrack (ObjectId id) const noexcept

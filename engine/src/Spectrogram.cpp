@@ -383,6 +383,47 @@ void Spectrogram::splat (double row, double time, double power, double width, do
     }
 }
 
+namespace
+{
+// Whether the cleanup keeps a point whose reassigned time changes by `slope` from bin to bin.
+[[nodiscard]] bool kept (SpectrogramCleanup cleanup, double slope)
+{
+    switch (cleanup)
+    {
+        case SpectrogramCleanup::off:
+            return true;
+        case SpectrogramCleanup::lines:
+            return std::abs (slope) < lineTolerance;
+        case SpectrogramCleanup::linesAndHits:
+            return std::abs (slope) < lineTolerance || std::abs (slope - 1.0) < hitTolerance;
+    }
+
+    return true;
+}
+
+// The spectrum's power in a row from bin `low` to `high`, fractional: the loudest bin within it where it spans two or
+// more, else interpolated between the bins around its centre (as power).
+[[nodiscard]] double powerIn (const ReassignmentFrame& frame, double low, double centre, double high)
+{
+    const auto first = static_cast<int> (std::ceil (low));
+    const auto last = static_cast<int> (std::floor (high));
+
+    if (last - first >= 1)
+    {
+        double power = 0.0;
+
+        for (int bin = first; bin <= std::min (last, frame.bins() - 1); ++bin)
+            power = std::max (power, frame.peakPower (bin));
+
+        return power;
+    }
+
+    const auto bin = static_cast<int> (std::floor (centre));
+    const auto t = centre - bin;
+    return frame.peakPower (bin) * (1.0 - t) + frame.peakPower (bin + 1) * t;
+}
+} // namespace
+
 void Spectrogram::analyse (Analyser& analyser)
 {
     auto& frame = *analyser.frame;
@@ -403,21 +444,6 @@ void Spectrogram::analyse (Analyser& analyser)
                    sampleRate, lastBin);
 
     const auto cleanup = m_settings.cleanup;
-    const auto keep = [cleanup] (double slope)
-    {
-        switch (cleanup)
-        {
-            case SpectrogramCleanup::off:
-                return true;
-            case SpectrogramCleanup::lines:
-                return std::abs (slope) < lineTolerance;
-            case SpectrogramCleanup::linesAndHits:
-                return std::abs (slope) < lineTolerance || std::abs (slope - 1.0) < hitTolerance;
-        }
-
-        return true;
-    };
-
     const auto rowHz = [this, rows] (int row)
     {
         return m_settings.lowHz
@@ -429,8 +455,6 @@ void Spectrogram::analyse (Analyser& analyser)
     {
         case SpectrogramMethod::stft:
         {
-            // Each row reads the spectrum at its centre: the loudest bin within the row where it spans two or more,
-            // else interpolated between the bins around it (as power).
             const auto ratio = std::pow (m_settings.highHz / m_settings.lowHz, 0.5 / static_cast<double> (rows - 1));
 
             for (int row = 0; row < rows; ++row)
@@ -441,23 +465,7 @@ void Spectrogram::analyse (Analyser& analyser)
                 if (w <= 0.0)
                     continue;
 
-                const auto first = static_cast<int> (std::ceil (hz / ratio / binHz));
-                const auto last = static_cast<int> (std::floor (hz * ratio / binHz));
-                double power = 0.0;
-
-                if (last - first >= 1)
-                {
-                    for (int bin = first; bin <= std::min (last, frame.bins() - 1); ++bin)
-                        power = std::max (power, frame.peakPower (bin));
-                }
-                else
-                {
-                    const auto position = hz / binHz;
-                    const auto bin = static_cast<int> (std::floor (position));
-                    const auto t = position - bin;
-                    power = frame.peakPower (bin) * (1.0 - t) + frame.peakPower (bin + 1) * t;
-                }
-
+                const auto power = powerIn (frame, hz / ratio / binHz, hz / binHz, hz * ratio / binHz);
                 splat (static_cast<double> (row), centre, power * w, hop, hop);
             }
 
@@ -472,7 +480,7 @@ void Spectrogram::analyse (Analyser& analyser)
 
                 const auto point = frame.point (bin);
 
-                if (point.frequency <= 0.0 || ! keep (point.slope))
+                if (point.frequency <= 0.0 || ! kept (cleanup, point.slope))
                     continue;
 
                 // Lines spread over the hop; clicks stay a column wide where the reassignment put them.
@@ -497,7 +505,7 @@ void Spectrogram::analyse (Analyser& analyser)
 
                 const auto point = frame.point (bin);
 
-                if (point.frequency <= 0.0 || ! keep (point.slope))
+                if (point.frequency <= 0.0 || ! kept (cleanup, point.slope))
                     continue;
 
                 const auto row = static_cast<int> (std::lround (rowOf (point.frequency)));

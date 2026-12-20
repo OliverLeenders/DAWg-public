@@ -186,6 +186,136 @@ template <typename Container, typename Fn>
 
 [[nodiscard]] juce::var toVar (const TrackGraph& graph);
 
+[[nodiscard]] juce::var padsVar (const std::vector<DrumPad>& drumPads)
+{
+    juce::Array<juce::var> pads;
+
+    for (const auto& pad : drumPads)
+        pads.add (makeObject ({ { "name", pad.name },
+                                { "model", drumModelId (pad.model) },
+                                { "output", pad.output },
+                                { "choke", pad.chokeGroup },
+                                { "mono", pad.mono },
+                                { "locked", pad.locked } }));
+
+    return pads;
+}
+
+[[nodiscard]] juce::var portsVar (const std::vector<ComponentPort>& list)
+{
+    juce::Array<juce::var> entries;
+
+    for (const auto& port : list)
+    {
+        auto entry = makeObject ({ { "type", portTypeName (port.type) }, { "name", port.name } });
+
+        // Saved only when not stereo (docs/design/mono-ports.md, MP12).
+        if (port.type == PortType::audio && port.channels != 2)
+            entry.getDynamicObject()->setProperty ("channels", port.channels);
+
+        entries.add (entry);
+    }
+
+    return juce::var (entries);
+}
+
+[[nodiscard]] juce::var componentVar (const ComponentGraph& component)
+{
+    juce::Array<juce::var> exposed;
+
+    for (const auto& param : component.exposed)
+        exposed.add (makeObject ({ { "nodeId", param.nodeId }, { "param", param.param }, { "name", param.name } }));
+
+    return makeObject ({ { "name", component.name },
+                         { "graph", toVar (component.graph) },
+                         { "inputs", portsVar (component.inputs) },
+                         { "outputs", portsVar (component.outputs) },
+                         { "exposed", juce::var (exposed) } });
+}
+
+// A step sequencer's rows and patterns (docs/design/step-sequencer.md). Steps are written as [on, velocity, length,
+// chance, ratchet] up to each row's last lit one, so an empty pattern stays small.
+[[nodiscard]] juce::var stepsVar (const StepSequence& steps)
+{
+    juce::Array<juce::var> rows;
+
+    for (const auto& row : steps.rows)
+        rows.add (makeObject ({ { "pitch", row.pitch }, { "name", row.name } }));
+
+    juce::Array<juce::var> patterns;
+
+    for (const auto& pattern : steps.patterns)
+    {
+        juce::Array<juce::var> patternRows;
+
+        for (const auto& row : pattern.rows)
+        {
+            auto last = static_cast<int> (row.cells.size());
+
+            while (last > 0 && row.cells[static_cast<size_t> (last - 1)] == StepCell {})
+                --last;
+
+            juce::Array<juce::var> cells;
+
+            for (int i = 0; i < last; ++i)
+            {
+                const auto& cell = row.cells[static_cast<size_t> (i)];
+                cells.add (juce::Array<juce::var> { cell.on, cell.velocity, cell.length, cell.chance, cell.ratchet });
+            }
+
+            patternRows.add (makeObject ({ { "length", row.length }, { "cells", cells } }));
+        }
+
+        patterns.add (makeObject ({ { "rate", pattern.rate }, { "swing", pattern.swing }, { "rows", patternRows } }));
+    }
+
+    return makeObject ({ { "rows", rows }, { "patterns", patterns } });
+}
+
+[[nodiscard]] juce::var zonesVar (const std::vector<SampleZone>& sampleZones)
+{
+    juce::Array<juce::var> zones;
+
+    for (const auto& zone : sampleZones)
+        zones.add (makeObject ({
+            { "id", zone.id },
+            { "fileId", zone.fileId },
+            { "lowKey", zone.lowKey },
+            { "highKey", zone.highKey },
+            { "rootKey", zone.rootKey },
+            { "lowVelocity", zone.lowVelocity },
+            { "highVelocity", zone.highVelocity },
+            { "start", zone.start },
+            { "end", zone.end },
+            { "tune", zone.tune },
+            { "gainDb", zone.gainDb },
+            { "pan", zone.pan },
+            { "mode", sampleModeName (zone.mode) },
+            { "loopStart", zone.loopStart },
+            { "loopEnd", zone.loopEnd },
+            { "crossfade", zone.crossfade },
+            { "chokeGroup", zone.chokeGroup },
+            { "layer", zone.layer },
+            { "output", zone.output },
+            { "fadeInLowVelocity", zone.fadeInLowVelocity },
+            { "fadeInHighVelocity", zone.fadeInHighVelocity },
+            { "fadeOutLowVelocity", zone.fadeOutLowVelocity },
+            { "fadeOutHighVelocity", zone.fadeOutHighVelocity },
+            { "attackMs", zone.attackMs },
+            { "decayMs", zone.decayMs },
+            { "sustain", zone.sustain },
+            { "releaseMs", zone.releaseMs },
+            { "attackHandleTime", zone.attackHandleTime },
+            { "attackHandleLevel", zone.attackHandleLevel },
+            { "decayHandleTime", zone.decayHandleTime },
+            { "decayHandleLevel", zone.decayHandleLevel },
+            { "releaseHandleTime", zone.releaseHandleTime },
+            { "releaseHandleLevel", zone.releaseHandleLevel },
+        }));
+
+    return zones;
+}
+
 [[nodiscard]] juce::var toVar (const GraphNode& node)
 {
     const auto params = newObject();
@@ -230,17 +360,7 @@ template <typename Container, typename Fn>
 
     if (! node.drumPads.empty())
     {
-        juce::Array<juce::var> pads;
-
-        for (const auto& pad : node.drumPads)
-            pads.add (makeObject ({ { "name", pad.name },
-                                    { "model", drumModelId (pad.model) },
-                                    { "output", pad.output },
-                                    { "choke", pad.chokeGroup },
-                                    { "mono", pad.mono },
-                                    { "locked", pad.locked } }));
-
-        result.getDynamicObject()->setProperty ("pads", pads);
+        result.getDynamicObject()->setProperty ("pads", padsVar (node.drumPads));
     }
 
     if (node.voiceGraph != nullptr)
@@ -248,35 +368,7 @@ template <typename Container, typename Fn>
 
     if (node.component != nullptr)
     {
-        const auto ports = [] (const std::vector<ComponentPort>& list)
-        {
-            juce::Array<juce::var> entries;
-
-            for (const auto& port : list)
-            {
-                auto entry = makeObject ({ { "type", portTypeName (port.type) }, { "name", port.name } });
-
-                // Saved only when not stereo (docs/design/mono-ports.md, MP12).
-                if (port.type == PortType::audio && port.channels != 2)
-                    entry.getDynamicObject()->setProperty ("channels", port.channels);
-
-                entries.add (entry);
-            }
-
-            return juce::var (entries);
-        };
-
-        juce::Array<juce::var> exposed;
-
-        for (const auto& param : node.component->exposed)
-            exposed.add (makeObject ({ { "nodeId", param.nodeId }, { "param", param.param }, { "name", param.name } }));
-
-        result.getDynamicObject()->setProperty ("component",
-                                                makeObject ({ { "name", node.component->name },
-                                                              { "graph", toVar (node.component->graph) },
-                                                              { "inputs", ports (node.component->inputs) },
-                                                              { "outputs", ports (node.component->outputs) },
-                                                              { "exposed", juce::var (exposed) } }));
+        result.getDynamicObject()->setProperty ("component", componentVar (*node.component));
     }
 
     if (node.fileId != 0)
@@ -299,89 +391,12 @@ template <typename Container, typename Fn>
     if (node.stereoMode == StereoMode::leftRight)
         result.getDynamicObject()->setProperty ("mode", "leftRight");
 
-    // A step sequencer's rows and patterns (docs/design/step-sequencer.md). Steps are written as [on, velocity, length,
-    // chance, ratchet] up to each row's last lit one, so an empty pattern stays small.
     if (node.steps != nullptr)
-    {
-        juce::Array<juce::var> rows;
-
-        for (const auto& row : node.steps->rows)
-            rows.add (makeObject ({ { "pitch", row.pitch }, { "name", row.name } }));
-
-        juce::Array<juce::var> patterns;
-
-        for (const auto& pattern : node.steps->patterns)
-        {
-            juce::Array<juce::var> patternRows;
-
-            for (const auto& row : pattern.rows)
-            {
-                auto last = static_cast<int> (row.cells.size());
-
-                while (last > 0 && row.cells[static_cast<size_t> (last - 1)] == StepCell {})
-                    --last;
-
-                juce::Array<juce::var> cells;
-
-                for (int i = 0; i < last; ++i)
-                {
-                    const auto& cell = row.cells[static_cast<size_t> (i)];
-                    cells.add (
-                        juce::Array<juce::var> { cell.on, cell.velocity, cell.length, cell.chance, cell.ratchet });
-                }
-
-                patternRows.add (makeObject ({ { "length", row.length }, { "cells", cells } }));
-            }
-
-            patterns.add (
-                makeObject ({ { "rate", pattern.rate }, { "swing", pattern.swing }, { "rows", patternRows } }));
-        }
-
-        result.getDynamicObject()->setProperty ("steps", makeObject ({ { "rows", rows }, { "patterns", patterns } }));
-    }
+        result.getDynamicObject()->setProperty ("steps", stepsVar (*node.steps));
 
     if (! node.sampleZones.empty())
     {
-        juce::Array<juce::var> zones;
-
-        for (const auto& zone : node.sampleZones)
-            zones.add (makeObject ({
-                { "id", zone.id },
-                { "fileId", zone.fileId },
-                { "lowKey", zone.lowKey },
-                { "highKey", zone.highKey },
-                { "rootKey", zone.rootKey },
-                { "lowVelocity", zone.lowVelocity },
-                { "highVelocity", zone.highVelocity },
-                { "start", zone.start },
-                { "end", zone.end },
-                { "tune", zone.tune },
-                { "gainDb", zone.gainDb },
-                { "pan", zone.pan },
-                { "mode", sampleModeName (zone.mode) },
-                { "loopStart", zone.loopStart },
-                { "loopEnd", zone.loopEnd },
-                { "crossfade", zone.crossfade },
-                { "chokeGroup", zone.chokeGroup },
-                { "layer", zone.layer },
-                { "output", zone.output },
-                { "fadeInLowVelocity", zone.fadeInLowVelocity },
-                { "fadeInHighVelocity", zone.fadeInHighVelocity },
-                { "fadeOutLowVelocity", zone.fadeOutLowVelocity },
-                { "fadeOutHighVelocity", zone.fadeOutHighVelocity },
-                { "attackMs", zone.attackMs },
-                { "decayMs", zone.decayMs },
-                { "sustain", zone.sustain },
-                { "releaseMs", zone.releaseMs },
-                { "attackHandleTime", zone.attackHandleTime },
-                { "attackHandleLevel", zone.attackHandleLevel },
-                { "decayHandleTime", zone.decayHandleTime },
-                { "decayHandleLevel", zone.decayHandleLevel },
-                { "releaseHandleTime", zone.releaseHandleTime },
-                { "releaseHandleLevel", zone.releaseHandleLevel },
-            }));
-
-        result.getDynamicObject()->setProperty ("zones", zones);
+        result.getDynamicObject()->setProperty ("zones", zonesVar (node.sampleZones));
     }
 
     if (node.plugin.has_value())

@@ -82,6 +82,74 @@ void removeStaleUploads()
     return makeObject ({ { "rev", result.revision }, { "applied", result.ok } });
 }
 
+// Whether a command's options hold a value for a key.
+[[nodiscard]] bool given (const juce::var& options, const juce::Identifier& key)
+{
+    return options.hasProperty (key) && ! options[key].isVoid() && ! options[key].isUndefined();
+}
+
+// The files themselves, and a folder's audio files, by name, not its subfolders (docs/design/sampler-mapping.md, SM1).
+// SFZ patches are left out: they bring regions, not files.
+[[nodiscard]] std::vector<juce::File> audioFilesOf (const std::vector<juce::File>& files)
+{
+    constexpr size_t mostFiles = 512;
+    std::vector<juce::File> result;
+
+    for (const auto& file : files)
+    {
+        if (file.hasFileExtension ("sfz"))
+            continue;
+
+        if (! file.isDirectory())
+        {
+            result.push_back (file);
+            continue;
+        }
+
+        auto children = file.findChildFiles (juce::File::findFiles, false);
+        std::sort (children.begin(), children.end(), [] (const juce::File& a, const juce::File& b)
+                   { return a.getFileName().compareNatural (b.getFileName()) < 0; });
+
+        for (const auto& child : children)
+            if (AudioLibrary::isAudioFile (child) && result.size() < mostFiles)
+                result.push_back (child);
+    }
+
+    return result;
+}
+
+// Planned zones as addSampleZones takes them.
+[[nodiscard]] juce::var zonesVar (const std::vector<PlannedZone>& plan)
+{
+    juce::Array<juce::var> zones;
+
+    for (const auto& zone : plan)
+    {
+        auto fields = makeObject ({ { "file", static_cast<int> (zone.file) },
+                                    { "start", zone.start },
+                                    { "end", zone.end },
+                                    { "rootKey", zone.rootKey },
+                                    { "lowKey", zone.lowKey },
+                                    { "highKey", zone.highKey },
+                                    { "lowVelocity", zone.lowVelocity },
+                                    { "highVelocity", zone.highVelocity },
+                                    { "layer", zone.layer },
+                                    { "pan", zone.pan } });
+
+        // A loop the file stores plays as one (SM5a).
+        if (zone.loopStart >= 0 && zone.loopEnd > zone.loopStart)
+        {
+            fields.getDynamicObject()->setProperty ("mode", "loop");
+            fields.getDynamicObject()->setProperty ("loopStart", zone.loopStart);
+            fields.getDynamicObject()->setProperty ("loopEnd", zone.loopEnd);
+        }
+
+        zones.add (fields);
+    }
+
+    return zones;
+}
+
 // Whether a window exists and is shown: closing one only hides it.
 template <typename Window>
 [[nodiscard]] bool isShown (const std::unique_ptr<Window>& window)
@@ -508,6 +576,63 @@ void MainComponent::stampTrackPlugins (const Track& track)
                  });
 }
 
+void MainComponent::stampTrack (ObjectId trackId)
+{
+    const auto project = m_session.project(); // stamping replaces the snapshot; keep this one alive
+
+    if (const auto* track = project->findTrackOrMaster (trackId))
+        stampTrackPlugins (*track);
+}
+
+void MainComponent::stampForDuplicate (const juce::var& args)
+{
+    // The copy starts from what each plugin saves for a copy of itself (DuplicateStateSource); the original's
+    // state is stamped too, so the copy of anything else is current.
+    const auto project = m_session.project(); // stamping replaces the snapshot; keep this one alive
+    const auto id = static_cast<ObjectId> (args["id"]);
+    auto states = newObject();
+
+    for (const auto& track : project->tracks)
+    {
+        auto inside = track->id == id;
+
+        for (auto parent = track->parent; ! inside && parent != 0;)
+        {
+            inside = parent == id;
+            const auto* above = project->findTrack (parent);
+            parent = above != nullptr ? above->parent : 0;
+        }
+
+        if (! inside)
+            continue;
+
+        stampTrackPlugins (*track);
+        forEachNode (track->graph,
+                     [&] (const GraphNode& node, bool)
+                     {
+                         if (node.plugin.has_value())
+                             if (const auto state = duplicateState (track->id, node.id); state.getSize() > 0)
+                                 states->setProperty (juce::String (node.id), state.toBase64Encoding());
+                     });
+    }
+
+    if (auto* object = args.getDynamicObject())
+        object->setProperty ("pluginStates", juce::var (states.get()));
+}
+
+void MainComponent::stampForPaste (const juce::var& args)
+{
+    // A pasted plugin node names its source; it starts from what that saves for a copy of itself.
+    if (const auto* nodes = args["nodes"].getArray())
+        for (const auto& spec : *nodes)
+            if (spec["plugin"].isObject() && spec["source"].isObject())
+                if (const auto state = duplicateState (static_cast<ObjectId> (spec["source"]["trackId"]),
+                                                       static_cast<ObjectId> (spec["source"]["nodeId"]));
+                    state.getSize() > 0)
+                    if (auto* object = spec.getDynamicObject())
+                        object->setProperty ("pluginState", state.toBase64Encoding());
+}
+
 void MainComponent::stampBeforeCommand (const juce::String& command, const juce::var& args)
 {
     // A command that removes a plugin node, or a track holding one, keeps its latest state for undo
@@ -524,65 +649,20 @@ void MainComponent::stampBeforeCommand (const juce::String& command, const juce:
     }
     else if (command == "removeTrack")
     {
-        const auto project = m_session.project(); // stamping replaces the snapshot; keep this one alive
-
-        if (const auto* track = project->findTrackOrMaster (static_cast<ObjectId> (args["id"])))
-            stampTrackPlugins (*track);
+        stampTrack (static_cast<ObjectId> (args["id"]));
     }
     else if (command == "insertNode" && isInstrumentType (args["type"].toString()))
     {
         // The new instrument takes the place of the one the track has (Commands: insertNode).
-        const auto project = m_session.project(); // stamping replaces the snapshot; keep this one alive
-
-        if (const auto* track = project->findTrackOrMaster (static_cast<ObjectId> (args["trackId"])))
-            stampTrackPlugins (*track);
+        stampTrack (static_cast<ObjectId> (args["trackId"]));
     }
     else if (command == "duplicateTrack")
     {
-        // The copy starts from what each plugin saves for a copy of itself (DuplicateStateSource); the original's
-        // state is stamped too, so the copy of anything else is current.
-        const auto project = m_session.project(); // stamping replaces the snapshot; keep this one alive
-        const auto id = static_cast<ObjectId> (args["id"]);
-        auto states = newObject();
-
-        for (const auto& track : project->tracks)
-        {
-            auto inside = track->id == id;
-
-            for (auto parent = track->parent; ! inside && parent != 0;)
-            {
-                inside = parent == id;
-                const auto* above = project->findTrack (parent);
-                parent = above != nullptr ? above->parent : 0;
-            }
-
-            if (! inside)
-                continue;
-
-            stampTrackPlugins (*track);
-            forEachNode (track->graph,
-                         [&] (const GraphNode& node, bool)
-                         {
-                             if (node.plugin.has_value())
-                                 if (const auto state = duplicateState (track->id, node.id); state.getSize() > 0)
-                                     states->setProperty (juce::String (node.id), state.toBase64Encoding());
-                         });
-        }
-
-        if (auto* object = args.getDynamicObject())
-            object->setProperty ("pluginStates", juce::var (states.get()));
+        stampForDuplicate (args);
     }
     else if (command == "addNodes")
     {
-        // A pasted plugin node names its source; it starts from what that saves for a copy of itself.
-        if (const auto* nodes = args["nodes"].getArray())
-            for (const auto& spec : *nodes)
-                if (spec["plugin"].isObject() && spec["source"].isObject())
-                    if (const auto state = duplicateState (static_cast<ObjectId> (spec["source"]["trackId"]),
-                                                           static_cast<ObjectId> (spec["source"]["nodeId"]));
-                        state.getSize() > 0)
-                        if (auto* object = spec.getDynamicObject())
-                            object->setProperty ("pluginState", state.toBase64Encoding());
+        stampForPaste (args);
     }
     else if (command == "batch")
     {
@@ -1589,45 +1669,25 @@ void MainComponent::registerRecordHandlers()
 void MainComponent::importSamples (std::vector<juce::File> files, ObjectId trackId, ObjectId nodeId,
                                    const juce::var& options)
 {
-    // A folder brings its audio files, by name, not its subfolders (docs/design/sampler-mapping.md, SM1); an SFZ patch
-    // brings its regions (SF1).
-    constexpr int mostFiles = 512;
-    std::vector<juce::File> expanded;
+    // An SFZ patch brings its regions (docs/design/sampler-mapping.md, SF1).
+    const auto isPatch = [] (const juce::File& file) { return file.hasFileExtension ("sfz"); };
 
     for (const auto& file : files)
-    {
-        if (file.hasFileExtension ("sfz"))
-        {
+        if (isPatch (file))
             importSfz (file, trackId, nodeId);
-            continue;
-        }
 
-        if (! file.isDirectory())
-        {
-            expanded.push_back (file);
-            continue;
-        }
-
-        auto children = file.findChildFiles (juce::File::findFiles, false);
-        std::sort (children.begin(), children.end(), [] (const juce::File& a, const juce::File& b)
-                   { return a.getFileName().compareNatural (b.getFileName()) < 0; });
-
-        for (const auto& child : children)
-            if (AudioLibrary::isAudioFile (child) && static_cast<int> (expanded.size()) < mostFiles)
-                expanded.push_back (child);
-    }
+    auto expanded = audioFilesOf (files);
 
     if (expanded.empty())
     {
-        if (std::ranges::none_of (files, [] (const juce::File& f) { return f.hasFileExtension ("sfz"); }))
+        if (std::ranges::none_of (files, isPatch))
             m_bridge.emit ("dawg_error", juce::String ("No audio files to add"));
 
         return;
     }
 
     // Dropped on a pad or a key, a file goes there; otherwise the files are mapped by their notes (SM1).
-    const auto onKey = options.hasProperty ("key") && ! options["key"].isVoid() && ! options["key"].isUndefined();
-    const auto mapped = ! onKey && ! options.hasProperty ("replaceZone");
+    const auto mapped = ! given (options, "key") && ! options.hasProperty ("replaceZone");
 
     m_audio->importFiles (
         std::move (expanded),
@@ -1663,33 +1723,7 @@ void MainComponent::importSamples (std::vector<juce::File> files, ObjectId track
 
                 if (const auto plan = planSampleZones (sounds))
                 {
-                    juce::Array<juce::var> zones;
-
-                    for (const auto& zone : *plan)
-                    {
-                        auto fields = makeObject ({ { "file", static_cast<int> (zone.file) },
-                                                    { "start", zone.start },
-                                                    { "end", zone.end },
-                                                    { "rootKey", zone.rootKey },
-                                                    { "lowKey", zone.lowKey },
-                                                    { "highKey", zone.highKey },
-                                                    { "lowVelocity", zone.lowVelocity },
-                                                    { "highVelocity", zone.highVelocity },
-                                                    { "layer", zone.layer },
-                                                    { "pan", zone.pan } });
-
-                        // A loop the file stores plays as one (SM5a).
-                        if (zone.loopStart >= 0 && zone.loopEnd > zone.loopStart)
-                        {
-                            fields.getDynamicObject()->setProperty ("mode", "loop");
-                            fields.getDynamicObject()->setProperty ("loopStart", zone.loopStart);
-                            fields.getDynamicObject()->setProperty ("loopEnd", zone.loopEnd);
-                        }
-
-                        zones.add (fields);
-                    }
-
-                    args.getDynamicObject()->setProperty ("zones", zones);
+                    args.getDynamicObject()->setProperty ("zones", zonesVar (*plan));
                     mappedHint = juce::String (plan->size()) + (plan->size() == 1 ? " zone" : " zones")
                                  + " mapped from " + juce::String (imported.size())
                                  + (imported.size() == 1 ? " file" : " files");
@@ -1697,7 +1731,7 @@ void MainComponent::importSamples (std::vector<juce::File> files, ObjectId track
             }
 
             for (const auto* option : { "key", "replaceZone" })
-                if (options.hasProperty (option) && ! options[option].isVoid() && ! options[option].isUndefined())
+                if (given (options, option))
                     args.getDynamicObject()->setProperty (option, options[option]);
 
             if (const auto result = m_session.apply ("addSampleZones", args); ! result.ok)

@@ -2087,6 +2087,21 @@ void addPortWidthNodes (TrackGraph& flat, const std::vector<ComponentPort>& port
         }
     }
 }
+
+// A bypassed component passes its first audio input to its first audio output.
+void passThrough (std::vector<Connection>& connections, const ComponentGraph& component, ObjectId in, ObjectId out)
+{
+    std::erase_if (connections, [in, out] (const Connection& c)
+                   { return c.fromNode == in || c.fromNode == out || c.toNode == in || c.toNode == out; });
+
+    const auto firstAudio = [] (const std::vector<ComponentPort>& ports)
+    { return std::ranges::find (ports, PortType::audio, &ComponentPort::type) - ports.begin(); };
+    const auto input = firstAudio (component.inputs);
+    const auto output = firstAudio (component.outputs);
+
+    if (std::cmp_less (input, component.inputs.size()) && std::cmp_less (output, component.outputs.size()))
+        connections.push_back ({ in, static_cast<int> (input), out, static_cast<int> (output) });
+}
 } // namespace
 
 TrackGraph flattenComponents (const TrackGraph& graph, bool* wireLoop, bool portWidths)
@@ -2129,19 +2144,7 @@ TrackGraph flattenComponents (const TrackGraph& graph, bool* wireLoop, bool port
                     junctions.push_back (id);
 
             if (node.bypassed)
-            {
-                std::erase_if (inner.connections, [in, out] (const Connection& c)
-                               { return c.fromNode == in || c.fromNode == out || c.toNode == in || c.toNode == out; });
-
-                const auto firstAudio = [] (const std::vector<ComponentPort>& ports)
-                { return std::ranges::find (ports, PortType::audio, &ComponentPort::type) - ports.begin(); };
-                const auto input = firstAudio (node.component->inputs);
-                const auto output = firstAudio (node.component->outputs);
-
-                if (std::cmp_less (input, node.component->inputs.size())
-                    && std::cmp_less (output, node.component->outputs.size()))
-                    inner.connections.push_back ({ in, static_cast<int> (input), out, static_cast<int> (output) });
-            }
+                passThrough (inner.connections, *node.component, in, out);
 
             flat.connections.insert (flat.connections.end(), inner.connections.begin(), inner.connections.end());
         }
@@ -2291,6 +2294,25 @@ void GraphCompiler::publishKey (ObjectId trackId, const TrackGraph& graph,
     }
 }
 
+// A track graph node's instance, or a voice graph node's in every voice slot.
+std::vector<Node*> GraphCompiler::instancesOf (ObjectId trackId, ObjectId nodeId, bool voice) const
+{
+    std::vector<Node*> found;
+
+    if (voice)
+    {
+        for (int slot = 0; std::cmp_less (slot, VoiceAllocator::maxVoices); ++slot)
+            if (auto* instance = findVoiceInstance (trackId, nodeId, slot))
+                found.push_back (instance);
+    }
+    else if (auto* instance = findInstance (trackId, nodeId))
+    {
+        found.push_back (instance);
+    }
+
+    return found;
+}
+
 // Samplers whose zones changed get them compiled again and handed over, in every voice slot for a voice graph's
 // (sameStructure() leaves zones out), and nodes whose pool file changed get it opened. The graphs have the same structure, so their nodes pair up in order.
 void GraphCompiler::publishSampleMaps (const Project& project, ObjectId trackId, const TrackGraph& graph,
@@ -2305,16 +2327,8 @@ void GraphCompiler::publishSampleMaps (const Project& project, ObjectId trackId,
         {
             const auto file = openFile (project, node.fileId);
 
-            if (voice)
-            {
-                for (int slot = 0; std::cmp_less (slot, VoiceAllocator::maxVoices); ++slot)
-                    if (auto* instance = findVoiceInstance (trackId, node.id, slot))
-                        instance->setAudioFile (file);
-            }
-            else if (auto* instance = findInstance (trackId, node.id))
-            {
+            for (auto* instance : instancesOf (trackId, node.id, voice))
                 instance->setAudioFile (file);
-            }
         }
 
         // Turning Keep length on or off changes the zones' renders too (PM2, PM4).
@@ -2329,16 +2343,8 @@ void GraphCompiler::publishSampleMaps (const Project& project, ObjectId trackId,
         {
             const auto map = compileSampleMap (node, project, m_audioResolver, sampleRenderer (node.id));
 
-            if (voice)
-            {
-                for (int slot = 0; std::cmp_less (slot, VoiceAllocator::maxVoices); ++slot)
-                    if (auto* instance = findVoiceInstance (trackId, node.id, slot))
-                        instance->setSampleMap (map);
-            }
-            else if (auto* instance = findInstance (trackId, node.id))
-            {
+            for (auto* instance : instancesOf (trackId, node.id, voice))
                 instance->setSampleMap (map);
-            }
         }
 
         if (node.voiceGraph != nullptr && before.voiceGraph != nullptr && node.voiceGraph != before.voiceGraph)
@@ -2915,20 +2921,93 @@ void GraphCompiler::CompileRun::planTracks (const Project& project, CompileState
             m_compiler.m_portWidths[{ state.master->id, node }] = widths;
 }
 
+namespace
+{
+[[nodiscard]] PlannedTrack* planOf (CompileState& state, ObjectId trackId)
+{
+    for (auto& plan : state.planned)
+        if (plan.id == trackId)
+            return &plan;
+
+    return state.master.has_value() && state.master->id == trackId ? &*state.master : nullptr;
+}
+
+// Whether audio goes from one node to another along the track's cables.
+[[nodiscard]] bool feeds (const PlannedTrack& plan, ObjectId from, ObjectId to)
+{
+    std::set<ObjectId> seen { from };
+    std::vector<ObjectId> open { from };
+
+    while (! open.empty())
+    {
+        const auto node = open.back();
+        open.pop_back();
+
+        for (const auto& c : plan.connections)
+        {
+            if (c.fromNode != node)
+                continue;
+
+            if (c.toNode == to)
+                return true;
+
+            if (seen.insert (c.toNode).second)
+                open.push_back (c.toNode);
+        }
+    }
+
+    return false;
+}
+
+// Points a link at its source's parameter. Returns false if the node hasn't got it.
+[[nodiscard]] bool resolveSource (CompiledLink& compiled, Node& source, const juce::String& param)
+{
+    if (auto* plugin = dynamic_cast<PluginNode*> (&source))
+    {
+        compiled.sourcePlugin = plugin;
+        compiled.sourcePluginParam = plugin->parameterIndex (param);
+        return compiled.sourcePluginParam >= 0;
+    }
+
+    const auto index = source.descriptor().indexOfParam (param);
+
+    if (index < 0)
+        return false;
+
+    compiled.sourceNode = &source;
+    compiled.sourceParam = static_cast<size_t> (index);
+    compiled.sourceInfo = source.descriptor().params[compiled.sourceParam];
+    return true;
+}
+
+// Points a link at its target's parameter, in the node's first instance and its others (a voice graph's slots).
+[[nodiscard]] bool resolveTarget (CompiledLink& compiled, const std::vector<Node*>& targets, const juce::String& param)
+{
+    if (auto* plugin = dynamic_cast<PluginNode*> (targets.front()))
+    {
+        compiled.targetPlugin = plugin;
+        compiled.targetPluginParam = plugin->parameterIndex (param);
+        return compiled.targetPluginParam >= 0;
+    }
+
+    const auto index = targets.front()->descriptor().indexOfParam (param);
+
+    if (index < 0)
+        return false;
+
+    compiled.targetNode = targets.front();
+    compiled.targetParam = static_cast<size_t> (index);
+    compiled.targetInfo = targets.front()->descriptor().params[compiled.targetParam];
+    compiled.targetVoices.assign (targets.begin() + 1, targets.end());
+    return true;
+}
+} // namespace
+
 // A slot that is gone (removed, or pointed at another parameter) leaves its plugin parameter at a modulated value.
 // The new engine gets a one-off entry that hands the parameter back at its base (docs/design/modulation.md, M5).
 // Built-in parameters need none: applyParams() sets them from the model on every compilation.
 void GraphCompiler::CompileRun::addModulationRestores (CompileState& state)
 {
-    const auto planOf = [&] (ObjectId trackId) -> PlannedTrack*
-    {
-        for (auto& plan : state.planned)
-            if (plan.id == trackId)
-                return &plan;
-
-        return state.master.has_value() && state.master->id == trackId ? &*state.master : nullptr;
-    };
-
     for (auto it = m_compiler.m_modulationStates.begin(); it != m_compiler.m_modulationStates.end();)
     {
         const auto& [key, modulationState] = *it;
@@ -2939,7 +3018,7 @@ void GraphCompiler::CompileRun::addModulationRestores (CompileState& state)
             continue;
         }
 
-        auto* plan = planOf (key.track);
+        auto* plan = planOf (state, key.track);
 
         if (const auto step =
                 plan != nullptr ? plan->nodeSteps.find (key.node) : std::map<ObjectId, size_t>::iterator {};
@@ -2969,15 +3048,6 @@ void GraphCompiler::CompileRun::addModulationRestores (CompileState& state)
 // later compilation finds them.
 void GraphCompiler::CompileRun::addLinks (const Project& project, CompileState& state)
 {
-    const auto planOf = [&] (ObjectId trackId) -> PlannedTrack*
-    {
-        for (auto& plan : state.planned)
-            if (plan.id == trackId)
-                return &plan;
-
-        return state.master.has_value() && state.master->id == trackId ? &*state.master : nullptr;
-    };
-
     // A node's instances: the track's own first, then a voice graph's slots.
     const auto instancesOf = [&] (const ParamAddress& address)
     {
@@ -2990,33 +3060,6 @@ void GraphCompiler::CompileRun::addLinks (const Project& project, CompileState& 
         return found;
     };
 
-    // Whether audio goes from one node to another along the track's cables.
-    const auto feeds = [] (const PlannedTrack& plan, ObjectId from, ObjectId to)
-    {
-        std::set<ObjectId> seen { from };
-        std::vector<ObjectId> open { from };
-
-        while (! open.empty())
-        {
-            const auto node = open.back();
-            open.pop_back();
-
-            for (const auto& c : plan.connections)
-            {
-                if (c.fromNode != node)
-                    continue;
-
-                if (c.toNode == to)
-                    return true;
-
-                if (seen.insert (c.toNode).second)
-                    open.push_back (c.toNode);
-            }
-        }
-
-        return false;
-    };
-
     std::set<ObjectId> used;
 
     for (const auto& link : project.links)
@@ -3024,56 +3067,20 @@ void GraphCompiler::CompileRun::addLinks (const Project& project, CompileState& 
         if (! link.active)
             continue;
 
-        auto* targetPlan = planOf (link.target.trackId);
+        auto* targetPlan = planOf (state, link.target.trackId);
         const auto sources = instancesOf (link.source);
         const auto targets = instancesOf (link.target);
 
-        if (targetPlan == nullptr || planOf (link.source.trackId) == nullptr || sources.empty() || targets.empty())
+        if (targetPlan == nullptr || planOf (state, link.source.trackId) == nullptr || sources.empty()
+            || targets.empty())
             continue;
 
         CompiledLink compiled;
         compiled.mapping = link.mapping;
 
-        if (auto* plugin = dynamic_cast<PluginNode*> (sources.front()))
-        {
-            compiled.sourcePlugin = plugin;
-            compiled.sourcePluginParam = plugin->parameterIndex (link.source.param);
-
-            if (compiled.sourcePluginParam < 0)
-                continue;
-        }
-        else
-        {
-            const auto index = sources.front()->descriptor().indexOfParam (link.source.param);
-
-            if (index < 0)
-                continue;
-
-            compiled.sourceNode = sources.front();
-            compiled.sourceParam = static_cast<size_t> (index);
-            compiled.sourceInfo = sources.front()->descriptor().params[compiled.sourceParam];
-        }
-
-        if (auto* plugin = dynamic_cast<PluginNode*> (targets.front()))
-        {
-            compiled.targetPlugin = plugin;
-            compiled.targetPluginParam = plugin->parameterIndex (link.target.param);
-
-            if (compiled.targetPluginParam < 0)
-                continue;
-        }
-        else
-        {
-            const auto index = targets.front()->descriptor().indexOfParam (link.target.param);
-
-            if (index < 0)
-                continue;
-
-            compiled.targetNode = targets.front();
-            compiled.targetParam = static_cast<size_t> (index);
-            compiled.targetInfo = targets.front()->descriptor().params[compiled.targetParam];
-            compiled.targetVoices.assign (targets.begin() + 1, targets.end());
-        }
+        if (! resolveSource (compiled, *sources.front(), link.source.param)
+            || ! resolveTarget (compiled, targets, link.target.param))
+            continue;
 
         auto& linkState = m_compiler.m_linkStates[link.id];
 

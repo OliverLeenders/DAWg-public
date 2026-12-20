@@ -513,6 +513,8 @@ private:
     void mixRenderedTrack (const CompiledEngine& engine, const CompiledTrack& track, const TrackMix& mix,
                            std::array<float*, 2> bus, std::span<const std::array<float*, 2>> taps, bool stems,
                            bool anySolo, int numSamples, int into = mixEverything) noexcept;
+    void mixExportTaps (const CompiledTrack& track, std::span<const std::array<float*, 2>> taps,
+                        int numSamples) const noexcept;
     [[nodiscard]] bool isExportTrack (ObjectId id) const noexcept;
     void runTrack (const CompiledTrack& track, const CompiledEngine& engine, const Transport& transport,
                    std::array<const float*, 2> input, int numSamples, int sampleOffset,

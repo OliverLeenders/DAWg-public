@@ -282,6 +282,7 @@ private:
     void publishModulationDepths (ObjectId trackId, const TrackGraph& graph);
     void publishKey (const Project& project) const;
     void publishKey (ObjectId trackId, const TrackGraph& graph, const std::shared_ptr<const KeyTimeline>& keys) const;
+    [[nodiscard]] std::vector<Node*> instancesOf (ObjectId trackId, ObjectId nodeId, bool voice) const;
     void publishSampleMaps (const Project& project, ObjectId trackId, const TrackGraph& graph, const TrackGraph& old,
                             bool voice) const;
     [[nodiscard]] std::vector<CompiledLane> compileLanes (const Track& track, const Project& project);

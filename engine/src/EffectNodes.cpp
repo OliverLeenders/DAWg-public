@@ -1044,6 +1044,63 @@ private:
             m_ladders[ch] = { poles[ch].s0, poles[ch].s1, poles[ch].s2, poles[ch].s3 };
     }
 
+    // The coefficients for a cutoff, at the oversampling in use. A held cutoff (and a loop's 16-sample pieces of it) keeps
+    // its coefficients: they are worked out again only when what they come from changes.
+    void updateCoefficients (float cutoff, double resonance, int mode, int numStages) noexcept
+    {
+        const SvfKey key { std::bit_cast<std::uint32_t> (cutoff), std::bit_cast<std::uint64_t> (resonance), mode,
+                           numStages, m_active };
+
+        if (key == m_svfKey)
+            return;
+
+        m_svfKey = key;
+        const auto rate = m_sampleRate * static_cast<double> (1 << m_active);
+
+        if (mode == ladderMode)
+        {
+            m_ladderG = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
+            return;
+        }
+
+        for (int st = 0; st < numStages; ++st)
+        {
+            auto& svf = m_svfs[static_cast<size_t> (st)];
+
+            if (m_active > 0)
+            {
+                svf = SvfCoefficients::bilinear (static_cast<SvfMode> (std::clamp (mode, 0, 3)),
+                                                 static_cast<double> (cutoff), stageDamping (resonance, numStages, st),
+                                                 rate);
+            }
+            else
+            {
+                const auto c =
+                    coefficients (mode, static_cast<double> (cutoff), resonance, m_sampleRate, numStages, st);
+                svf = SvfCoefficients::fromBiquad (c.b0, c.b1, c.b2, c.a1, c.a2);
+            }
+        }
+    }
+
+    // The state-variable stages over a stretch of samples at the running rate, after the drive if there is one.
+    void renderStages (const std::array<const float*, 2>& source, const std::array<float*, 2>& destination,
+                       size_t channels, int from, int to, int numStages, const float* drive) noexcept
+    {
+        for (size_t ch = 0; ch < channels; ++ch)
+            for (int i = from; i < to; ++i)
+            {
+                auto x = source[ch][i];
+
+                if (drive != nullptr)
+                    x = std::tanh (x * *drive);
+
+                for (size_t st = 0; st < static_cast<size_t> (numStages); ++st)
+                    x = m_states[st][ch].process (m_svfs[st], x);
+
+                destination[ch][i] = x;
+            }
+    }
+
     void render (const ProcessContext& context) noexcept override
     {
         const auto mode = static_cast<int> (std::lround (param (0)));
@@ -1086,8 +1143,6 @@ private:
         const auto channels = twin ? size_t { 1 } : static_cast<size_t> (context.channels);
         const auto count = static_cast<size_t> (context.numSamples);
         const auto shift = m_active;
-        const auto rate = m_sampleRate * static_cast<double> (1 << shift);
-        auto& svfs = m_svfs;
 
         // Oversampled, the stages run in place on the oversampler's buffer, a base sample's worth at a time. A mono
         // step oversamples its one channel (docs/design/mono-ports.md, MP6).
@@ -1107,72 +1162,20 @@ private:
             }
         }
 
-        for (int s = 0; s < context.numSamples; ++s)
+        for (int s = 0; s < context.numSamples; s += coefficientInterval)
         {
-            if (s % coefficientInterval == 0)
-            {
-                const auto length = std::min (coefficientInterval, context.numSamples - s);
+            const auto length = std::min (coefficientInterval, context.numSamples - s);
 
-                if (modulated != nullptr)
-                    m_modulatedCutoff.setTargetValue (modulated[s + (length / 2)]);
+            if (modulated != nullptr)
+                m_modulatedCutoff.setTargetValue (modulated[s + (length / 2)]);
 
-                const auto cutoff = cutoffSmoother.skip (length);
-
-                // A held cutoff (and a loop's 16-sample pieces of it) keeps its coefficients: they are worked out
-                // again only when what they come from changes.
-                const SvfKey key { std::bit_cast<std::uint32_t> (cutoff), std::bit_cast<std::uint64_t> (resonance),
-                                   mode, numStages, shift };
-
-                if (key != m_svfKey && ladder)
-                {
-                    m_ladderG = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
-                    m_svfKey = key;
-                }
-
-                if (ladder)
-                {
-                    m_ladderGains[static_cast<size_t> (s / coefficientInterval)] = m_ladderG;
-                    continue;
-                }
-
-                if (key != m_svfKey)
-                {
-                    for (int st = 0; st < numStages; ++st)
-                    {
-                        if (shift > 0)
-                        {
-                            svfs[static_cast<size_t> (st)] = SvfCoefficients::bilinear (
-                                static_cast<SvfMode> (std::clamp (mode, 0, 3)), static_cast<double> (cutoff),
-                                stageDamping (resonance, numStages, st), rate);
-                        }
-                        else
-                        {
-                            const auto c = coefficients (mode, static_cast<double> (cutoff), resonance, m_sampleRate,
-                                                         numStages, st);
-                            svfs[static_cast<size_t> (st)] = SvfCoefficients::fromBiquad (c.b0, c.b1, c.b2, c.a1, c.a2);
-                        }
-                    }
-
-                    m_svfKey = key;
-                }
-            }
+            updateCoefficients (cutoffSmoother.skip (length), resonance, mode, numStages);
 
             if (ladder)
-                continue;
-
-            for (size_t ch = 0; ch < channels; ++ch)
-                for (int i = s << shift; i < (s + 1) << shift; ++i)
-                {
-                    auto x = source[ch][i];
-
-                    if (saturate)
-                        x = std::tanh (x * drive);
-
-                    for (size_t st = 0; st < static_cast<size_t> (numStages); ++st)
-                        x = m_states[st][ch].process (svfs[st], x);
-
-                    destination[ch][i] = x;
-                }
+                m_ladderGains[static_cast<size_t> (s / coefficientInterval)] = m_ladderG;
+            else
+                renderStages (source, destination, channels, s << shift, (s + length) << shift, numStages,
+                              saturate ? &drive : nullptr);
         }
 
         if (ladder && channels == 2)

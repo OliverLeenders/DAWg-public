@@ -567,6 +567,27 @@ std::vector<float> preparePitchAudio (const juce::AudioBuffer<float>& audio, dou
     return result;
 }
 
+namespace
+{
+// The salience-weighted pitch around a frame's bin.
+[[nodiscard]] float pitchAround (const PitchSalience& salience, size_t f, int bin)
+{
+    const auto* values = salience.frame (f);
+    const auto bins = static_cast<int> (salience.binPitches.size());
+    auto weighted = 0.0;
+    auto total = 0.0;
+
+    for (auto k = std::max (0, bin - weightedBins); k <= std::min (bins - 1, bin + weightedBins); ++k)
+    {
+        const auto weight = std::max (0.0, static_cast<double> (values[k]));
+        weighted += weight * salience.binPitches[static_cast<size_t> (k)];
+        total += weight;
+    }
+
+    return static_cast<float> (total > 0.0 ? weighted / total : salience.binPitches[static_cast<size_t> (bin)]);
+}
+} // namespace
+
 PitchTrack decodePitch (const PitchSalience& salience, float threshold, const std::vector<float>& levelDb,
                         double sampleRate)
 {
@@ -689,19 +710,7 @@ PitchTrack decodePitch (const PitchSalience& salience, float threshold, const st
     {
         if (state != unvoiced)
         {
-            const auto* values = salience.frame (f);
-            auto weighted = 0.0;
-            auto total = 0.0;
-
-            for (auto k = std::max (0, state - weightedBins); k <= std::min (bins - 1, state + weightedBins); ++k)
-            {
-                const auto weight = std::max (0.0, static_cast<double> (values[k]));
-                weighted += weight * salience.binPitches[static_cast<size_t> (k)];
-                total += weight;
-            }
-
-            track.pitch[f] =
-                static_cast<float> (total > 0.0 ? weighted / total : salience.binPitches[static_cast<size_t> (state)]);
+            track.pitch[f] = pitchAround (salience, f, state);
         }
 
         if (f > 0)
@@ -711,90 +720,78 @@ PitchTrack decodePitch (const PitchSalience& salience, float threshold, const st
     return track;
 }
 
-std::vector<DetectedPitchNote> findPitchNotes (const PitchTrack& track, const std::vector<Onset>& onsets)
+namespace
 {
-    const auto count = static_cast<int> (track.size());
-    const auto pitch = bridgedPitch (track);
-    const auto hop = track.hopSeconds;
+// Splits a voiced region into notes at its held pitch steps, at their steepest point.
+void splitAtSteps (const std::vector<double>& pitch, int start, int end, double hop, std::vector<Span>& spans)
+{
     const auto stepFrames = std::max (1, static_cast<int> (std::lround (stepSeconds / hop)));
-    const auto minFrames = std::max (1, static_cast<int> (std::lround (minNoteSeconds / hop)));
-    std::vector<Span> spans;
 
-    // 1. Voiced regions; 2. split at held pitch steps, at their steepest point.
-    for (int i = 0; i < count;)
+    // A step is a held move of the pitch averaged over about one vibrato cycle (so vibrato isn't one) away from
+    // the median of the note so far (its last 0.5 s, so a slow drift isn't one either).
+    const std::vector<double> region (pitch.begin() + start, pitch.begin() + end);
+    const auto smooth = runningMedian (region, 1);
+    // The average still holds some of the previous note just after a split, so the new note's reference starts
+    // half an averaging window later.
+    const auto settle = std::max (1, static_cast<int> (std::lround (0.5 * stepAverageSeconds / hop)));
+    const auto slow = movingAverage (region, settle);
+    const auto history = static_cast<int> (std::lround (0.5 / hop));
+    auto noteStart = 0;
+    auto runStart = -1;
+
+    for (int k = 0; k < static_cast<int> (smooth.size()); ++k)
     {
-        if (std::isnan (pitch[static_cast<size_t> (i)]))
+        const auto settled = noteStart == 0 ? 0 : noteStart + settle;
+
+        if (k < settled)
+            continue;
+
+        const auto from = std::max (settled, k - history);
+        const auto reference =
+            k > from ? median ({ slow.begin() + from, slow.begin() + k }) : slow[static_cast<size_t> (k)];
+
+        if (std::abs (slow[static_cast<size_t> (k)] - reference) <= stepSemitones)
         {
-            ++i;
+            runStart = -1;
             continue;
         }
 
-        auto end = i;
-        while (end < count && ! std::isnan (pitch[static_cast<size_t> (end)]))
-            ++end;
+        if (runStart < 0)
+            runStart = k;
 
-        // A step is a held move of the pitch averaged over about one vibrato cycle (so vibrato isn't one) away from
-        // the median of the note so far (its last 0.5 s, so a slow drift isn't one either).
-        const std::vector<double> region (pitch.begin() + i, pitch.begin() + end);
-        const auto smooth = runningMedian (region, 1);
-        // The average still holds some of the previous note just after a split, so the new note's reference starts
-        // half an averaging window later.
-        const auto settle = std::max (1, static_cast<int> (std::lround (0.5 * stepAverageSeconds / hop)));
-        const auto slow = movingAverage (region, settle);
-        const auto history = static_cast<int> (std::lround (0.5 / hop));
-        auto noteStart = 0;
-        auto runStart = -1;
-
-        for (int k = 0; k < static_cast<int> (smooth.size()); ++k)
+        if (k - runStart + 1 >= stepFrames)
         {
-            const auto settled = noteStart == 0 ? 0 : noteStart + settle;
+            auto split = runStart;
+            auto steepest = 0.0;
 
-            if (k < settled)
-                continue;
+            // The average moves up to half a window before the pitch does, so the search looks as far ahead.
+            const auto searchEnd = std::min (static_cast<int> (smooth.size()) - 1, k + settle);
 
-            const auto from = std::max (settled, k - history);
-            const auto reference =
-                k > from ? median ({ slow.begin() + from, slow.begin() + k }) : slow[static_cast<size_t> (k)];
-
-            if (std::abs (slow[static_cast<size_t> (k)] - reference) <= stepSemitones)
+            for (auto j = std::max (noteStart + 1, runStart - 2 * stepFrames); j <= searchEnd; ++j)
             {
-                runStart = -1;
-                continue;
-            }
+                const auto slope = std::abs (smooth[static_cast<size_t> (j)] - smooth[static_cast<size_t> (j - 1)]);
 
-            if (runStart < 0)
-                runStart = k;
-
-            if (k - runStart + 1 >= stepFrames)
-            {
-                auto split = runStart;
-                auto steepest = 0.0;
-
-                // The average moves up to half a window before the pitch does, so the search looks as far ahead.
-                const auto searchEnd = std::min (static_cast<int> (smooth.size()) - 1, k + settle);
-
-                for (auto j = std::max (noteStart + 1, runStart - 2 * stepFrames); j <= searchEnd; ++j)
+                if (slope > steepest)
                 {
-                    const auto slope = std::abs (smooth[static_cast<size_t> (j)] - smooth[static_cast<size_t> (j - 1)]);
-
-                    if (slope > steepest)
-                    {
-                        steepest = slope;
-                        split = j;
-                    }
+                    steepest = slope;
+                    split = j;
                 }
-
-                spans.push_back ({ i + noteStart, i + split - 1 });
-                noteStart = split;
-                runStart = -1;
             }
-        }
 
-        spans.push_back ({ i + noteStart, end - 1 });
-        i = end;
+            spans.push_back ({ start + noteStart, start + split - 1 });
+            noteStart = split;
+            runStart = -1;
+        }
     }
 
-    // 2b. Split at onsets with a level dip before them: repeated notes.
+    spans.push_back ({ start + noteStart, end - 1 });
+}
+
+// Splits at onsets with a level dip before them: repeated notes.
+void splitAtOnsets (const PitchTrack& track, const std::vector<Onset>& onsets, std::vector<Span>& spans)
+{
+    const auto count = static_cast<int> (track.size());
+    const auto hop = track.hopSeconds;
     const auto margin = static_cast<int> (std::lround (onsetMarginSeconds / hop));
     const auto dip = std::max (1, static_cast<int> (std::lround (onsetDipSeconds / hop)));
 
@@ -827,8 +824,13 @@ std::vector<DetectedPitchNote> findPitchNotes (const PitchTrack& track, const st
             break;
         }
     }
+}
 
-    // Short pieces join the note they touch (a scoop belongs to its note), or go if they touch none.
+// Short pieces join the note they touch (a scoop belongs to its note), or go if they touch none.
+void joinShortPieces (double hop, std::vector<Span>& spans)
+{
+    const auto minFrames = std::max (1, static_cast<int> (std::lround (minNoteSeconds / hop)));
+
     for (size_t s = 0; s < spans.size();)
     {
         if (spans[s].last - spans[s].first + 1 >= minFrames)
@@ -844,8 +846,11 @@ std::vector<DetectedPitchNote> findPitchNotes (const PitchTrack& track, const st
 
         spans.erase (spans.begin() + static_cast<std::ptrdiff_t> (s));
     }
+}
 
-    // Glide pieces: the bottom of a scoop or a dip between two notes, split off by the step rule.
+// Glide pieces: the bottom of a scoop or a dip between two notes, split off by the step rule.
+void joinGlidePieces (const std::vector<double>& pitch, double hop, std::vector<Span>& spans)
+{
     const auto glideFrames = static_cast<int> (std::lround (glidePieceSeconds / hop));
 
     for (size_t s = 0; s < spans.size();)
@@ -877,9 +882,12 @@ std::vector<DetectedPitchNote> findPitchNotes (const PitchTrack& track, const st
 
         spans.erase (spans.begin() + static_cast<std::ptrdiff_t> (s));
     }
+}
 
-    // Touching notes at the same pitch are one note, unless an onset split them: a pitch step found in a glide's
-    // overshoot can land on the pitch it left.
+// Touching notes at the same pitch are one note, unless an onset split them: a pitch step found in a glide's
+// overshoot can land on the pitch it left.
+void joinSamePitch (const std::vector<double>& pitch, const PitchTrack& track, std::vector<Span>& spans)
+{
     for (size_t s = 0; s + 1 < spans.size();)
     {
         const auto& a = spans[s];
@@ -897,39 +905,78 @@ std::vector<DetectedPitchNote> findPitchNotes (const PitchTrack& track, const st
             ++s;
         }
     }
+}
 
-    std::vector<DetectedPitchNote> notes;
+// The note of a span, with its lead-in, centre, vibrato and shape.
+[[nodiscard]] DetectedPitchNote noteOf (const std::vector<double>& pitch, const PitchTrack& track,
+                                        const std::vector<Span>& spans, size_t s)
+{
+    const auto hop = track.hopSeconds;
     const auto leadMax = static_cast<int> (std::lround (leadMaxSeconds / hop));
     const auto leadMin = std::max (1, static_cast<int> (std::lround (leadMinSeconds / hop)));
+    const auto first = spans[s].first;
+    const auto last = spans[s].last;
+    DetectedPitchNote note;
+    note.start = std::max<juce::int64> (0, track.audioFrameOf (first - 0.5));
+    note.end = track.audioFrameOf (last + 0.5);
+    note.leadStart = note.start;
+
+    // 4. An unvoiced lead-in above -50 dBFS, up to 300 ms, after the previous note.
+    const auto floor = s > 0 ? spans[s - 1].last + 1 : 0;
+    auto lead = first;
+
+    while (lead > floor && first - lead < leadMax && std::isnan (pitch[static_cast<size_t> (lead - 1)])
+           && track.levelDb[static_cast<size_t> (lead - 1)] > leadMinDb)
+        --lead;
+
+    if (first - lead >= leadMin)
+        note.leadStart = std::max<juce::int64> (0, track.audioFrameOf (lead - 0.5));
+
+    // 5. The centre; 6. vibrato; the shape.
+    note.centre = centreOf (pitch, track, first, last);
+    const auto vibrato = vibratoOf (deviationOf (pitch, first, last, note.centre), hop);
+    note.vibratoRate = vibrato.rate;
+    note.vibratoDepth = vibrato.depth;
+    note.shape = shapeOf (pitch, track, first, last, note.centre, note.start);
+    return note;
+}
+} // namespace
+
+std::vector<DetectedPitchNote> findPitchNotes (const PitchTrack& track, const std::vector<Onset>& onsets)
+{
+    const auto count = static_cast<int> (track.size());
+    const auto pitch = bridgedPitch (track);
+    const auto hop = track.hopSeconds;
+    std::vector<Span> spans;
+
+    // 1. Voiced regions; 2. split at held pitch steps.
+    for (int i = 0; i < count;)
+    {
+        if (std::isnan (pitch[static_cast<size_t> (i)]))
+        {
+            ++i;
+            continue;
+        }
+
+        auto end = i;
+        while (end < count && ! std::isnan (pitch[static_cast<size_t> (end)]))
+            ++end;
+
+        splitAtSteps (pitch, i, end, hop, spans);
+        i = end;
+    }
+
+    // 2b. Repeated notes; 3. pieces that aren't notes of their own.
+    splitAtOnsets (track, onsets, spans);
+    joinShortPieces (hop, spans);
+    joinGlidePieces (pitch, hop, spans);
+    joinSamePitch (pitch, track, spans);
+
+    std::vector<DetectedPitchNote> notes;
+    notes.reserve (spans.size());
 
     for (size_t s = 0; s < spans.size(); ++s)
-    {
-        const auto first = spans[s].first;
-        const auto last = spans[s].last;
-        DetectedPitchNote note;
-        note.start = std::max<juce::int64> (0, track.audioFrameOf (first - 0.5));
-        note.end = track.audioFrameOf (last + 0.5);
-        note.leadStart = note.start;
-
-        // 4. An unvoiced lead-in above -50 dBFS, up to 300 ms, after the previous note.
-        const auto floor = s > 0 ? spans[s - 1].last + 1 : 0;
-        auto lead = first;
-
-        while (lead > floor && first - lead < leadMax && std::isnan (pitch[static_cast<size_t> (lead - 1)])
-               && track.levelDb[static_cast<size_t> (lead - 1)] > leadMinDb)
-            --lead;
-
-        if (first - lead >= leadMin)
-            note.leadStart = std::max<juce::int64> (0, track.audioFrameOf (lead - 0.5));
-
-        // 5. The centre; 6. vibrato; the shape.
-        note.centre = centreOf (pitch, track, first, last);
-        const auto vibrato = vibratoOf (deviationOf (pitch, first, last, note.centre), hop);
-        note.vibratoRate = vibrato.rate;
-        note.vibratoDepth = vibrato.depth;
-        note.shape = shapeOf (pitch, track, first, last, note.centre, note.start);
-        notes.push_back (std::move (note));
-    }
+        notes.push_back (noteOf (pitch, track, spans, s));
 
     return notes;
 }

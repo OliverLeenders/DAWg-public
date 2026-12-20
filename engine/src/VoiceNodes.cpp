@@ -524,6 +524,50 @@ private:
         endChokedVoices (event.sampleOffset);
     }
 
+    void routeToAll (const NoteEvent& event) noexcept
+    {
+        const auto voices = m_voices.voices();
+
+        for (size_t i = 0; i < voices.size(); ++i)
+            if (voices[i].state != VoiceState::free)
+                route (m_slots[i], event);
+    }
+
+    // A linked note goes on in the voice of the note it continues. Returns whether the allocator has still to hear of it.
+    [[nodiscard]] bool continueAs (const NoteEvent& event) noexcept
+    {
+        // A linked note in the mono voice takes the place of the note it continues.
+        if (monoHolds (event.fromNoteId) && monoSounding())
+        {
+            for (const auto index : monoSlots())
+            {
+                route (m_slots[index], event);
+                m_voices.retake (index, event);
+            }
+
+            std::ignore = unhold (event.fromNoteId);
+            hold (event.noteId);
+            return false;
+        }
+
+        // The voice's program goes on as the new note; with no voice to continue, the note starts as usual.
+        const auto voices = m_voices.voices();
+        const auto continued =
+            std::ranges::find_if (voices, [&event] (const Voice& voice)
+                                  { return voice.state == VoiceState::held && voice.noteId == event.fromNoteId; });
+
+        if (continued == voices.end())
+        {
+            auto start = event;
+            start.type = NoteEventType::noteOn;
+            startNote (start);
+            return false;
+        }
+
+        route (m_slots[static_cast<size_t> (continued - voices.begin())], event);
+        return true;
+    }
+
     void handle (const NoteEvent& event) noexcept
     {
         switch (event.type)
@@ -536,38 +580,10 @@ private:
                 return;
 
             case NoteEventType::legato:
-            {
-                // A linked note in the mono voice takes the place of the note it continues.
-                if (monoHolds (event.fromNoteId) && monoSounding())
-                {
-                    for (const auto index : monoSlots())
-                    {
-                        route (m_slots[index], event);
-                        m_voices.retake (index, event);
-                    }
-
-                    std::ignore = unhold (event.fromNoteId);
-                    hold (event.noteId);
+                if (! continueAs (event))
                     return;
-                }
 
-                // The voice's program goes on as the new note; with no voice to continue, the note starts as usual.
-                const auto voices = m_voices.voices();
-                const auto continued = std::ranges::find_if (
-                    voices, [&event] (const Voice& voice)
-                    { return voice.state == VoiceState::held && voice.noteId == event.fromNoteId; });
-
-                if (continued == voices.end())
-                {
-                    auto start = event;
-                    start.type = NoteEventType::noteOn;
-                    startNote (start);
-                    return;
-                }
-
-                route (m_slots[static_cast<size_t> (continued - voices.begin())], event);
                 break;
-            }
 
             case NoteEventType::noteOff:
             case NoteEventType::choke:
@@ -595,11 +611,7 @@ private:
                 if (event.type != NoteEventType::sustain)
                     m_heldCount = 0;
 
-                const auto voices = m_voices.voices();
-
-                for (size_t i = 0; i < voices.size(); ++i)
-                    if (voices[i].state != VoiceState::free)
-                        route (m_slots[i], event);
+                routeToAll (event);
 
                 break;
             }
@@ -610,11 +622,7 @@ private:
                 auto choke = event;
                 choke.type = NoteEventType::chokeAll;
                 m_heldCount = 0;
-                const auto voices = m_voices.voices();
-
-                for (size_t i = 0; i < voices.size(); ++i)
-                    if (voices[i].state != VoiceState::free)
-                        route (m_slots[i], choke);
+                routeToAll (choke);
 
                 break;
             }

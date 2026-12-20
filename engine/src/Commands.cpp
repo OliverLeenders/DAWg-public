@@ -1664,6 +1664,84 @@ void setDuplicateStates (TrackGraph& graph, const juce::var& states)
     }
 }
 
+// What a duplicated track's and its nodes' ids became, by the original's.
+struct CopiedIds
+{
+    std::map<ObjectId, ObjectId> tracks;
+    std::map<ObjectId, std::map<ObjectId, ObjectId>> nodesOf; // by original track
+};
+
+// A copy of a track whose clips, nodes, sends and lanes are its own.
+[[nodiscard]] Track copyWithNewIds (const Track& original, const juce::var& args, Project& result, CopiedIds& ids)
+{
+    auto track = original;
+    track.id = result.nextId++;
+    ids.tracks[original.id] = track.id;
+
+    if (args["pluginStates"].isObject())
+        setDuplicateStates (track.graph, args["pluginStates"]);
+
+    auto& nodeIds = ids.nodesOf[original.id];
+    renumberGraph (track.graph, result, nodeIds);
+
+    for (auto& clip : track.clips)
+        clip = std::make_shared<const NoteClip> (copyWithNewIds (*clip, result));
+
+    std::map<juce::String, juce::String> sendIds;
+
+    for (auto& send : track.sends)
+    {
+        const auto id = result.nextId++;
+        sendIds[juce::String (send.id)] = juce::String (id);
+        send.id = id;
+    }
+
+    for (auto& lane : track.automation)
+    {
+        lane.id = result.nextId++;
+
+        if (const auto node = nodeIds.find (lane.target.nodeId); node != nodeIds.end())
+            lane.target.nodeId = node->second;
+
+        if (lane.target.kind == AutomationTargetKind::send)
+            lane.target.param = sendIds[lane.target.param];
+    }
+
+    return track;
+}
+
+// Links with both ends in the copies are copied with them; links to anything else aren't
+// (docs/design/parameter-linking.md, L14).
+void copyLinks (const Project& project, Project& result, const CopiedIds& ids)
+{
+    const auto copied = [&] (const ParamAddress& address) -> std::optional<ParamAddress>
+    {
+        const auto nodes = ids.nodesOf.find (address.trackId);
+        const auto node = nodes != ids.nodesOf.end() ? nodes->second.find (address.nodeId)
+                                                     : std::map<ObjectId, ObjectId>::const_iterator {};
+
+        if (nodes == ids.nodesOf.end() || node == nodes->second.end())
+            return std::nullopt;
+
+        return ParamAddress { ids.tracks.at (address.trackId), node->second, address.param };
+    };
+
+    for (const auto& link : project.links)
+    {
+        const auto source = copied (link.source);
+        const auto target = copied (link.target);
+
+        if (source.has_value() && target.has_value())
+        {
+            auto copy = link;
+            copy.id = result.nextId++;
+            copy.source = *source;
+            copy.target = *target;
+            result.links.push_back (std::move (copy));
+        }
+    }
+}
+
 [[nodiscard]] Project duplicateTrack (const Project& project, const juce::var& args)
 {
     const auto index = project.indexOfTrack (requireId (args, "id"));
@@ -1675,52 +1753,14 @@ void setDuplicateStates (TrackGraph& graph, const juce::var& states)
     auto result = project;
     const auto first = static_cast<size_t> (index);
     const auto end = subtreeEnd (project.tracks, first);
-    std::map<ObjectId, ObjectId> trackIds;
-    std::map<ObjectId, std::map<ObjectId, ObjectId>> nodeIdsOf; // by original track
-
-    const auto copyOf = [&] (const Track& original)
-    {
-        auto track = original;
-        track.id = result.nextId++;
-        trackIds[original.id] = track.id;
-
-        if (args["pluginStates"].isObject())
-            setDuplicateStates (track.graph, args["pluginStates"]);
-
-        auto& nodeIds = nodeIdsOf[original.id];
-        renumberGraph (track.graph, result, nodeIds);
-
-        for (auto& clip : track.clips)
-            clip = std::make_shared<const NoteClip> (copyWithNewIds (*clip, result));
-
-        std::map<juce::String, juce::String> sendIds;
-
-        for (auto& send : track.sends)
-        {
-            const auto id = result.nextId++;
-            sendIds[juce::String (send.id)] = juce::String (id);
-            send.id = id;
-        }
-
-        for (auto& lane : track.automation)
-        {
-            lane.id = result.nextId++;
-
-            if (const auto node = nodeIds.find (lane.target.nodeId); node != nodeIds.end())
-                lane.target.nodeId = node->second;
-
-            if (lane.target.kind == AutomationTargetKind::send)
-                lane.target.param = sendIds[lane.target.param];
-        }
-
-        return track;
-    };
+    CopiedIds ids;
+    const auto& trackIds = ids.tracks;
 
     std::vector<Track> copies;
 
     for (auto i = first; i < end; ++i)
     {
-        auto track = copyOf (*project.tracks[i]);
+        auto track = copyWithNewIds (*project.tracks[i], args, result, ids);
 
         // Members go into the copied group, and an output track inside it belongs to the copy of its track.
         if (i > first)
@@ -1745,8 +1785,8 @@ void setDuplicateStates (TrackGraph& graph, const juce::var& states)
 
         if ((i < first || i >= end) && track.kind == TrackKind::output && trackIds.contains (track.source))
         {
-            const auto source = trackIds[track.source];
-            auto copy = copyOf (track);
+            const auto source = trackIds.at (track.source);
+            auto copy = copyWithNewIds (track, args, result, ids);
             copy.source = source;
             copy.parent = std::ranges::find (copies, source, &Track::id)->parent;
             outputCopies[source].push_back (std::move (copy));
@@ -1777,35 +1817,7 @@ void setDuplicateStates (TrackGraph& graph, const juce::var& states)
     const auto at = endAfter (project.tracks, first);
     result.tracks.insert (result.tracks.begin() + static_cast<std::ptrdiff_t> (at), shared.begin(), shared.end());
 
-    // Links with both ends in the copies are copied with them; links to anything else aren't
-    // (docs/design/parameter-linking.md, L14).
-    const auto copied = [&] (const ParamAddress& address) -> std::optional<ParamAddress>
-    {
-        const auto nodes = nodeIdsOf.find (address.trackId);
-        const auto node = nodes != nodeIdsOf.end() ? nodes->second.find (address.nodeId)
-                                                   : std::map<ObjectId, ObjectId>::const_iterator {};
-
-        if (nodes == nodeIdsOf.end() || node == nodes->second.end())
-            return std::nullopt;
-
-        return ParamAddress { trackIds.at (address.trackId), node->second, address.param };
-    };
-
-    for (const auto& link : project.links)
-    {
-        const auto source = copied (link.source);
-        const auto target = copied (link.target);
-
-        if (source.has_value() && target.has_value())
-        {
-            auto copy = link;
-            copy.id = result.nextId++;
-            copy.source = *source;
-            copy.target = *target;
-            result.links.push_back (std::move (copy));
-        }
-    }
-
+    copyLinks (project, result, ids);
     return result;
 }
 
@@ -4376,6 +4388,39 @@ void forgetNode (const GraphNode& node, Track& track, Project& result)
 // ---------------------------------------------------------------------------------------------------------
 // Step sequencer (docs/design/step-sequencer.md)
 
+// A Drum Synth's pads that play, by their names (docs/design/drum-synth.md, DR10).
+void addPadRows (const GraphNode& node, std::map<int, juce::String>& keys)
+{
+    const auto pads = drumPadsOf (node);
+
+    for (int i = 0; i < drumPadCount; ++i)
+        if (const auto& pad = pads[static_cast<size_t> (i)]; pad.model != DrumModel::off && keys.size() < 16)
+            keys.emplace (firstDrumKey + i,
+                          pad.name.isNotEmpty() ? pad.name : juce::String (drumModelName (pad.model)));
+}
+
+// The keys of a Sampler's zones, by the first zone's sample on each.
+void addZoneRows (const GraphNode& node, const Project& project, std::map<int, juce::String>& keys)
+{
+    for (const auto& zone : node.sampleZones)
+    {
+        const auto key = zone.lowKey == zone.highKey ? zone.lowKey : zone.rootKey;
+
+        if (keys.size() >= 16 || keys.contains (key))
+            continue;
+
+        const auto* file = project.findAudioFile (zone.fileId);
+        // The file's name without folders or extension (paths may be relative, so no juce::File).
+        juce::String name;
+
+        if (file != nullptr)
+            name = file->name.isNotEmpty() ? file->name : file->path;
+
+        name = name.fromLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("\\", false, false);
+        keys[key] = name.containsChar ('.') ? name.upToLastOccurrenceOf (".", false, false) : name;
+    }
+}
+
 // A new sequencer's rows (SS5): one per key of the track's Sampler zones or Drum Synth pads, up to 16, named after the
 // first zone's sample on that key or after the pad, or else a General MIDI drum kit.
 [[nodiscard]] std::shared_ptr<const StepSequence> defaultSteps (const Track& track, const Project& project)
@@ -4385,39 +4430,10 @@ void forgetNode (const GraphNode& node, Track& track, Project& result)
 
     for (const auto& node : track.graph.nodes)
     {
-        // A Drum Synth's pads that play, by their names (docs/design/drum-synth.md, DR10).
         if (node.type == nodetype::drumSynth)
-        {
-            const auto pads = drumPadsOf (node);
-
-            for (int i = 0; i < drumPadCount; ++i)
-                if (const auto& pad = pads[static_cast<size_t> (i)]; pad.model != DrumModel::off && keys.size() < 16)
-                    keys.emplace (firstDrumKey + i,
-                                  pad.name.isNotEmpty() ? pad.name : juce::String (drumModelName (pad.model)));
-
-            continue;
-        }
-
-        if (! nodetype::playsSamples (node.type))
-            continue;
-
-        for (const auto& zone : node.sampleZones)
-        {
-            const auto key = zone.lowKey == zone.highKey ? zone.lowKey : zone.rootKey;
-
-            if (keys.size() >= 16 || keys.contains (key))
-                continue;
-
-            const auto* file = project.findAudioFile (zone.fileId);
-            // The file's name without folders or extension (paths may be relative, so no juce::File).
-            juce::String name;
-
-            if (file != nullptr)
-                name = file->name.isNotEmpty() ? file->name : file->path;
-
-            name = name.fromLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("\\", false, false);
-            keys[key] = name.containsChar ('.') ? name.upToLastOccurrenceOf (".", false, false) : name;
-        }
+            addPadRows (node, keys);
+        else if (nodetype::playsSamples (node.type))
+            addZoneRows (node, project, keys);
     }
 
     if (! keys.empty())
@@ -4706,12 +4722,9 @@ template <typename Edit>
                        });
 }
 
-[[nodiscard]] Project insertNode (const Project& project, const juce::var& args)
+// Throws for a type that has no place in a track's chain.
+void requireInsertable (const juce::String& type, const NodeDescriptor& descriptor)
 {
-    requireTrackScope (args);
-    const auto type = args["type"].toString();
-    const auto& descriptor = requireDescriptor (type);
-
     // A split has several outputs, so it has no place in a chain: only in a graph or a component (split-nodes.md, SP9).
     // A Gain is an effect like any other; the chain's own Gain is the one feeding the output.
     if (! descriptor.userEditable || type == nodetype::sequencer || nodetype::isModulationSource (type)
@@ -4720,6 +4733,31 @@ template <typename Edit>
 
     if (type == nodetype::sampleVoice)
         throw CommandError ("A Sample Voice only runs in a voice graph");
+}
+
+void insertMidiEffect (Chain& chain, GraphNode& node, const Track& track, const Project& project, const juce::var& args)
+{
+    // A step sequencer comes first, so the other MIDI effects process what it plays (SS1); one per track.
+    const auto sequencer = node.type == nodetype::stepSequencer;
+
+    if (sequencer && stepSequencerOf (track) != nullptr)
+        throw CommandError ("This track already has a step sequencer");
+
+    if (sequencer)
+        node.steps = defaultSteps (track, project);
+
+    const auto count = static_cast<int> (chain.midiEffects.size());
+    const auto index = std::clamp (static_cast<int> (numberOr (args, "index", sequencer ? 0 : count)), 0, count);
+    chain.midiEffects.insert (chain.midiEffects.begin() + index, node.id);
+}
+
+[[nodiscard]] Project insertNode (const Project& project, const juce::var& args)
+{
+    requireTrackScope (args);
+    const auto type = args["type"].toString();
+    const auto& descriptor = requireDescriptor (type);
+
+    requireInsertable (type, descriptor);
 
     std::optional<PluginRef> plugin;
 
@@ -4755,19 +4793,7 @@ template <typename Edit>
 
             if (midiEffect)
             {
-                // A step sequencer comes first, so the other MIDI effects process what it plays (SS1); one per track.
-                const auto sequencer = type == nodetype::stepSequencer;
-
-                if (sequencer && stepSequencerOf (track) != nullptr)
-                    throw CommandError ("This track already has a step sequencer");
-
-                if (sequencer)
-                    node.steps = defaultSteps (track, result);
-
-                const auto count = static_cast<int> (chain.midiEffects.size());
-                const auto index =
-                    std::clamp (static_cast<int> (numberOr (args, "index", sequencer ? 0 : count)), 0, count);
-                chain.midiEffects.insert (chain.midiEffects.begin() + index, node.id);
+                insertMidiEffect (chain, node, track, result, args);
             }
             else if (instrument)
             {
@@ -6574,6 +6600,71 @@ void checkLink (const Project& project, const ParamLink& link)
                         });
 }
 
+// The pads a command lists, or every pad that plays and isn't locked.
+[[nodiscard]] std::vector<int> padsToRandomise (const GraphNode& node, const juce::var& args)
+{
+    std::vector<int> chosen;
+
+    if (const auto* list = args["pads"].getArray())
+    {
+        for (const auto& entry : *list)
+        {
+            const auto pad = static_cast<int> (entry);
+
+            if (pad < 0 || pad >= drumPadCount)
+                throw CommandError ("No pad " + juce::String (pad));
+
+            chosen.push_back (pad);
+        }
+    }
+    else
+    {
+        for (int pad = 0; pad < drumPadCount; ++pad)
+            if (const auto& p = node.drumPads[static_cast<size_t> (pad)]; ! p.locked && p.model != DrumModel::off)
+                chosen.push_back (pad);
+    }
+
+    return chosen;
+}
+
+void randomisePad (GraphNode& node, int pad, bool vary, juce::Random& random)
+{
+    const auto between = [&] (float low, float high) { return low + (high - low) * random.nextFloat(); };
+
+    const auto model = node.drumPads[static_cast<size_t> (pad)].model;
+    const auto params = drumModelParams (model);
+    const auto ranges = drumModelRandomRanges (model);
+
+    for (size_t i = 0; i < params.size(); ++i)
+    {
+        const auto& info = params[i];
+        const auto& range = ranges[i];
+
+        if (range.kept())
+            continue;
+
+        const auto id = drumParamId (pad, model, info.id);
+        const auto width = range.high - range.low;
+        auto value = vary ? drumValue (node, id) + between (-0.1f, 0.1f) * width : between (range.low, range.high);
+        value = std::clamp (value, info.minValue, info.maxValue);
+
+        if (info.kind == ParamKind::integer)
+            value = std::round (value);
+
+        node.params[id] = value;
+    }
+
+    const auto tune = drumParamId (pad, DrumModel::off, "tune");
+    node.params[tune] =
+        vary ? std::clamp (drumValue (node, tune) + between (-0.5f, 0.5f), -24.0f, 24.0f) : between (-2.0f, 2.0f);
+
+    if (vary)
+    {
+        const auto decay = drumParamId (pad, DrumModel::off, "decay");
+        node.params[decay] = std::clamp (drumValue (node, decay) * between (0.9f, 1.1f), 10.0f, 400.0f);
+    }
+}
+
 // Randomises pads (DR14). Mode "randomise" picks each of a pad's model's parameters within its safe range, and Tune
 // within 2 semitones; "vary" moves each by up to a tenth of its safe range, Tune by up to half a semitone and Decay by
 // up to a tenth of itself. Level, Pan, Velocity and the pad's fields stay. `pads` lists the pads; without it, every
@@ -6590,72 +6681,14 @@ void checkLink (const Project& project, const ParamLink& link)
     juce::Random random (args.hasProperty ("seed") ? static_cast<juce::int64> (args["seed"])
                                                    : juce::Time::currentTimeMillis());
 
-    return updateGraph (
-        project, args,
-        [&] (GraphScope& scope, Project&)
-        {
-            auto& node = requireDrumSynth (scope, nodeId);
-            std::vector<int> chosen;
+    return updateGraph (project, args,
+                        [&] (GraphScope& scope, Project&)
+                        {
+                            auto& node = requireDrumSynth (scope, nodeId);
 
-            if (const auto* list = args["pads"].getArray())
-            {
-                for (const auto& entry : *list)
-                {
-                    const auto pad = static_cast<int> (entry);
-
-                    if (pad < 0 || pad >= drumPadCount)
-                        throw CommandError ("No pad " + juce::String (pad));
-
-                    chosen.push_back (pad);
-                }
-            }
-            else
-            {
-                for (int pad = 0; pad < drumPadCount; ++pad)
-                    if (const auto& p = node.drumPads[static_cast<size_t> (pad)];
-                        ! p.locked && p.model != DrumModel::off)
-                        chosen.push_back (pad);
-            }
-
-            const auto between = [&] (float low, float high) { return low + (high - low) * random.nextFloat(); };
-
-            for (const auto pad : chosen)
-            {
-                const auto model = node.drumPads[static_cast<size_t> (pad)].model;
-                const auto params = drumModelParams (model);
-                const auto ranges = drumModelRandomRanges (model);
-
-                for (size_t i = 0; i < params.size(); ++i)
-                {
-                    const auto& info = params[i];
-                    const auto& range = ranges[i];
-
-                    if (range.kept())
-                        continue;
-
-                    const auto id = drumParamId (pad, model, info.id);
-                    const auto width = range.high - range.low;
-                    auto value =
-                        vary ? drumValue (node, id) + between (-0.1f, 0.1f) * width : between (range.low, range.high);
-                    value = std::clamp (value, info.minValue, info.maxValue);
-
-                    if (info.kind == ParamKind::integer)
-                        value = std::round (value);
-
-                    node.params[id] = value;
-                }
-
-                const auto tune = drumParamId (pad, DrumModel::off, "tune");
-                node.params[tune] = vary ? std::clamp (drumValue (node, tune) + between (-0.5f, 0.5f), -24.0f, 24.0f)
-                                         : between (-2.0f, 2.0f);
-
-                if (vary)
-                {
-                    const auto decay = drumParamId (pad, DrumModel::off, "decay");
-                    node.params[decay] = std::clamp (drumValue (node, decay) * between (0.9f, 1.1f), 10.0f, 400.0f);
-                }
-            }
-        });
+                            for (const auto pad : padsToRandomise (node, args))
+                                randomisePad (node, pad, vary, random);
+                        });
 }
 
 [[nodiscard]] Project setNodePosition (const Project& project, const juce::var& args)

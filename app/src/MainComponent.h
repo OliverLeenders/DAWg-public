@@ -117,6 +117,9 @@ private:
     [[nodiscard]] PluginNode& requirePluginNode (ObjectId trackId, ObjectId nodeId) const;
     void stampPlugin (ObjectId trackId, ObjectId nodeId);
     void stampTrackPlugins (const Track& track);
+    void stampTrack (ObjectId trackId);
+    void stampForDuplicate (const juce::var& args);
+    void stampForPaste (const juce::var& args);
     void stampBeforeCommand (const juce::String& command, const juce::var& args);
     void stampAllPlugins();
     void initialiseProjects();
