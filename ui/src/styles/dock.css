@@ -133,7 +133,8 @@
   border: 1px solid transparent; border-radius: var(--radius); background: var(--bg-card); box-shadow: var(--shadow-card); container-type: inline-size;
 }
 /* The selection line has the card's top 2 px to itself: the header's controls start below it. */
-.device-card { padding-top: var(--space-1); }
+/* Scrolled to, a card stops clear of the strip's faded edge. */
+.device-card { padding-top: var(--space-1); scroll-margin-inline: var(--scroll-fade); }
 .device-card.selected { box-shadow: inset 0 2px 0 var(--accent), var(--shadow-card); }
 .device-card.linked:not(.selected) { box-shadow: inset 0 2px 0 var(--text-faint), var(--shadow-card); }
 /* Its node is under the pointer in the graph view (the node gets the same ring). */

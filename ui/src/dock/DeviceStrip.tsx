@@ -186,6 +186,28 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
       ?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
   }, [selected]);
 
+  // A card just added is scrolled to as well, so the new device is there to work on. Its panel can still change the card's
+  // width while it loads, so it's followed until that has settled.
+  const seen = useRef<{ level: string; ids: Set<number> } | null>(null);
+  useEffect(() => {
+    const level = `${projectPath}|${track.id}:${scope ?? ''}`;
+    const now = ids === '' ? [] : ids.split(',').map(Number);
+    const before = seen.current;
+    seen.current = { level, ids: new Set(now) };
+    if (before?.level !== level) return;
+    const added = now.find((id) => !before.ids.has(id));
+    const element = added === undefined ? null : scroller.current?.querySelector(`[data-node="${added}"]`);
+    if (!element) return;
+    const show = () => element.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+    const resized = new ResizeObserver(show);
+    resized.observe(element);
+    const timer = window.setTimeout(() => resized.disconnect(), 800);
+    return () => {
+      window.clearTimeout(timer);
+      resized.disconnect();
+    };
+  }, [ids, projectPath, track.id, scope]);
+
   // A node the pointer rests on in the graph view brings its card into view, so the ring around it can be seen. The
   // short wait keeps the strip still while the pointer only crosses nodes on its way somewhere.
   const graphHover = useUi((s) => (s.hoveredNode?.from === 'graph' && s.hoveredNode.trackId === track.id ? s.hoveredNode.nodeId : null));
