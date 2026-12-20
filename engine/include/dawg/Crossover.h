@@ -373,7 +373,7 @@ private:
 
     void run();
     void buildIfWanted();
-    void build (Kernels& target, const Wanted& wanted);
+    void build (Kernels& target, const Wanted& wanted) const;
     void runBlock (Channel& channel) noexcept;
     void convolve (const Channel& channel, const Kernels& kernels, size_t kernel) noexcept;
     [[nodiscard]] Wanted wanted() const noexcept;

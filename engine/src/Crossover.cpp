@@ -80,6 +80,9 @@ void LinearPhaseCrossovers::prepare (double sampleRate, int channels)
     m_old = -1;
     m_hasBuilt = false;
 
+    // No frequencies until setInitial(), so the worker can't build for none, or for the last ones, in between.
+    m_wantedCount.store (0);
+
     size_t delaySize = 1;
 
     while (delaySize < static_cast<size_t> (latency()) + 1)
@@ -377,7 +380,7 @@ void LinearPhaseCrossovers::buildIfWanted()
 
     const auto target = wanted();
 
-    if (m_hasBuilt && target.near (m_built))
+    if (target.count == 0 || (m_hasBuilt && target.near (m_built)))
         return;
 
     for (size_t i = 0; i < slotCount; ++i)
@@ -401,7 +404,7 @@ void LinearPhaseCrossovers::buildIfWanted()
     }
 }
 
-void LinearPhaseCrossovers::build (Kernels& target, const Wanted& wanted)
+void LinearPhaseCrossovers::build (Kernels& target, const Wanted& wanted) const
 {
     // Each band's magnitude on a grid twice the kernel's length, zero phase, turned into an impulse, windowed around
     // its centre and cut into the convolution's partitions. A window that is 1 at the centre keeps the kernels' sum,

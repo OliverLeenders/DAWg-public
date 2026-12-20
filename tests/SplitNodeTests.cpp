@@ -7,10 +7,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <functional>
 #include <numbers>
+#include <thread>
 
 using namespace dawg;
 using namespace dawg::test;
@@ -518,6 +520,27 @@ TEST_CASE ("linear-phase bands are symmetric band-passes with the Linkwitz-Riley
     CHECK (levelDb (low, 800.0, rate) < -40.0);
     CHECK (levelDb (mid, 10000.0, rate) < -40.0);
     CHECK (levelDb (high, 625.0, rate) < -40.0);
+}
+
+TEST_CASE ("a linear-phase bank splits from its first block, however long after prepare it gets its frequencies",
+           "[split][crossover][linear]")
+{
+    const auto rate = 48000.0;
+    LinearPhaseCrossovers bank;
+    bank.prepare (rate, 1);
+
+    // The worker looks for frequencies every 10 ms: it must not take a bank without any for a finished one.
+    std::this_thread::sleep_for (std::chrono::milliseconds (60));
+
+    const std::vector<float> hz { 200.0f };
+    bank.setInitial (hz);
+
+    std::vector<float> impulse (2 * static_cast<size_t> (bank.latency()) + 1024, 0.0f);
+    impulse[0] = 1.0f;
+    const auto result = runLinear (bank, impulse, 2, [&] (size_t) { return hz; });
+
+    CHECK_THAT (levelDb (result.bands[0], 50.0, rate), WithinAbs (0.0, 0.1));
+    CHECK (levelDb (result.bands[1], 50.0, rate) < -40.0);
 }
 
 TEST_CASE ("a moved linear-phase crossover crossfades without a click", "[split][crossover][linear]")
