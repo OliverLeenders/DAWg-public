@@ -42,7 +42,8 @@ how it works. JUCE's `ChildProcessCoordinator` is the control pipe (O6), and `da
   /dev/shm (removed by the app when the instance goes), the two sides wake each other with futexes on the block's own request and
   done counters (so no events need sharing), a helper's end is watched through a pidfd (without one, a kernel before 5.3, only the
   ping notices it), and a hung helper is killed with SIGKILL. The helper's block thread gets real-time scheduling from JUCE's
-  real-time thread where the system allows it; there is no MMCSS. All 19 helper tests pass in WSL (Ubuntu 24.04). It is **off by
+  real-time thread where the system allows it, and an ordinary thread where it doesn't (most users have no right to
+  real-time threads, and root in WSL does, so test as an ordinary user); there is no MMCSS. All 19 helper tests pass in WSL (Ubuntu 24.04). It is **off by
   default** on Linux until step 7 has been done there with real plugins; `DAWG_PLUGIN_PROCESSES=1` or "Separate processes" turns it
   on. Not done on Linux: whether a helper's window has the focus (`remoteHelperIsForeground` says no), and timing on a real audio
   device (WSL has none).

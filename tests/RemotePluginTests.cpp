@@ -192,6 +192,9 @@ TEST_CASE ("a plugin file that won't load is an error, not a hang", "[remote]")
     REQUIRE (done.wait (30000));
     CHECK_FALSE (loaded);
     CHECK (error.isNotEmpty());
+
+    // The answer's callback was the helper's last owner, on the helper's own thread: it mustn't wait for itself there.
+    CHECK (waitForRemotePluginHelpers (5000));
 }
 
 namespace
@@ -548,9 +551,11 @@ struct Failing
         return juce::Time::getMillisecondCounterHiRes() - start;
     }
 
-    [[nodiscard]] bool waitForCrash (double seconds)
+    // Shorter than the ten seconds of JUCE's ping, which mustn't be what finds it, and long enough for a sanitizer's
+    // report, which looks up the crashed helper's symbols before it ends (over 2 s).
+    [[nodiscard]] bool waitForCrash()
     {
-        const auto until = juce::Time::getMillisecondCounterHiRes() + seconds * 1000.0;
+        const auto until = juce::Time::getMillisecondCounterHiRes() + 6000.0;
 
         while (! remote->crashed() && juce::Time::getMillisecondCounterHiRes() < until)
         {
@@ -583,7 +588,7 @@ TEST_CASE ("a plugin that crashes is known at once, and costs the audio thread n
 
     rig.native->noteOn (0, 1, crashKey, 0.8);
     std::ignore = rig.block();
-    REQUIRE (rig.waitForCrash (2.0)); // not the ten seconds of JUCE's ping
+    REQUIRE (rig.waitForCrash()); // not the ten seconds of JUCE's ping
     juce::Thread::sleep (50);
     CHECK (rig.crashCalls.load() == 1);
     CHECK (rig.remote->crashReason().isNotEmpty());
@@ -679,8 +684,8 @@ TEST_CASE ("a plugin with a dead sibling comes back in a new helper", "[remote][
     Failing second; // the same plugin file, so the same helper
     first.native->noteOn (0, 1, crashKey, 0.8);
     std::ignore = first.block();
-    REQUIRE (first.waitForCrash (2.0));
-    REQUIRE (second.waitForCrash (2.0));
+    REQUIRE (first.waitForCrash());
+    REQUIRE (second.waitForCrash());
 
     juce::String error;
     REQUIRE (second.remote->reload (error));
@@ -709,7 +714,7 @@ TEST_CASE ("a crash keeps what the last snapshot saw", "[remote][failure]")
 
         rig.native->noteOn (0, 1, crashKey, 0.8);
         std::ignore = rig.block();
-        REQUIRE (rig.waitForCrash (2.0));
+        REQUIRE (rig.waitForCrash());
         CHECK (stateOf (*rig.plugin).upToFirstOccurrenceOf (" ", false, false) == expected);
     }
     setRemotePluginSnapshotInterval (30.0);
@@ -787,7 +792,7 @@ TEST_CASE ("an editor window going away is reported", "[remote][editor]")
     rig.remote->openEditor ("Editor", std::nullopt, false, report);
     rig.native->noteOn (0, 1, crashKey, 0.8);
     std::ignore = rig.block();
-    REQUIRE (rig.waitForCrash (2.0));
+    REQUIRE (rig.waitForCrash());
     REQUIRE (waitFor (2));
     CHECK (placedAt.load() == -1);
     CHECK_FALSE (rig.remote->closeEditor().has_value());
@@ -880,7 +885,7 @@ TEST_CASE ("an installed plugin plays, saves and reloads in another process", "[
     std::ignore = playNote (*copy, 20);
     juce::Thread::sleep (300);
     CHECK_THAT (copy->getParameters()[0]->getValue(), WithinAbs (value, 1.0e-3));
-    copy.reset();
+    copy = nullptr;
 
 #ifdef __linux__
     // Killed from outside: known as a crash, and Reload brings it back with its state.

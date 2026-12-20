@@ -106,8 +106,8 @@ struct SharedHeader
     int eventCount = 0;
     int noteEndCount = 0;
     std::array<BlockEvent, maxBlockEvents> events;
-    std::array<int32_t, maxNoteEnds> noteEnds;
-    std::array<std::byte, midiCapacity> midi;
+    std::array<int32_t, maxNoteEnds> noteEnds {};
+    std::array<std::byte, midiCapacity> midi {};
 };
 
 [[nodiscard]] int currentProcessId() noexcept
@@ -633,7 +633,11 @@ public:
         if (m_block->valid())
         {
             m_started.reset();
-            std::ignore = startRealtimeThread (RealtimeOptions {});
+
+            // Linux refuses a real-time thread to a user without the right to one: the plugin still has to play.
+            if (! startRealtimeThread (RealtimeOptions {}))
+                std::ignore = startThread (Priority::highest);
+
             std::ignore = m_started.wait (2000); // the first block mustn't pay for the thread's start
         }
     }
@@ -1280,11 +1284,33 @@ std::map<juce::String, std::weak_ptr<Helper>>& helpers()
 juce::File helperExecutable;
 std::atomic<int> nextInstance { 1 };
 
-// JUCE takes ten seconds to clean up after a process that died, which the message thread shouldn't sit through.
-void releaseHelper (std::shared_ptr<Helper> helper)
+std::atomic<int> liveHelpers { 0 };
+
+// What a shared_ptr<Helper> deletes its helper with. JUCE takes ten seconds to clean up after a process that died, which
+// the message thread shouldn't sit through. And the last owner may be an answer's callback, on the helper's own connection
+// thread (a JUCE thread), which the helper stops and waits for as it goes. Both go on a thread of their own.
+// Not juce::Thread::launch: its thread deletes itself while launch may still be unlocking the mutex inside it.
+void deleteHelper (Helper* released)
 {
-    if (helper != nullptr && helper->lost())
-        juce::Thread::launch ([released = std::move (helper)]() mutable { released.reset(); });
+    std::unique_ptr<Helper> helper (released);
+
+    const auto finish = [] (std::unique_ptr<Helper> last)
+    {
+        last.reset();
+        liveHelpers.fetch_sub (1);
+    };
+
+    if (helper->lost() || juce::Thread::getCurrentThread() != nullptr)
+        std::thread (finish, std::move (helper)).detach();
+    else
+        finish (std::move (helper));
+}
+
+[[nodiscard]] std::shared_ptr<Helper> makeHelper()
+{
+    auto helper = std::make_unique<Helper>();
+    liveHelpers.fetch_add (1);
+    return { helper.release(), deleteHelper };
 }
 
  #ifdef _WIN32
@@ -1308,7 +1334,7 @@ void releaseHelper (std::shared_ptr<Helper> helper)
     if (auto existing = helpers()[file].lock(); existing != nullptr && ! existing->lost())
         return existing;
 
-    auto helper = std::make_shared<Helper>();
+    auto helper = makeHelper();
     const auto executable = helperExecutable != juce::File()
                                 ? helperExecutable
                                 : juce::File::getSpecialLocation (juce::File::currentExecutableFile);
@@ -1419,7 +1445,6 @@ public:
     {
         m_helper->removeInstance (m_id);
         m_helper->send (object ({ { "kind", "unload" }, { "id", m_id } }));
-        releaseHelper (std::move (m_helper));
     }
 
     RemoteProcessor (const RemoteProcessor&) = delete;
@@ -1567,7 +1592,7 @@ public:
         // The audio thread stays away, and nothing it uses is touched until prepareToPlay() makes it ready again.
         suspendProcessing (true);
         m_helper->removeInstance (m_id);
-        releaseHelper (std::exchange (m_helper, std::move (helper)));
+        m_helper = std::move (helper);
         m_id = id;
         m_helper->addInstance (m_id, this);
 
@@ -2359,6 +2384,21 @@ void setRemotePluginSnapshotInterval (double seconds)
     snapshotEverySeconds.store (seconds);
 }
 
+bool waitForRemotePluginHelpers (int timeoutMs)
+{
+    const auto until = juce::Time::getMillisecondCounterHiRes() + timeoutMs;
+
+    while (liveHelpers.load() > 0)
+    {
+        if (juce::Time::getMillisecondCounterHiRes() > until)
+            return false;
+
+        juce::Thread::sleep (5);
+    }
+
+    return true;
+}
+
 void setRemotePluginExecutable (const juce::File& executable)
 {
     const std::scoped_lock lock (poolMutex);
@@ -2433,6 +2473,11 @@ bool remoteHelperIsForeground()
 }
 
 void setRemotePluginSnapshotInterval (double /*seconds*/) {}
+
+bool waitForRemotePluginHelpers (int /*timeoutMs*/)
+{
+    return true;
+}
 
 void setRemotePluginExecutable (const juce::File& /*executable*/) {}
 

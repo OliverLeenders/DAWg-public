@@ -105,6 +105,16 @@ using RemoteEditorFactory = std::function<std::unique_ptr<RemoteEditorWindow> (
 void setRemotePluginSnapshotInterval (double seconds);
 
 /**
+    Waits until every helper that nothing uses any more is cleaned up, which happens on other threads (tests, before they
+    end: the cleanup mustn't run into the process's own).
+
+    @param timeoutMs  The longest to wait. A helper whose process died takes ten seconds.
+
+    @return  False if there are still helpers.
+*/
+[[nodiscard]] bool waitForRemotePluginHelpers (int timeoutMs);
+
+/**
     What a plugin in a helper process offers beyond a processor: how it is doing, and starting it again
     (docs/design/out-of-process-plugins.md, O4, O8). A stand-in implements this; dynamic_cast finds it.
 */

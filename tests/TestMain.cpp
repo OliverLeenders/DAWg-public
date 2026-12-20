@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <tuple>
 
 // The tests' entry point. With a helper's command line the executable is a plugin helper instead, so tests of plugins in
 // other processes (docs/design/out-of-process-plugins.md) needn't build a second program holding the same code.
@@ -64,6 +65,7 @@ int main (int argc, char* argv[])
     }
 
     const auto result = Catch::Session().run (argc, argv);
+    std::ignore = dawg::waitForRemotePluginHelpers (15000);
 
 #ifdef __APPLE__
     // On macOS, Faust's LLVM backend aborts while the process's statics are destroyed ("recursive_mutex lock failed")
