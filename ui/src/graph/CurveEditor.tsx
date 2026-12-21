@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { TICKS_PER_BEAT, type CurvePoint } from '../bridge/protocol';
+import { newGestureId } from '../store/store';
 import { evaluateCurve } from '../pianoroll/geometry';
 import {
   addPoint,
@@ -28,6 +29,8 @@ import { quarterLines, snapCurvePoint, type CurvePlot, type Snap } from './curve
 // box is stretched. A point that is added or dragged snaps, within 6 px, to the quarter grid, the other points' heights
 // and the neutral line (a height, or for a remapping the diagonal where output equals input); the lines that hold it
 // light up, and Ctrl/Cmd places it freely. A drag never reorders the points: they stop just short of their neighbours.
+// A drag sends the curve as it goes, so it sounds while it moves: every step carries the drag's gesture id, which makes
+// the steps one undo step, and the command queue drops a step still waiting when a newer one comes.
 
 const cycle = TICKS_PER_BEAT;
 
@@ -45,8 +48,8 @@ export interface CurveEditorProps {
   points: CurvePoint[];
   /** What makes the editor take `points` again (the node, its stored shape) and clear its selection. */
   sync: readonly unknown[];
-  /** Called with the edited points when an edit ends. */
-  onCommit: (points: CurvePoint[]) => void;
+  /** Called with the edited points: once for a click's edit, and at every step of a drag, with the drag's gesture. */
+  onCommit: (points: CurvePoint[], gesture?: string) => void;
   /** The value at the bottom; the top is 1. */
   low?: number;
   /** The first point stays at time 0 and moves only freely (a symmetric Waveshaper's origin). */
@@ -83,13 +86,26 @@ export function CurveEditor({
   const [guides, setGuides] = useState<Snap | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<
-    | { kind: 'points'; start: CurvePoint[]; target: Extract<CurveTarget, { kind: 'point' }>; indices: number[]; moved: boolean }
-    | { kind: 'bend'; target: Extract<CurveTarget, { kind: 'handle' }>; grab: { x: number; y: number } }
+    | {
+        kind: 'points';
+        start: CurvePoint[];
+        target: Extract<CurveTarget, { kind: 'point' }>;
+        indices: number[];
+        gesture: string;
+      }
+    | { kind: 'bend'; target: Extract<CurveTarget, { kind: 'handle' }>; grab: { x: number; y: number }; gesture: string }
     | null
   >(null);
   const preview = useRef(points);
+  /** Whether the stored curve came back during the drag, so the drag's end shows it (as the command anchored it). */
+  const missed = useRef(false);
 
+  // The stored curve comes back after each step of a drag; the drag's own points stay until it ends.
   useEffect(() => {
+    if (drag.current) {
+      missed.current = true;
+      return;
+    }
     setPoints(source);
     preview.current = source;
     setSelected(new Set());
@@ -159,8 +175,13 @@ export function CurveEditor({
     drag.current = null;
     setGuides(null);
     if (e && svg.current?.hasPointerCapture(e.pointerId)) svg.current.releasePointerCapture(e.pointerId);
-    if (current.kind === 'points' && current.moved) commit(preview.current);
-    if (current.kind === 'bend') commit(preview.current);
+    // Every step was sent as it came. The stored curve so far replaces the drag's points; a later one still on its way
+    // replaces it in turn.
+    if (missed.current) {
+      setPoints(source);
+      preview.current = source;
+    }
+    missed.current = false;
   };
 
   const press = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -173,11 +194,13 @@ export function CurveEditor({
     }
     if (target.kind === 'handle') {
       const handle = handlePosition(points, target.segment, mapping);
-      drag.current = { kind: 'bend', target, grab: { x: at.x - handle.x, y: at.y - handle.y } };
+      missed.current = false;
+      drag.current = { kind: 'bend', target, grab: { x: at.x - handle.x, y: at.y - handle.y }, gesture: newGestureId() };
     } else {
       const indices = e.shiftKey ? [...selected, target.index] : selected.has(target.index) ? [...selected] : [target.index];
       setSelected(new Set(indices));
-      drag.current = { kind: 'points', start: points, target, indices, moved: false };
+      missed.current = false;
+      drag.current = { kind: 'points', start: points, target, indices, gesture: newGestureId() };
     }
     svg.current?.setPointerCapture(e.pointerId);
   };
@@ -203,9 +226,9 @@ export function CurveEditor({
       setGuides(landed ? snap : null);
       preview.current = pin(moved.points);
       setSelected(new Set(moved.indices));
-      current.moved = true;
     }
     setPoints(preview.current);
+    onCommit(preview.current, current.gesture);
   };
 
   const doubleClick = (e: ReactMouseEvent<SVGSVGElement>) => {

@@ -67,7 +67,10 @@ edited in its device dock panel with sine, triangle, saw, ramp and square preset
 (`ui/src/graph/CurveEditor.tsx`) is the one every one-cycle curve uses: the LFO's shape, the Oscillator's drawn cycle, the
 Curve utility's remapping and the Waveshaper's drawn curve. A point that is added or dragged snaps, within 6 px, to the
 quarter grid of both axes, the other points' heights and the neutral line (zero, or for the Curve and the Waveshaper
-the diagonal where output equals input); the lines that hold it light up, and Ctrl/Cmd places it freely. There is one mental model, the
+the diagonal where output equals input); the lines that hold it light up, and Ctrl/Cmd places it freely. A drag
+sends the curve at every step, so it sounds as it moves: the steps share a gesture id, which makes them one undo step,
+and the command queue keeps only the newest step still waiting (a shape change only reconfigures the node, it never
+recompiles). There is one mental model, the
 curve: the Sine preset is four free segments each bent as close to a quarter sine as one tension point allows
 (`lfoSineShape`, within 0.4 %), and an LFO with no shape plays that same curve rather than a true sine. A zero
 position maps the shape onto -1..0, -1..1 or 0..1. The inspector shows the plain parameters; both show only the

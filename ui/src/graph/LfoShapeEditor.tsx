@@ -72,8 +72,8 @@ export function LfoShapeEditor({
   sustain?: number;
 }) {
   const zero = polarity ? zeroOf(node) : 1;
-  const commit = (points: CurvePoint[]) =>
-    dispatch({ command: 'setModulationShape', args: { trackId: track.id, nodeId: node.id, points } });
+  const commit = (points: CurvePoint[], gesture?: string) =>
+    dispatch({ command: 'setModulationShape', args: { trackId: track.id, nodeId: node.id, points } }, gesture);
 
   return (
     <div className="lfo-shape">

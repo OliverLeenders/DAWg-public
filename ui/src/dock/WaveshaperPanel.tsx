@@ -182,11 +182,14 @@ export function WaveshaperPanel({ track, node, info }: PanelProps) {
               className="waveshaper-editor"
               points={symmetric ? positiveHalf(drawnPoints(node)) : drawnPoints(node)}
               sync={[node.id, node.modulationShape, symmetric]}
-              onCommit={(points) =>
-                dispatch({
-                  command: 'setModulationShape',
-                  args: { trackId: track.id, nodeId: node.id, points: symmetric ? mirrored(points) : points },
-                })
+              onCommit={(points, gesture) =>
+                dispatch(
+                  {
+                    command: 'setModulationShape',
+                    args: { trackId: track.id, nodeId: node.id, points: symmetric ? mirrored(points) : points },
+                  },
+                  gesture,
+                )
               }
               low={symmetric ? 0 : -1}
               anchorStart={symmetric}

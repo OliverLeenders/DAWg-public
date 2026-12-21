@@ -51,6 +51,16 @@ describe('coalesceKey', () => {
     expect(coalesceKey(zone({ attackMs: 10 }))).toBeUndefined();
   });
 
+  it('names the node of a curve drag, so only its newest curve waits', () => {
+    const shape = (value: number, nodeId = 2): Command => ({
+      command: 'setModulationShape',
+      args: { trackId: 1, nodeId, points: [[0, value, 'linear', 0]] },
+    }) as unknown as Command;
+    expect(coalesceKey(shape(0.1), 'g')).toBe(coalesceKey(shape(0.9), 'g'));
+    expect(coalesceKey(shape(0.1), 'g')).not.toBe(coalesceKey(shape(0.1, 4), 'g'));
+    expect(coalesceKey(shape(0.1))).toBeUndefined();
+  });
+
   it('leaves other commands and edits outside a gesture alone', () => {
     expect(coalesceKey(gain(-1))).toBeUndefined();
     expect(coalesceKey({ command: 'renameTrack', args: { id: 1, name: 'x' } } as Command, 'g')).toBeUndefined();

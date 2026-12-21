@@ -14,6 +14,7 @@ const VALUE_ARG: Partial<Record<Command['command'], string | string[]>> = {
   setTrackHeight: 'height',
   setNodeParam: 'value',
   setModulation: 'depth',
+  setModulationShape: 'points',
   setSend: 'levelDb',
   setTempoPoint: ['tick', 'bpm'],
 };
