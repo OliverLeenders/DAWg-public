@@ -28,7 +28,7 @@ Session::Result Session::apply (const juce::String& command, const juce::var& ar
 
     if (! mergeWithPrevious)
     {
-        m_undoStack.push_back ({ m_current, describeCommand (command, args) });
+        m_undoStack.push_back ({ m_current, describeCommand (command, args, *m_current) });
 
         if (m_undoStack.size() > maxUndoSteps)
             m_undoStack.erase (m_undoStack.begin());

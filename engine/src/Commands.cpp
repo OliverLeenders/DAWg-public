@@ -5601,6 +5601,25 @@ template <typename EditFn>
 // Replaces an LFO's one-cycle shape (docs/design/modulation.md, M4) or a Waveshaper's drawn curve
 // (docs/design/waveshaper.md, S6). Times are 0..modulationShapeTicks; values -1..1. The command anchors the curve at 0
 // and at the end: an LFO's loops back to its first value, so it has no hole; a Waveshaper's holds its end values.
+// The undo label of a setModulationShape: one command draws four kinds of curve.
+[[nodiscard]] juce::String describeShapeEdit (const juce::var& args, const Project& project)
+{
+    const auto* track = project.findTrackOrMaster (static_cast<ObjectId> (args["trackId"]));
+    const auto* node = track != nullptr ? track->findNode (static_cast<ObjectId> (args["nodeId"])) : nullptr;
+    const auto type = node != nullptr ? node->type : juce::String();
+
+    if (type == nodetype::waveshaper)
+        return "Edit Waveshaper curve";
+
+    if (type == nodetype::oscillator)
+        return "Edit Oscillator cycle";
+
+    if (type == nodetype::modCurve)
+        return "Edit Curve";
+
+    return "Edit LFO shape";
+}
+
 [[nodiscard]] Project setModulationShape (const Project& project, const juce::var& args)
 {
     const auto nodeId = requireId (args, "nodeId");
@@ -8788,10 +8807,13 @@ Project withPluginState (const Project& project, ObjectId trackId, ObjectId node
                         });
 }
 
-juce::String describeCommand (const juce::String& name, const juce::var& args)
+juce::String describeCommand (const juce::String& name, const juce::var& args, const Project& project)
 {
     if (name == "batch" && args["label"].isString())
         return args["label"].toString();
+
+    if (name == "setModulationShape")
+        return describeShapeEdit (args, project);
 
     if (const auto* command = findCommand (name))
         return command->label;

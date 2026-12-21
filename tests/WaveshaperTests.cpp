@@ -689,6 +689,27 @@ TEST_CASE ("setModulationShape draws a Waveshaper's curve and anchors its ends",
         CommandError);
 }
 
+TEST_CASE ("a drawn curve's undo step names the node it draws", "[waveshaper][commands]")
+{
+    auto project = apply ({}, "addTrack", { { "kind", "audio" } });
+    const auto trackId = project.tracks[0]->id;
+    const auto points = juce::Array<juce::var> { juce::Array<juce::var> { modulationShapeTicks / 2, 0.5, 0 } };
+
+    const auto labelFor = [&] (const char* type)
+    {
+        const auto withNode = apply (project, "addNode", { { "trackId", trackId }, { "type", type } });
+        const juce::var args { makeObject ({ { "trackId", trackId },
+                                             { "nodeId", withNode.tracks[0]->graph.nodes.back().id },
+                                             { "points", points } }) };
+        return describeCommand ("setModulationShape", args, withNode);
+    };
+
+    CHECK (labelFor (nodetype::waveshaper) == "Edit Waveshaper curve");
+    CHECK (labelFor (nodetype::lfo) == "Edit LFO shape");
+    CHECK (labelFor (nodetype::oscillator) == "Edit Oscillator cycle");
+    CHECK (labelFor (nodetype::modCurve) == "Edit Curve");
+}
+
 TEST_CASE ("the Waveshaper's meter reads the input level and where it sits on the curve", "[waveshaper][panel]")
 {
     SECTION ("a built-in shape: the input level before Drive")

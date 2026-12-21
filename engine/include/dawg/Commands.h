@@ -314,10 +314,12 @@ void pruneParamLinks (Project& project);
 /**
     Returns a human-readable label for the undo history.
 
-    @param name  The command name.
-    @param args  The command arguments (a batch may carry its own label).
-    @return      A label such as "Set tempo", or the name itself for unknown commands.
+    @param name     The command name.
+    @param args     The command arguments (a batch may carry its own label).
+    @param project  The project the command applies to, for labels that name what is edited (a shape edit names
+                    its node: an LFO's shape, a Waveshaper's curve).
+    @return         A label such as "Set tempo", or the name itself for unknown commands.
 */
-[[nodiscard]] juce::String describeCommand (const juce::String& name, const juce::var& args);
+[[nodiscard]] juce::String describeCommand (const juce::String& name, const juce::var& args, const Project& project);
 
 } // namespace dawg
