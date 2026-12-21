@@ -178,7 +178,11 @@ made them natural; a noise cymbal was too noisy (section 9.2). The cymbal is now
   it rang into others: the crash's burst. The modes' sum, soft-clipped and cubed, comes back in as excitation, fading
   out over 0.3 s after each hit, scaled by 1 − Ride (a ride stays linear). Soft hits barely couple, hard ones burst.
   At about 0.6 the loop rings on by itself, louder and tonal; the crash uses 0.375, and a test checks that no setting
-  of Tone, Colour, Tune and Decay, nor a roll of restrikes, grows after the hit.
+  of Tone, Colour, Tune and Decay, over many seeds, nor a roll of restrikes, keeps growing after the hit. A crash may
+  bloom by up to 4 dB in its first 100 ms while the energy spreads (2026-12-20: about 7 % of seeds do, and the owner
+  kept it, as real crashes swell); after 150 ms it only decays, apart from close modes beating. As the coupling fades
+  within 0.3 s, too much of it shows as more swelling hits: on average 0.04 dB above the hit at 0.375, 0.10 dB at 0.6,
+  and the test asks for under 0.08 dB.
 
 ### 3.6 Analogue-style vs modal vs physical, and their cost
 

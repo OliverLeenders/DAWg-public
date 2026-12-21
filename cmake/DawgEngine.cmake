@@ -163,6 +163,10 @@ function(dawg_set_common_flags target)
 
     if(MSVC)
         target_compile_options(${target} PRIVATE /permissive- /utf-8)
+    else()
+        # No fused multiply-adds: Clang fuses them by default on ARM (macOS), which rounds differently, so a render
+        # there would differ from Windows' and Linux' in its last bits. Off, every platform's output is the same.
+        target_compile_options(${target} PRIVATE -ffp-contract=off)
     endif()
 
     if(DAWG_SANITIZE)

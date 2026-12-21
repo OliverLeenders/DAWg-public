@@ -426,27 +426,55 @@ TEST_CASE ("Cymbal: many modes and a wash, not a bell", "[drums][voices][cymbal]
 
 TEST_CASE ("Cymbal: a crash's coupling never rings on by itself", "[drums][voices][cymbal]")
 {
-    // Too much coupling makes the modes drive themselves: the cymbal grows louder after the hit instead of decaying.
-    // Across the extremes that make the modes loudest, nothing after the first 50 ms is louder than the hit.
+    // Too much coupling makes the modes drive themselves: louder and tonal after the hit. The coupling fades within
+    // 0.3 s, so that shows as a swell after the hit, in more of the hits. A crash may bloom while its energy spreads
+    // over the modes (by up to 4 dB in its first 100 ms, for a few seeds), but on average across the extremes that
+    // make the modes loudest and many seeds, it swells by 0.04 dB above the hit; at the coupling where it rings on
+    // (0.6), 0.10 dB. After 150 ms it only decays, apart from close modes beating (up to 0.8 dB a 100 ms).
+    const auto rise = std::pow (10.0, 1.5 / 10.0);
+    auto swells = 0.0;
+    auto hits = 0;
+
     for (const auto tone : { 2000.0f, 12000.0f })
         for (const auto colour : { 0.0f, 100.0f })
             for (const auto tune : { -24.0f, 0.0f, 24.0f })
                 for (const auto decay : { 10.0f, 400.0f })
-                {
-                    auto hit = DrumHit::defaults (DrumModel::cymbal)
-                                   .set ("tone", tone)
-                                   .set ("colour", colour)
-                                   .set ("tune", tune)
-                                   .set ("decay", decay)
-                                   .set ("level", 0.0f)
-                                   .set ("wash", 0.0f)
-                                   .set ("sizzle", 0.0f); // the modes alone: the wash swells by design
-                    hit.seed = static_cast<std::uint32_t> (tone + colour + tune + decay);
-                    const auto out = render (hit, 1.0).left;
-                    INFO (tone << " Hz, colour " << colour << ", tune " << tune << ", decay " << decay);
-                    REQUIRE (std::ranges::all_of (out, [] (float x) { return std::isfinite (x); }));
-                    CHECK (peak (out, at (0.05)) < peak (out, 0, at (0.05)));
-                }
+                    for (std::uint32_t seed = 1; seed <= 12; ++seed)
+                    {
+                        auto hit = DrumHit::defaults (DrumModel::cymbal)
+                                       .set ("tone", tone)
+                                       .set ("colour", colour)
+                                       .set ("tune", tune)
+                                       .set ("decay", decay)
+                                       .set ("level", 0.0f)
+                                       .set ("wash", 0.0f)
+                                       .set ("sizzle", 0.0f); // the modes alone: the wash swells by design
+                        hit.seed = seed * 7919u;
+                        const auto out = render (hit, 1.0).left;
+                        INFO (tone << " Hz, colour " << colour << ", tune " << tune << ", decay " << decay << ", seed "
+                                   << hit.seed);
+                        REQUIRE (std::ranges::all_of (out, [] (float x) { return std::isfinite (x); }));
+
+                        const auto swell = 20.0 * std::log10 (peak (out, at (0.05)) / peak (out, 0, at (0.05)));
+                        CHECK (swell < 6.0);
+                        swells += std::max (swell, 0.0);
+                        ++hits;
+
+                        for (auto from = 0.15; from + 0.2 <= 1.0; from += 0.1)
+                        {
+                            INFO ("100 ms from " << from + 0.1 << " s");
+                            CHECK (energy (out, at (from + 0.1), at (from + 0.2))
+                                   <= rise * energy (out, at (from), at (from + 0.1)));
+                        }
+
+                        // At Decay 400 ms the slowest seeds fall 3 dB from 0.15 s to the end; 2 dB is asked for.
+                        if (decay > 100.0f)
+                            CHECK (energy (out, at (0.85), at (1.0))
+                                   < std::pow (10.0, -0.2) * energy (out, at (0.15), at (0.3)));
+                    }
+
+    CHECK (swells / hits < 0.08);
+
     // Nor does a roll on one voice, each hit adding to the last: it dies away once the roll stops.
     const auto crash =
         DrumHit::defaults (DrumModel::cymbal).set ("wash", 0.0f).set ("sizzle", 0.0f).set ("level", 0.0f);
