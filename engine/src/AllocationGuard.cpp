@@ -239,8 +239,15 @@ void operator delete[] (void* p, std::align_val_t /*alignment*/, const std::noth
     deallocateAligned (p);
 }
 
-// Sized deallocation is replaced even where this compiler doesn't call it (Clang before 19): libraries built with it on
-// (ONNX Runtime) still do, and would otherwise free into the default allocator what this one allocated.
+ // Sized deallocation is replaced even where this compiler doesn't call it (Clang before 19): libraries built with it on
+ // (ONNX Runtime) still do, and would otherwise free into the default allocator what this one allocated. Such a
+ // compiler's <new> may not declare them.
+ #ifndef __cpp_sized_deallocation
+void operator delete (void* p, std::size_t size) noexcept;
+void operator delete[] (void* p, std::size_t size) noexcept;
+void operator delete (void* p, std::size_t size, std::align_val_t alignment) noexcept;
+void operator delete[] (void* p, std::size_t size, std::align_val_t alignment) noexcept;
+ #endif
 void operator delete (void* p, std::size_t /*size*/) noexcept
 {
     deallocate (p);
