@@ -3,11 +3,11 @@ import type { Command, CurvePoint } from '../bridge/protocol';
 import { dispatch } from '../store/store';
 import { font, readTheme } from '../canvas/theme';
 import { useCanvas } from '../canvas/useCanvas';
+import { CurveEditor } from '../graph/CurveEditor';
 import { useNodeAnalysis, useNodeDrag, useResponse } from './analysis';
 import { Knob } from './Knob';
 import { Section } from './Section';
 import { outputRange } from './SaturatorPanel';
-import { WaveshaperCurveEditor } from './WaveshaperCurveEditor';
 import {
   ASYMMETRIC_PRESETS,
   DRAWN,
@@ -17,6 +17,7 @@ import {
   inputRange,
   isSymmetric,
   mirrored,
+  pinOrigin,
   PLOT_PAD,
   plotSize,
   positiveHalf,
@@ -174,7 +175,27 @@ export function WaveshaperPanel({ track, node, info }: PanelProps) {
         </div>
         <div className="waveshaper-plot">
           <canvas ref={canvas.ref} className="panel-canvas" />
-          {drawn && size > 2 * PLOT_PAD + 8 && <WaveshaperCurveEditor track={track} node={node} size={size} symmetric={symmetric} />}
+          {drawn && size > 2 * PLOT_PAD + 8 && (
+            // The drawn curve's editor over the canvas's square (S6): symmetric, only the positive half, its first point
+            // pinned at the origin, stored with its mirror image so the whole curve always plays as drawn.
+            <CurveEditor
+              className="waveshaper-editor"
+              points={symmetric ? positiveHalf(drawnPoints(node)) : drawnPoints(node)}
+              sync={[node.id, node.modulationShape, symmetric]}
+              onCommit={(points) =>
+                dispatch({
+                  command: 'setModulationShape',
+                  args: { trackId: track.id, nodeId: node.id, points: symmetric ? mirrored(points) : points },
+                })
+              }
+              low={symmetric ? 0 : -1}
+              anchorStart={symmetric}
+              pin={symmetric ? pinOrigin : undefined}
+              diagonal
+              size={{ width: size, height: size }}
+              pad={PLOT_PAD}
+            />
+          )}
         </div>
         {drawn && (
           <div className="waveshaper-presets">

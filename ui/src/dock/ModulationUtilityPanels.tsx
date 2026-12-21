@@ -73,7 +73,7 @@ export function CurvePanel({ track, node }: PanelProps) {
   return (
     <div className="device-panel lfo-panel">
       <div className="panel-main">
-        <LfoShapeEditor track={track} node={node} polarity={false} fallback={IDENTITY} />
+        <LfoShapeEditor track={track} node={node} polarity={false} fallback={IDENTITY} diagonal />
       </div>
     </div>
   );

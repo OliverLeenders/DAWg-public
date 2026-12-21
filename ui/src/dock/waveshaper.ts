@@ -1,4 +1,5 @@
 import { TICKS_PER_BEAT, type CurvePoint, type GraphNode } from '../bridge/protocol';
+import { QUARTERS, quarterLines, snapCurvePoint, type Snap } from '../graph/curveSnap';
 
 // The waveshaper panel's helpers (docs/design/waveshaper.md, S6, S12).
 
@@ -106,25 +107,12 @@ export function mirrored(half: CurvePoint[]): CurvePoint[] {
   return [...negative, ...positive];
 }
 
-/** How near a point must come to a line to snap to it, in pixels. */
-export const SNAP_PX = 6;
-
 /** The plot's grid: quarters of both axes, drawn by the panel and snapped to by the editor. */
-export const GRID = [0, 0.25, 0.5, 0.75, 1];
-
-/** Where a dragged point lands, and the lines it snapped to: a grid column's time, a height, the neutral diagonal. */
-export interface Snap {
-  time: number;
-  value: number;
-  column?: number;
-  row?: number;
-  diagonal?: boolean;
-}
+export const GRID = QUARTERS;
 
 /**
- * Snaps a point to the plot's grid, the other points' heights and the neutral line (output = input, the diagonal). Of
- * what is in reach, a crossing of two lines beats a single line, and the nearest wins. A position whose time another
- * point has is left out: the point would replace that one.
+ * Snaps a point on the drawn curve's plot (curveSnap.ts): to its grid, the other points' heights and the neutral line
+ * (output = input, the diagonal).
  *
  * @param low    The value at the plot's bottom: 0 symmetric, -1 asymmetric.
  * @param inner  The plot's side in pixels, without its inset.
@@ -139,35 +127,8 @@ export function snapPoint(
   others: CurvePoint[],
   between: [number, number] = [0, cycle],
 ): Snap {
-  time = Math.max(between[0], Math.min(between[1], time));
-  const valueOn = (t: number) => low + (1 - low) * (t / cycle);
-  const timeOn = (v: number) => Math.round(((v - low) / (1 - low)) * cycle);
-  const dx = (t: number) => (Math.abs(t - time) / cycle) * inner;
-  const dy = (v: number) => (Math.abs(v - value) / (1 - low)) * inner;
-
-  const free = { time: Math.round(time), value: Math.max(low, Math.min(1, value)) };
-  const columns = GRID.map((part) => part * cycle).filter((t) => dx(t) <= SNAP_PX);
-  const rows = [...GRID.map((part) => low + part * (1 - low)), ...others.map((p) => p[1])].filter((v) => dy(v) <= SNAP_PX);
-
-  const crossings: Snap[] = [
-    ...columns.flatMap((column) => rows.map((row) => ({ time: column, value: row, column, row, diagonal: valueOn(column) === row }))),
-    ...columns.map((column) => ({ time: column, value: valueOn(column), column, diagonal: true })),
-    ...rows.map((row) => ({ time: timeOn(row), value: row, row, diagonal: true })),
-  ];
-  const onDiagonal = Math.round((free.time + timeOn(free.value)) / 2);
-  const lines: Snap[] = [
-    ...columns.map((column) => ({ ...free, time: column, column })),
-    ...rows.map((row) => ({ ...free, value: row, row })),
-    { time: onDiagonal, value: valueOn(onDiagonal), diagonal: true },
-  ];
-
-  const taken = new Set(others.map((p) => p[0]));
-  const distance = (s: Snap) => Math.hypot(dx(s.time), dy(s.value));
-  const nearest = (snaps: Snap[]) =>
-    snaps
-      .filter((s) => s.time >= between[0] && s.time <= between[1] && !taken.has(s.time) && dx(s.time) <= SNAP_PX && dy(s.value) <= SNAP_PX)
-      .sort((a, b) => distance(a) - distance(b))[0];
-  return nearest(crossings) ?? nearest(lines) ?? free;
+  const plot = { low, high: 1, maxTime: cycle, width: inner, height: inner };
+  return snapCurvePoint(time, value, plot, quarterLines(plot, true), others, between);
 }
 
 /** A drawn curve's positive half with straight segments through points given as [u, value], u from 0 to 1. */

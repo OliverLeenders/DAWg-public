@@ -237,15 +237,16 @@ span.osc-node-chip { cursor: default; }
 .lfo-bipolar-icon { display: inline-flex; }
 .lfo-zero-options button.active { background: var(--accent); color: var(--on-accent); }
 .lfo-shape-canvas { width: 100%; height: 110px; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius); touch-action: none; cursor: crosshair; }
-.lfo-zero { stroke: var(--text-dim); stroke-width: 0.7; stroke-dasharray: 2 2; opacity: 0.75; vector-effect: non-scaling-stroke; }
-.lfo-grid { stroke: var(--border); stroke-width: 0.4; opacity: 0.5; }
-.lfo-sustain { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; pointer-events: none; }
-.lfo-curve { fill: none; stroke: var(--mod); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
-.lfo-point { fill: var(--mod); stroke: var(--bg); stroke-width: 1; vector-effect: non-scaling-stroke; cursor: grab; }
-.lfo-point.selected { fill: var(--mod-point); stroke: var(--mod); stroke-width: 1.5; }
-.lfo-tension { cursor: move; }
-.lfo-tension-hit { fill: transparent; pointer-events: all; }
-.lfo-tension-handle { fill: transparent; stroke: var(--mod); stroke-width: 0.8; vector-effect: non-scaling-stroke; }
+.lfo-zero { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 2 2; opacity: 0.75; pointer-events: none; }
+.lfo-grid { stroke: var(--border); stroke-width: 1; opacity: 0.5; pointer-events: none; }
+.lfo-sustain { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 2; pointer-events: none; }
+/* The shared curve editor (graph/CurveEditor.tsx), in the modulation colour unless its box picks another. */
+.curve-editor { --curve: var(--mod); --curve-point: var(--mod-point); --curve-width: 1.4; display: block; touch-action: none; cursor: crosshair; }
+.curve-line { fill: none; stroke: var(--curve); stroke-width: var(--curve-width); pointer-events: none; }
+.curve-guide { stroke: var(--text); stroke-width: 1; opacity: 0.6; pointer-events: none; }
+.curve-point { fill: var(--curve); stroke: var(--bg); stroke-width: 1; cursor: grab; }
+.curve-point.selected { fill: var(--curve-point); stroke: var(--curve); stroke-width: 1.5; }
+.curve-handle { fill: var(--bg); stroke: var(--curve); stroke-width: 1; cursor: move; }
 .lfo-shape-hint { font-size: var(--text-xs); color: var(--text-dim); }
 /* In the device dock (dock/LfoPanel.tsx) the shape fills the panel's height and the hint stays on one line. */
 .lfo-panel .lfo-shape { height: 100%; min-height: 0; margin-top: 0; grid-template-rows: auto auto minmax(48px, 1fr) auto; }

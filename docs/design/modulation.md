@@ -63,7 +63,11 @@ the dock's graph draws the delay and hold flat, in narrower slots.
 cycle picked as a note length: straight, dotted and triplet values from a 64th note to four whole notes. With sync on
 and retrigger off it follows the timeline; otherwise note-ons (when retrigger is on) and the audio trigger restart it
 at its phase. Its one-cycle shape is a curve over `modulationShapeTicks`, values -1..1 (`setModulationShape`),
-edited in its device dock panel with sine, triangle, saw, ramp and square presets. There is one mental model, the
+edited in its device dock panel with sine, triangle, saw, ramp and square presets. The editor
+(`ui/src/graph/CurveEditor.tsx`) is the one every one-cycle curve uses: the LFO's shape, the Oscillator's drawn cycle, the
+Curve utility's remapping and the Waveshaper's drawn curve. A point that is added or dragged snaps, within 6 px, to the
+quarter grid of both axes, the other points' heights and the neutral line (zero, or for the Curve and the Waveshaper
+the diagonal where output equals input); the lines that hold it light up, and Ctrl/Cmd places it freely. There is one mental model, the
 curve: the Sine preset is four free segments each bent as close to a quarter sine as one tension point allows
 (`lfoSineShape`, within 0.4 %), and an LFO with no shape plays that same curve rather than a true sine. A zero
 position maps the shape onto -1..0, -1..1 or 0..1. The inspector shows the plain parameters; both show only the

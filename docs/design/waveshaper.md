@@ -43,7 +43,7 @@ docs/design/clipper.md). It keeps:
 * a static transfer curve from `effectResponse` for the panel (W9, C10), and factory presets;
 * for the drawn curve, the LFO's curve model (`Curve`, `CurvePoint` with linear, hold, power and free segments), its
   publication to the audio thread (`SnapshotExchange`) and its editing helpers (`ui/src/pianoroll/curveEditing.ts`,
-  as in `ui/src/graph/LfoShapeEditor.tsx`).
+  and the shared curve editor, `ui/src/graph/CurveEditor.tsx`, with its snapping, `ui/src/graph/curveSnap.ts`).
 
 What is new: the curves and their antiderivatives (S3, S4), the drawn curve (S6), a bipolar bias in the shaper's
 units (S7), the tone tilt (S8), 8x oversampling (S9) and the crossfade between shapes (S10).
@@ -399,8 +399,8 @@ The Drawn preset sets the curve with `setModulationShape`, as the LFO presets se
 
   As S5 expects, ADAA alone gains 10–14 dB, and the folds and the full rectifier need 4x or 8x. Sine Fold at 12 dB
   is a sine of a sine, whose harmonics fall off quickly (Bessel functions), so 2x already removes most of its aliasing.
-* Panel (ui/src/dock/WaveshaperPanel.tsx, with the editor in WaveshaperCurveEditor.tsx and the helpers in
-  waveshaper.ts): the Shape drop-down and Oversampling wrap onto two rows in a narrow card; the plot is the largest
+* Panel (ui/src/dock/WaveshaperPanel.tsx, with the shared curve editor (ui/src/graph/CurveEditor.tsx) and the
+  helpers in waveshaper.ts): the Shape drop-down and Oversampling wrap onto two rows in a narrow card; the plot is the largest
   square in its box, drawn by the canvas, with the editor's SVG laid over the same square. The card is 460 px wide by
   default, 380 px at least, which leaves the plot about 150 px wide beside the knobs.
 * Presets: the nine of section 4, in ui/src/dock/presets.ts; the two drawn ones carry their curves.
