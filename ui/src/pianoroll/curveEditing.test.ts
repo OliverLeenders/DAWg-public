@@ -11,6 +11,7 @@ import {
   handleTimeBounds,
   handleTimeFor,
   hitCurve,
+  hitLine,
   movePoints,
   pastePoints,
   pointsInRect,
@@ -404,5 +405,28 @@ describe('keeping the order of the points', () => {
     const near: CurvePoint[] = [[0, 0, 0, 0], [200, 0, 0, 0], [201, 1, 0, 0], [1000, 0, 0, 0]];
     expect(times(movePoints(near, [1], 1, 900, 50, map).points)).toEqual([0, 200, 201, 1000]);
     expect(times(movePoints(near, [2], 2, 0, 50, map).points)).toEqual([0, 200, 201, 1000]);
+  });
+});
+
+describe('hitLine', () => {
+  it('finds the curve under the pointer, with its value there', () => {
+    const ramp: CurvePoint[] = [[0, 0, 0, 0], [1000, 1, 0, 0]];
+    expect(hitLine(ramp, 250, 75, map)).toEqual({ time: 250, value: 0.25 });
+    expect(hitLine(ramp, 250, 70, map)).toEqual({ time: 250, value: 0.25 });
+    expect(hitLine(ramp, 250, 60, map)).toBeNull();
+  });
+
+  it('measures to the line, so a steep part is hit from the side', () => {
+    const steep: CurvePoint[] = [[0, 0, 0, 0], [480, 0, 0, 0], [500, 1, 0, 0], [1000, 1, 0, 0]];
+    // 4 px left of the line, but 20 px below it.
+    expect(hitLine(steep, 486, 50, map)?.time).toBe(486);
+    expect(hitLine(steep, 470, 50, map)).toBeNull();
+  });
+
+  it('offers no point where one already stands', () => {
+    const points: CurvePoint[] = [[0, 0.5, 0, 0], [500, 0.5, 0, 0], [1000, 0.5, 0, 0]];
+    expect(hitLine(points, 500, 50, map)).toBeNull();
+    expect(hitLine(points, 500 + ORDER_GAP, 50, map)).not.toBeNull();
+    expect(hitLine([], 500, 50, map)).toBeNull();
   });
 });

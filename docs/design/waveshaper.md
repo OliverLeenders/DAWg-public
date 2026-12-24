@@ -279,7 +279,7 @@ drawn curve, from the meters' `shaperInput` and `shaped` (the running curve at `
 quadrant when symmetric.
 
 With Shape on Drawn, the plot shows the drawn curve `f(u)` instead and is the curve editor: the LFO editor's gestures
-(a double-click on empty space or an Alt-click adds a point, drag moves, double-click deletes, drag a segment's handle to
+(a double-click on empty space, an Alt-click or a drag of the line adds a point, drag moves, double-click deletes, drag a segment's handle to
 bend it, double-click the handle to straighten). A point that is added or dragged snaps, within 6 px, to the plot's grid
 (quarters, its edges included), to the other points' heights and to the neutral diagonal, where output equals input; a
 crossing of two of them beats a single one. The lines that hold it light up while it's dragged, and Ctrl/Cmd places it

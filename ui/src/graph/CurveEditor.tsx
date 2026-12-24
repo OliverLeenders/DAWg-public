@@ -16,6 +16,7 @@ import {
   handlePosition,
   handleTimeFor,
   hitCurve,
+  hitLine,
   moveLimits,
   movePoints,
   type CurveMapping,
@@ -30,18 +31,22 @@ import { quarterLines, snapCurvePoint, type CurvePlot, type Snap } from './curve
 // and the neutral line (a height, or for a remapping the diagonal where output equals input); the lines that hold it
 // light up, and Ctrl/Cmd places it freely. A drag never reorders the points: they stop just short of their neighbours.
 // A drag sends the curve as it goes, so it sounds while it moves: every step carries the drag's gesture id, which makes
-// the steps one undo step, and the command queue drops a step still waiting when a newer one comes.
+// the steps one undo step, and the command queue drops a step still waiting when a newer one comes. Dragging the line
+// itself pulls a new point out of it, as dragging the EQ's line adds a band. The cursor tells what a press would take.
 
 const cycle = TICKS_PER_BEAT;
 
 /** The gestures, shown under or over every curve editor. */
 export const CURVE_HINT =
-  'Double-click adds a point, or deletes the one under it; click selects, Shift selects more; drag moves it, snapping ' +
+  'Drag the line or double-click to add a point; double-click a point to delete it; click selects, Shift selects more; drag moves it, snapping ' +
   'to the grid, the other points and the neutral line (Ctrl: freely); drag a handle to bend; double-click a handle to ' +
   'straighten';
 
 /** The default inset from the box's edges, in pixels, so points and the curve stay clear of the border. */
 const PAD = 6;
+
+/** How far a press on the line travels before it pulls out a point, in pixels. */
+const DRAG_SLOP = 3;
 
 export interface CurveEditorProps {
   /** The points the editor shows; it keeps its own copy while editing. */
@@ -84,6 +89,7 @@ export function CurveEditor({
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
   const [guides, setGuides] = useState<Snap | null>(null);
+  const [cursor, setCursor] = useState('crosshair');
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<
     | {
@@ -94,6 +100,7 @@ export function CurveEditor({
         gesture: string;
       }
     | { kind: 'bend'; target: Extract<CurveTarget, { kind: 'handle' }>; grab: { x: number; y: number }; gesture: string }
+    | { kind: 'line'; press: { x: number; y: number }; at: { time: number; value: number } }
     | null
   >(null);
   const preview = useRef(points);
@@ -169,11 +176,20 @@ export function CurveEditor({
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
+  /** What a press here would do: move a point, bend at a handle, pull a point out of the line, or nothing. */
+  const cursorAt = (x: number, y: number) => {
+    const target = hitCurve(points, x, y, mapping);
+    if (target?.kind === 'point') return anchorStart && target.index === 0 ? 'default' : 'grab';
+    if (target) return 'move';
+    return hitLine(points, x, y, mapping) ? 'copy' : 'crosshair';
+  };
+
   const finish = (e?: ReactPointerEvent<SVGSVGElement>) => {
     const current = drag.current;
     if (!current) return;
     drag.current = null;
     setGuides(null);
+    if (current.kind === 'points') setCursor('grab');
     if (e && svg.current?.hasPointerCapture(e.pointerId)) svg.current.releasePointerCapture(e.pointerId);
     // Every step was sent as it came. The stored curve so far replaces the drag's points; a later one still on its way
     // replaces it in turn.
@@ -188,8 +204,16 @@ export function CurveEditor({
     const at = position(e);
     const target = hitCurve(points, at.x, at.y, mapping);
     if (!target) {
-      if (e.altKey) add(at, e.ctrlKey || e.metaKey);
-      else setSelected(new Set());
+      if (e.altKey) {
+        add(at, e.ctrlKey || e.metaKey);
+        return;
+      }
+      setSelected(new Set());
+      const line = hitLine(points, at.x, at.y, mapping);
+      if (!line) return;
+      missed.current = false;
+      drag.current = { kind: 'line', press: at, at: line };
+      svg.current?.setPointerCapture(e.pointerId);
       return;
     }
     if (target.kind === 'handle') {
@@ -201,14 +225,33 @@ export function CurveEditor({
       setSelected(new Set(indices));
       missed.current = false;
       drag.current = { kind: 'points', start: points, target, indices, gesture: newGestureId() };
+      if (!(anchorStart && target.index === 0)) setCursor('grabbing');
     }
     svg.current?.setPointerCapture(e.pointerId);
   };
 
   const move = (e: ReactPointerEvent<SVGSVGElement>) => {
-    const current = drag.current;
-    if (!current) return;
     const at = position(e);
+    let current = drag.current;
+    if (!current) {
+      setCursor(cursorAt(at.x, at.y));
+      return;
+    }
+    if (current.kind === 'line') {
+      if (Math.hypot(at.x - current.press.x, at.y - current.press.y) <= DRAG_SLOP) return;
+      // The new point starts on the line, and the drag goes on as that point's.
+      const { time, value } = current.at;
+      const added = addPoint(points, mapping.toX(time), mapping.toY(value), mapping, true);
+      current = {
+        kind: 'points',
+        start: added.points,
+        target: { kind: 'point', index: added.index },
+        indices: [added.index],
+        gesture: newGestureId(),
+      };
+      drag.current = current;
+      setCursor('grabbing');
+    }
     if (current.kind === 'bend') {
       preview.current = pin(bendSegmentToPointer(points, current.target.segment, mapping, at.x, at.y, current.grab).points);
     } else {
@@ -264,6 +307,7 @@ export function CurveEditor({
       className={`curve-editor ${className ?? ''}`}
       width={fixed?.width}
       height={fixed?.height}
+      style={{ cursor }}
       viewBox={ready ? `0 0 ${size.width} ${size.height}` : undefined}
       onPointerDown={press}
       onPointerMove={move}

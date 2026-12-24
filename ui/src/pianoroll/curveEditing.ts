@@ -116,6 +116,30 @@ export function hitCurve(
 }
 
 /**
+ * Where a press on the curve's line would put a point: the time under the pointer and the curve's value there. Null
+ * away from the line, and where a point already stands at that time (on a vertical edge).
+ */
+export function hitLine(points: CurvePoint[], x: number, y: number, map: CurveMapping) {
+  if (points.length === 0 || x < map.toX(0) - HIT_PX || x > map.toX(map.maxTime) + HIT_PX) return null;
+  const at = (px: number) => {
+    const time = clamp(map.fromX(px), 0, map.maxTime);
+    return { x: map.toX(time), y: map.toY(evaluateCurve(points, time, map.neutral)) };
+  };
+  // The distance to the line itself, not straight up or down to it, so steep parts are as easy to hit as flat ones.
+  let near = false;
+  for (let offset = -HIT_PX; offset < HIT_PX && !near; offset++) {
+    const a = at(x + offset);
+    const b = at(x + offset + 1);
+    const length = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+    const along = length > 0 ? clamp(((x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y)) / length, 0, 1) : 0;
+    near = Math.hypot(a.x + along * (b.x - a.x) - x, a.y + along * (b.y - a.y) - y) <= HIT_PX;
+  }
+  const time = Math.round(clamp(map.fromX(x), 0, map.maxTime));
+  if (!near || points.some((p) => Math.abs(p[0] - time) < ORDER_GAP)) return null;
+  return { time, value: evaluateCurve(points, time, map.neutral) };
+}
+
+/**
  * Inserts a breakpoint at the pointer; returns the new points and the inserted index.
  * The first point of an empty curve also gets an anchor at the note start with the neutral value, so the
  * curve only changes from that point on (a lone point would otherwise hold its value over the whole note).
