@@ -70,7 +70,7 @@ output, phase 4, will apply it too.)
   2D canvas is fast enough for thousands of notes.)
 * **Coordinates:** time in ticks (as the model), pitch in semitones. A view transform (scroll, zoom) maps
   them to pixels. Snapping to a grid (1/4 … 1/32, triplets) happens in ticks.
-* **Edits:** drags show a local preview and commit one command on release (`updateNotes`, `addNotes`,
+* **Edits:** drags show a local preview and commit one command on release, except that curve drags send every step under one gesture, so they sound while they move (`updateNotes`, `addNotes`,
   `setCurve`, or `batch` when several commands are needed), tagged with a gesture id so a drag is one undo
   step. The C++ model stays the source of truth.
 * **Selection** is UI-only state (not undoable, not in the model).

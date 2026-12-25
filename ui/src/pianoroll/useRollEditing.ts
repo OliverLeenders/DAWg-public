@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TICKS_PER_BEAT, type CurvePoint, type LaneId, type Track } from '../bridge/protocol';
-import { dispatch, useDawg } from '../store/store';
+import { dispatch, newGestureId, useDawg } from '../store/store';
 import { linkCommand } from './links';
 import { pointsOf, ui, useUi, type PointSelection } from '../store/uiStore';
 import { quantiseNote, swingApplies } from '../time/swing';
@@ -15,6 +15,7 @@ import {
   handlePosition,
   hitCurve,
   hitLine,
+  liveCurve,
   isAnchor,
   LINE_SLOP,
   movePoints,
@@ -86,7 +87,8 @@ import type { ScaleShown } from './fold';
 // A bent note's start point lies on its resize edge: dragged sideways it resizes, up or down it moves the start pitch. A
 // note without a curve doesn't show it.
 // Points snap to the grid in time and pitch points to semitones (Ctrl/Cmd for free values), and never leave
-// their note. Edits are previewed locally and committed as one command on release.
+// their note. Edits are previewed locally and committed as one command on release, except that a drag of curve points or
+// handles sends the curves as it goes, so they sound while they move, as one undo step.
 
 const EDGE_PX = 5;
 const VELOCITY_PX = 150; // vertical pixels for the full velocity range
@@ -107,6 +109,12 @@ interface CurveRef {
   map: CurveMapping;
   /** The same lane's mapping for another note (for the other notes of a multi-note point drag). */
   mapFor: (placed: PlacedNote) => CurveMapping;
+}
+
+/** A curve drag's edits, shown and sent at every step; `finish` keeps them on screen until the engine has the last. */
+interface LiveCurves {
+  step: (edits: Array<{ placed: PlacedNote; lane: LaneId; points: CurvePoint[] }>) => void;
+  finish: () => void;
 }
 
 /** One note's selected points in a point drag. */
@@ -141,10 +149,10 @@ type Drag =
   | { kind: 'vibrato'; handle: 'depth' | 'rate'; placed: PlacedNote; originals: EditNote[] }
   | { kind: 'band'; band: Band; base: { notes: ReadonlySet<number>; points: ReadonlyMap<number, number[]> } }
   /** The first group holds the grabbed point (`grab` indexes its points); the others follow its travel. */
-  | { kind: 'points'; lane: LaneId; groups: PointGroup[]; grab: number; moved: boolean }
+  | { kind: 'points'; lane: LaneId; groups: PointGroup[]; grab: number; live: LiveCurves }
   /** A press on a bent note's start point in the roll, until the drag's direction tells a resize from a pitch change. */
   | (CurveRef & { kind: 'startPoint'; x: number; y: number })
-  | (CurveRef & { kind: 'bend'; points: CurvePoint[]; segment: number; grab: { x: number; y: number } })
+  | (CurveRef & { kind: 'bend'; points: CurvePoint[]; segment: number; grab: { x: number; y: number }; live: LiveCurves })
   | (CurveRef & { kind: 'line'; x: number; y: number; at: { time: number; value: number } })
   | (CurveRef & { kind: 'pointBand'; band: Band; base: ReadonlyMap<number, number[]> });
 
@@ -307,6 +315,36 @@ export function useRollEditing({
   const commitCurve = (placed: PlacedNote, lane: LaneId, points: CurvePoint[], label = 'Edit expression') =>
     commit(setCurvesCommand([{ placed, lane, points }], label));
 
+  /** Starts a curve drag: every step is sent under one gesture. The first edit of a step holds the dragged curve. */
+  const liveCurves = (stored: CurvePoint[]): LiveCurves => {
+    const gesture = newGestureId();
+    let command: ReturnType<typeof setCurvesCommand> = null;
+    // The steps set the same curves, so a newer one replaces one still waiting to be sent.
+    const dispatchStep = () => command && dispatch(command, gesture, `${gesture}|curves`);
+    let sent = false;
+    // The other notes' points follow the dragged curve's, so nothing changes unless that one does.
+    const send = liveCurve(stored, () => {
+      sent = true;
+      dispatchStep();
+    });
+    awaitingRev.current = null; // an earlier edit coming back must not clear this drag's preview
+    return {
+      step: (edits) => {
+        command = setCurvesCommand(edits, 'Edit expression');
+        setPreview(edits.map((e) => curveEdit(e.placed, e.lane, e.points)));
+        send(edits[0].points);
+      },
+      finish: () => {
+        if (!sent) {
+          setPreview(null);
+          return;
+        }
+        awaitingRev.current = useDawg.getState().rev;
+        dispatchStep();
+      },
+    };
+  };
+
   /** Notes with selected points, with their curves in the selected lane. */
   const selectedPointGroups = () => {
     if (!selectedPoints) return [];
@@ -377,7 +415,7 @@ export function useRollEditing({
         selection = { lane, notes: new Map([[placed.note.id, [hit.index]]]) };
         ui.selectNotesAndPoints([placed.note.id], selection);
       }
-      drag.current = { kind: 'points', lane, groups: dragGroups(ref, selection), grab: hit.index, moved: false };
+      drag.current = { kind: 'points', lane, groups: dragGroups(ref, selection), grab: hit.index, live: liveCurves(points) };
       return true;
     }
 
@@ -396,6 +434,7 @@ export function useRollEditing({
         points,
         segment: hit.segment,
         grab: { x: x - handle.x, y: y - handle.y },
+        live: liveCurves(points),
       };
       return true;
     }
@@ -404,9 +443,10 @@ export function useRollEditing({
     if ((mods.alt || mods.clicks >= 2) && addOnAlt) {
       const added = addPoint(points, x, y, map, mods.free);
       ui.selectPoints({ lane, notes: new Map([[placed.note.id, [added.index]]]) });
-      previewCurve(placed, lane, added.points);
+      const live = liveCurves(points);
+      live.step([{ placed, lane, points: added.points }]);
       const group = { placed, map, points: added.points, indices: [added.index] };
-      drag.current = { kind: 'points', lane, groups: [group], grab: added.index, moved: true };
+      drag.current = { kind: 'points', lane, groups: [group], grab: added.index, live };
       return true;
     }
 
@@ -743,7 +783,6 @@ export function useRollEditing({
         break;
       }
       case 'points': {
-        d.moved = true;
         const [first, ...others] = d.groups;
         const moved = movePoints(first.points, first.indices, d.grab, x, y, first.map, free);
         // The other notes' points follow the grabbed point's travel.
@@ -751,22 +790,23 @@ export function useRollEditing({
         const dt = grabbed[0] - first.points[d.grab][0];
         const dv = grabbed[1] - first.points[d.grab][1];
         const results = [moved, ...others.map((g) => shiftPoints(g.points, g.indices, dt, dv, g.map))];
-        setPreview(d.groups.map((g, i) => curveEdit(g.placed, d.lane, results[i].points)));
+        d.live.step(d.groups.map((g, i) => ({ placed: g.placed, lane: d.lane, points: results[i].points })));
         ui.selectPoints({ lane: d.lane, notes: new Map(d.groups.map((g, i) => [g.placed.note.id, results[i].indices])) });
         break;
       }
       case 'bend': {
         const bent = bendSegmentToPointer(d.points, d.segment, d.map, x, y, d.grab);
-        previewCurve(d.placed, d.lane, bent.points);
+        d.live.step([{ placed: d.placed, lane: d.lane, points: bent.points }]);
         break;
       }
       case 'line': {
         if (Math.hypot(x - d.x, y - d.y) <= LINE_SLOP) break;
         // The new point starts on the line, and the drag goes on as that point's.
         const { placed, lane, map: curveMap } = d;
-        const pulled = pullPoint(placed.note.expression[lane], d.at, curveMap);
+        const stored = placed.note.expression[lane];
+        const pulled = pullPoint(stored, d.at, curveMap);
         const group = { placed, map: curveMap, points: pulled.points, indices: [pulled.index] };
-        drag.current = { kind: 'points', lane, groups: [group], grab: pulled.index, moved: true };
+        drag.current = { kind: 'points', lane, groups: [group], grab: pulled.index, live: liveCurves(stored) };
         setLaneCursor('grabbing');
         dragTo(drag.current, x, y, free);
         break;
@@ -856,23 +896,10 @@ export function useRollEditing({
       case 'vibrato':
         commit(current ? updateNotesCommand(track, current, map, 'Edit vibrato') : null);
         break;
-      case 'points': {
-        if (!d.moved) {
-          setPreview(null);
-          break;
-        }
-        const edits = d.groups.flatMap(({ placed }) => {
-          const points = current?.find((n) => n.id === placed.note.id)?.expression?.[d.lane];
-          return points ? [{ placed, lane: d.lane, points }] : [];
-        });
-        commit(setCurvesCommand(edits, 'Edit expression'));
+      case 'points':
+      case 'bend':
+        d.live.finish();
         break;
-      }
-      case 'bend': {
-        const edited = current?.[0]?.expression?.[d.lane];
-        commit(edited ? setCurvesCommand([{ placed: d.placed, lane: d.lane, points: edited }], 'Edit expression') : null);
-        break;
-      }
       case 'link': {
         setLinkDrag(null);
         const onto = hit(d.x, d.y);
