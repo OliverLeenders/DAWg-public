@@ -310,6 +310,25 @@ export function bendSegmentToPointer(
   return { points: bendSegmentThrough(points, segment, time, value), time };
 }
 
+const sameCurve = (a: CurvePoint[], b: CurvePoint[]) =>
+  a === b || (a.length === b.length && a.every((p, i) => p.length === b[i].length && p.every((v, k) => v === b[i][k])));
+
+/**
+ * Sends a drag's curve as it goes. Steps that leave the curve as it was, as on a snapped position or a press that never
+ * moves, are left out, so they make no undo step and no work for the engine.
+ *
+ * @param stored  The curve before the drag.
+ * @param send    Sends one step; every step of a drag should carry the same gesture id.
+ */
+export function liveCurve(stored: CurvePoint[], send: (points: CurvePoint[]) => void) {
+  let sent = stored;
+  return (points: CurvePoint[]) => {
+    if (sameCurve(points, sent)) return;
+    sent = points;
+    send(points);
+  };
+}
+
 /** Indices of the points inside a screen rectangle. */
 export function pointsInRect(points: CurvePoint[], map: CurveMapping, x0: number, y0: number, x1: number, y1: number) {
   const [left, right] = [Math.min(x0, x1), Math.max(x0, x1)];

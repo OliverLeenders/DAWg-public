@@ -9,6 +9,7 @@ import {
   handlePosition,
   hitCurve,
   hitLine,
+  liveCurve,
   LINE_SLOP,
   movePoints,
   pointsInRect,
@@ -18,7 +19,7 @@ import {
 } from '../pianoroll/curveEditing';
 import { tickToX, xToTick, type View } from '../pianoroll/geometry';
 import type { TempoMap } from '../time/tempoMap';
-import { dispatch, useDawg } from '../store/store';
+import { dispatch, newGestureId, useDawg } from '../store/store';
 import { AUTOMATION_PAD } from './draw';
 import { automationAt, type AutomationRow, type Lane } from './layout';
 import { useClickCount } from '../timeline/useClickCount';
@@ -27,7 +28,7 @@ import { useClickCount } from '../timeline/useClickCount';
 // curve tools: click selects a point, Shift toggles it, Alt+click or double-click on empty space adds one, dragging the line
 // pulls one out of it, drag moves points (Ctrl/Cmd: off the grid), the handle between points bends a segment, dragging
 // empty space box-selects points (Shift adds, and draws a box even from the line), and double-click or Delete removes
-// points.
+// points. A drag sends the curve as it goes, so it sounds while it moves, as one undo step.
 
 interface Box {
   x0: number;
@@ -36,9 +37,12 @@ interface Box {
   y1: number;
 }
 
+/** Shows a drag's curve and sends it. */
+type Send = (points: CurvePoint[]) => void;
+
 type Drag =
-  | { kind: 'points'; row: AutomationRow; points: CurvePoint[]; indices: number[]; grab: number; moved: boolean }
-  | { kind: 'bend'; row: AutomationRow; points: CurvePoint[]; segment: number; grab: { x: number; y: number } }
+  | { kind: 'points'; row: AutomationRow; points: CurvePoint[]; indices: number[]; grab: number; send: Send }
+  | { kind: 'bend'; row: AutomationRow; points: CurvePoint[]; segment: number; grab: { x: number; y: number }; send: Send }
   | { kind: 'line'; row: AutomationRow; x: number; y: number; at: { time: number; value: number } }
   | { kind: 'band'; row: AutomationRow; box: Box; base: ReadonlySet<number> };
 
@@ -90,6 +94,19 @@ export function useAutomationEditing({
     dispatch({ command: 'setAutomationPoints', args: { trackId: row.track.id, laneId: row.lane.id, points } });
   };
 
+  /** Shows a drag's curve and sends it, all under one gesture. */
+  const live = (row: AutomationRow): Send => {
+    const gesture = newGestureId();
+    const args = { trackId: row.track.id, laneId: row.lane.id };
+    const send = liveCurve(row.lane.points, (points) =>
+      dispatch({ command: 'setAutomationPoints', args: { ...args, points } }, gesture),
+    );
+    return (points) => {
+      setPreview({ laneId: row.lane.id, points });
+      send(points);
+    };
+  };
+
   /** Handles a press in the lanes canvas; returns false when it isn't on an automation lane. */
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return false;
@@ -123,6 +140,7 @@ export function useAutomationEditing({
         points,
         segment: hit.segment,
         grab: { x: x - handle.x, y: y - handle.y },
+        send: live(row),
       };
       return true;
     }
@@ -139,7 +157,7 @@ export function useAutomationEditing({
         selection?.laneId === row.lane.id && selection.indices.has(hit.index) ? [...selection.indices] : [hit.index];
       setSelection({ laneId: row.lane.id, indices: new Set(indices) });
       setCursor('grabbing');
-      drag.current = { kind: 'points', row, points, indices, grab: hit.index, moved: false };
+      drag.current = { kind: 'points', row, points, indices, grab: hit.index, send: live(row) };
       return true;
     }
 
@@ -147,9 +165,10 @@ export function useAutomationEditing({
       // Alt+click or a double-click on empty space adds a point, picked up right away.
       const added = addPoint(points, x, y, map, e.ctrlKey || e.metaKey);
       setSelection({ laneId: row.lane.id, indices: new Set([added.index]) });
-      setPreview({ laneId: row.lane.id, points: added.points });
+      const send = live(row);
+      send(added.points);
       setCursor('grabbing');
-      drag.current = { kind: 'points', row, points: added.points, indices: [added.index], grab: added.index, moved: true };
+      drag.current = { kind: 'points', row, points: added.points, indices: [added.index], grab: added.index, send };
       return true;
     }
 
@@ -185,7 +204,7 @@ export function useAutomationEditing({
       // The new point starts on the line, and the drag goes on as that point's.
       const { row } = d;
       const pulled = pullPoint(row.lane.points, d.at, mapping(row));
-      d = { kind: 'points', row, points: pulled.points, indices: [pulled.index], grab: pulled.index, moved: true };
+      d = { kind: 'points', row, points: pulled.points, indices: [pulled.index], grab: pulled.index, send: live(row) };
       drag.current = d;
       setCursor('grabbing');
     }
@@ -201,13 +220,12 @@ export function useAutomationEditing({
 
     if (d.kind === 'bend') {
       const bent = bendSegmentToPointer(d.points, d.segment, mapping(d.row), x, y, d.grab);
-      setPreview({ laneId: d.row.lane.id, points: bent.points });
+      d.send(bent.points);
       return true;
     }
 
-    d.moved = true;
     const moved = movePoints(d.points, d.indices, d.grab, x, y, mapping(d.row), e.ctrlKey || e.metaKey);
-    setPreview({ laneId: d.row.lane.id, points: moved.points });
+    d.send(moved.points);
     setSelection({ laneId: d.row.lane.id, indices: new Set(moved.indices) });
     return true;
   };
@@ -224,12 +242,9 @@ export function useAutomationEditing({
       const indices = new Set([...d.base, ...inside]);
       setSelection(indices.size > 0 ? { laneId: d.row.lane.id, indices } : null);
       setBox(null);
-      setPreview(null);
-      return true;
     }
 
-    if (preview && preview.laneId === d.row.lane.id && (d.kind === 'bend' || d.moved)) commit(d.row, preview.points);
-    else setPreview(null);
+    setPreview(null); // every step was sent as it came
     return true;
   };
 

@@ -61,6 +61,17 @@ describe('coalesceKey', () => {
     expect(coalesceKey(shape(0.1))).toBeUndefined();
   });
 
+  it('replaces a waiting curve of the same automation or controller lane only', () => {
+    const automation = (laneId: number, value: number) =>
+      ({ command: 'setAutomationPoints', args: { trackId: 1, laneId, points: [[0, value, 0, 0]] } }) as Command;
+    expect(coalesceKey(automation(2, 0.1), 'g')).toBe(coalesceKey(automation(2, 0.9), 'g'));
+    expect(coalesceKey(automation(2, 0.1), 'g')).not.toBe(coalesceKey(automation(3, 0.1), 'g'));
+    const wheel = (controller: number, value: number) =>
+      ({ command: 'setClipController', args: { clipId: 1, controller, points: [[0, value, 0, 0]] } }) as Command;
+    expect(coalesceKey(wheel(1, 0.1), 'g')).toBe(coalesceKey(wheel(1, 0.9), 'g'));
+    expect(coalesceKey(wheel(1, 0.1), 'g')).not.toBe(coalesceKey(wheel(64, 0.1), 'g'));
+  });
+
   it('leaves other commands and edits outside a gesture alone', () => {
     expect(coalesceKey(gain(-1))).toBeUndefined();
     expect(coalesceKey({ command: 'renameTrack', args: { id: 1, name: 'x' } } as Command, 'g')).toBeUndefined();

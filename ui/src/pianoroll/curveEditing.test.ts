@@ -12,6 +12,7 @@ import {
   handleTimeFor,
   hitCurve,
   hitLine,
+  liveCurve,
   curveCursor,
   pullPoint,
   movePoints,
@@ -454,6 +455,16 @@ describe('pullPoint', () => {
 
   it('anchors an empty curve at the start', () => {
     expect(pullPoint([], { time: 500, value: 0 }, map).points.map((p) => p[0])).toEqual([0, 500]);
+  });
+});
+
+describe('liveCurve', () => {
+  it('sends each step that changes the curve, and the way back', () => {
+    const at = (value: number): CurvePoint[] => [[0, value, 0, 0]];
+    const sent: number[] = [];
+    const step = liveCurve(at(0.5), (points) => sent.push(points[0][1]));
+    for (const value of [0.5, 0.6, 0.6, 0.7, 0.5]) step(at(value));
+    expect(sent).toEqual([0.6, 0.7, 0.5]);
   });
 });
 

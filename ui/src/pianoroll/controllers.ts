@@ -10,6 +10,7 @@ import {
   handleValueFor,
   hitCurve,
   hitLine,
+  liveCurve,
   LINE_SLOP,
   movePoints,
   pointsInRect,
@@ -19,13 +20,14 @@ import {
 } from './curveEditing';
 import { evaluateCurve, snap, tickToX, xToTick, type View } from './geometry';
 import { alpha, font, LIGHT, type Size, type Theme } from '../canvas/theme';
-import { dispatch } from '../store/store';
+import { dispatch, newGestureId } from '../store/store';
 
 // Clip controller lanes in the piano roll (docs/design/phase10-automation.md, A2 and section 5): sustain, mod wheel
 // and any other controller a clip has, edited with the expression curve tools. Times are content positions; the
 // lane shows the clip's passes on the timeline. A click selects a point, Shift toggles it, Alt+click empty space
 // adds one, dragging the line pulls one out of it, double-click deletes one, and dragging empty space (or, with Shift,
-// anywhere off the points) box-selects points (Shift adds to the selection).
+// anywhere off the points) box-selects points (Shift adds to the selection). A drag sends the curve as it goes, so it
+// sounds while it moves, as one undo step.
 
 export const SUSTAIN = 64;
 export const MOD_WHEEL = 1;
@@ -176,8 +178,8 @@ export function useControllerEditing(clip: Clip | undefined, controller: number,
   const [band, setBand] = useState<Band | null>(null);
   const [cursor, setCursor] = useState('default');
   const drag = useRef<
-    | { kind: 'points'; points: CurvePoint[]; indices: number[]; grab: number; moved: boolean }
-    | { kind: 'bend'; points: CurvePoint[]; segment: number; grab: { x: number; y: number } }
+    | { kind: 'points'; points: CurvePoint[]; indices: number[]; grab: number; send: (points: CurvePoint[]) => void }
+    | { kind: 'bend'; points: CurvePoint[]; segment: number; grab: { x: number; y: number }; send: (points: CurvePoint[]) => void }
     | { kind: 'line'; x: number; y: number; at: { time: number; value: number } }
     | { kind: 'band'; band: Band; base: ReadonlySet<number> }
     | null
@@ -214,6 +216,18 @@ export function useControllerEditing(clip: Clip | undefined, controller: number,
     if (clip) dispatch({ command: 'setClipController', args: { clipId: clip.id, controller, points: next } });
   };
 
+  /** Shows a drag's curve and sends it, all under one gesture. */
+  const live = () => {
+    const gesture = newGestureId();
+    const send = liveCurve(points, (next) => {
+      if (clip) dispatch({ command: 'setClipController', args: { clipId: clip.id, controller, points: next } }, gesture);
+    });
+    return (next: CurvePoint[]) => {
+      setPreview(next);
+      send(next);
+    };
+  };
+
   // New pedal points are steps.
   const shaped = (curve: CurvePoint[]): CurvePoint[] =>
     isPedal(controller) ? curve.map(([t, v, , tension]) => [t, v >= 0.5 ? 1 : 0, 1, tension]) : curve;
@@ -241,6 +255,7 @@ export function useControllerEditing(clip: Clip | undefined, controller: number,
         points,
         segment: hit.segment,
         grab: { x: x - handle.x, y: y - handle.y },
+        send: live(),
       };
       return;
     }
@@ -256,7 +271,7 @@ export function useControllerEditing(clip: Clip | undefined, controller: number,
       const indices = selected.has(hit.index) ? [...selected] : [hit.index];
       setSelected(new Set(indices));
       setCursor('grabbing');
-      drag.current = { kind: 'points', points, indices, grab: hit.index, moved: false };
+      drag.current = { kind: 'points', points, indices, grab: hit.index, send: live() };
       return;
     }
 
@@ -265,9 +280,10 @@ export function useControllerEditing(clip: Clip | undefined, controller: number,
       const added = addPoint(points, x, y, map, mods.free);
       const next = shaped(added.points);
       setSelected(new Set([added.index]));
-      setPreview(next);
+      const send = live();
+      send(next);
       setCursor('grabbing');
-      drag.current = { kind: 'points', points: next, indices: [added.index], grab: added.index, moved: true };
+      drag.current = { kind: 'points', points: next, indices: [added.index], grab: added.index, send };
       return;
     }
 
@@ -297,7 +313,7 @@ export function useControllerEditing(clip: Clip | undefined, controller: number,
       if (Math.hypot(x - d.x, y - d.y) <= LINE_SLOP) return;
       // The new point starts on the line, and the drag goes on as that point's.
       const pulled = pullPoint(points, d.at, mapping());
-      d = { kind: 'points', points: shaped(pulled.points), indices: [pulled.index], grab: pulled.index, moved: true };
+      d = { kind: 'points', points: shaped(pulled.points), indices: [pulled.index], grab: pulled.index, send: live() };
       drag.current = d;
       setCursor('grabbing');
     }
@@ -308,12 +324,11 @@ export function useControllerEditing(clip: Clip | undefined, controller: number,
     }
     if (d.kind === 'bend') {
       const bent = bendSegmentToPointer(d.points, d.segment, mapping(), x, y, d.grab);
-      setPreview(shaped(bent.points));
+      d.send(shaped(bent.points));
       return;
     }
-    d.moved = true;
     const moved = movePoints(d.points, d.indices, d.grab, x, y, mapping(), free);
-    setPreview(shaped(moved.points));
+    d.send(shaped(moved.points));
     setSelected(new Set(moved.indices));
   };
 
@@ -325,11 +340,8 @@ export function useControllerEditing(clip: Clip | undefined, controller: number,
       const inside = pointsInRect(points, mapping(), d.band.x0, d.band.y0, d.band.x1, d.band.y1);
       setSelected(new Set([...d.base, ...inside]));
       setBand(null);
-      setPreview(null);
-      return;
     }
-    if (d && d.kind !== 'line' && preview && (d.kind === 'bend' || d.moved)) commit(preview);
-    else setPreview(null);
+    setPreview(null); // every step was sent as it came
   };
 
   const removeSelected = () => {

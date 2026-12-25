@@ -163,7 +163,9 @@ rest, as in phase 9). Writing to a parameter without a lane creates the lane.
 * **UI.**
   * `layout.ts` gives each lane its automation rows (`fullHeight`, `automationAt`). `drawAutomation` draws the
     curves; `useAutomationEditing` adds points (Alt+click, or dragging the line), moves (never past their neighbours) and box-selects them, bends segments with free
-    tension handles inside the segment rectangle, and deletes points (double-click or Delete).
+    tension handles inside the segment rectangle, and deletes points (double-click or Delete). A drag, here and in the controller
+    lanes, sends the curve at every step under one gesture (`liveCurve`), so it sounds while it moves and is one undo
+    step; each step recompiles, which takes no longer than the round trip of a fader move.
   * The track header has the expand arrow, "+", which opens `AutomationPicker` (track, node and plugin
     parameters), and the mode button (Off / R / T / L / W). `AutomationHeader` gives each lane its name, current
     value, active toggle, remove button and resize handle.
