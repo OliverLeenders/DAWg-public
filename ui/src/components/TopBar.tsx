@@ -260,7 +260,8 @@ export function TopBar() {
               <IconButton
                 size="l"
                 className={`${project.metronome ? 'active' : ''}`}
-                title="Metronome"
+                title={`Metronome ${project.metronome ? 'on' : 'off'} (C)`}
+                aria-pressed={project.metronome}
                 onClick={() => dispatch({ command: 'setMetronome', args: { enabled: !project.metronome } })}
               >
                 <Metronome size={16} />

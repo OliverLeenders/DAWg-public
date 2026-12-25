@@ -18,6 +18,8 @@ export const SHORTCUTS: ShortcutArea[] = [
       ['Space', 'Play or pause'],
       ['R', 'Record (Shift+R: with a count-in)'],
       ['L', 'Loop on or off'],
+      ['P', 'Punch in and out on or off'],
+      ['C', 'Metronome click on or off'],
       ['Insert', 'Marker at the playhead'],
       ['Tab', 'Arrangement or graph'],
       ['Ctrl+Z', 'Undo (Ctrl+Shift+Z: redo)'],

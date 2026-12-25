@@ -28,7 +28,7 @@ export function sendKeyToView(graph: boolean, key: ViewKey) {
 
 /**
  * The shortcuts every project window shares, the main window and the piano roll's (docs/design/ux-review.md, U19):
- * undo, redo, save, play, record, loop, a marker and the mixer. Returns whether it took the key.
+ * undo, redo, save, play, record, loop, punch, the metronome, a marker and the mixer. Returns whether it took the key.
  */
 export function sharedShortcut(e: KeyboardEvent): boolean {
   const mod = e.ctrlKey || e.metaKey;
@@ -49,6 +49,7 @@ export function sharedShortcut(e: KeyboardEvent): boolean {
   if (!mod && key === 'l') return take(() => dispatch({ command: 'setLoop', args: { enabled: !useDawg.getState().project?.loop?.enabled } }));
   if (!mod && key === 'r') return take(() => actions.record(e.shiftKey));
   if (!mod && key === 'p') return take(() => dispatch({ command: 'setPunch', args: { enabled: !useDawg.getState().project?.punch?.enabled } }));
+  if (!mod && key === 'c') return take(() => dispatch({ command: 'setMetronome', args: { enabled: !useDawg.getState().project?.metronome } }));
   if (e.key === 'Insert') {
     const position = Math.round(useDawg.getState().telemetry.positionBeats * TICKS_PER_BEAT);
     return take(() => dispatch({ command: 'addMarker', args: { position } }));
