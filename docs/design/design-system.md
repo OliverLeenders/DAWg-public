@@ -372,6 +372,9 @@ step grid, LFO and ADSR editors, waveshaper curve):
   `--space-5` and a 1 px rule; groups in a fixed order (file, edit, transport, time, view, window). When a bar is too
   narrow, whole groups fold into a `⋯` overflow menu from the right; a bar never wraps to a second row (the roll's
   toolbar does today). The top bar's status group (CPU, MIDI, audio device) folds first.
+* **Menu headers** (File, Edit, View, Help; `ui/MenuBar.tsx`) are words, not buttons: no border, filled only under the
+  pointer and while their menu is open. While one menu is open, moving onto another header opens that one, and Left and
+  Right go to the neighbouring menu.
 * **Dock cards:** header at `--control-s`; body padding `--space-4`/`--space-6`; `Section`s laid out in rows of
   knob-sized slots 58 px wide; graphs take the room left and shrink first; container queries decide between knobs
   and fields, never a scroll bar inside a card at the default dock height. A card states its minimum width
@@ -622,7 +625,8 @@ and 9 follow per view and can run in parallel sessions once 4 has landed, each t
   colour's tint (18 %), border and letter, at least 4.5:1 for the letters; the write mode stays filled, as it records.
   The master column has the track headers' right border, so its switches stay in the columns.
 * **Whole pixels:** the top bar was 51.5 px, which put everything under it on half pixels and blurred every glyph. It
-  is 52 px with an even 36 px inside and 20 px lines (the position display 22 px); the status bar is 24 px, so the
+  is 44 px, with 28 px inside for its buttons and fields, all at `--control-l` (until 2026-12-25 it was 52 px, as the
+  position, tempo and signature fields were taller than the buttons beside them); the status bar is 24 px, so the
   dock isn't on a half pixel either. Track header rows, gain and pan fields are 20 px; switch icons are 10 or 12 px, so
   they land on whole pixels in an 18 px inside; the pan is centred. Measured from pixels (each switch captured at 4x,
   its ink located): every icon within 0.25 px of its box's centre, letters within 0.13 px, the rest being the glyphs'
@@ -705,7 +709,7 @@ and 9 follow per view and can run in parallel sessions once 4 has landed, each t
 * **Paddings and heights:** paddings in `ui/src/styles/` are on the spacing scale (2 to 4 px to `--space-1` and
   `--space-2`, 5 and 6 to `--space-3`, 8 and 9 to `--space-4`, 11 and 12 to `--space-5`, 16 and 18 to `--space-6`,
   24 to `--space-7`); 18, 24 and 28 px heights in rules for controls are `--control-s`, `--control` and `--control-l`.
-  Left literal: the top bar's `8px 14px 7px` (52 px with an even inside), 1 px insets, 7, 10 and 14 px where a
+  Left literal: the top bar's `8px 14px 7px` (44 px with an even inside), 1 px insets, 7, 10 and 14 px where a
   measured row depends on them, and layout sizes of 20 px and more. Two rows moved by the sweep were put back: the
   Delay's icon choices get a 2/4 px inset so the row fits its card, and a track header's pan field sits on a whole
   pixel again (its row is centred, the gain field 68 px wide).

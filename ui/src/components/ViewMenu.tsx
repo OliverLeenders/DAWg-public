@@ -1,10 +1,9 @@
 import { Check } from 'lucide-react';
-import { useState } from 'react';
 import { layout, useLayout } from '../store/layoutStore';
 import { ui, useUi } from '../store/uiStore';
 import { actions, useDawg } from '../store/store';
-import { Button } from '../ui/controls';
-import { Menu, below, type Point } from '../ui/overlays';
+import { MenuHeader, useBarMenu } from '../ui/MenuBar';
+import { Menu } from '../ui/overlays';
 
 // The "View" menu in the top bar: show or hide the side panels, switch the centre view.
 
@@ -21,7 +20,7 @@ function CheckItem({ checked, label, shortcut, onClick }: { checked: boolean; la
 }
 
 export function ViewMenu() {
-  const [open, setOpen] = useState<Point | null>(null);
+  const [open, close] = useBarMenu('View');
   const inspectorVisible = useLayout((s) => s.inspectorVisible);
   const pluginsVisible = useLayout((s) => s.pluginsVisible);
   const dockVisible = useLayout((s) => s.dockVisible);
@@ -30,18 +29,16 @@ export function ViewMenu() {
   const editorOpen = useDawg((s) => s.editorOpen);
 
   const run = (action: () => void) => () => {
-    setOpen(null);
+    close();
     action();
   };
 
   return (
     <div className="file-menu">
-      <Button className={`${open ? 'active' : ''}`} onClick={(e) => setOpen(open ? null : below(e.currentTarget))}>
-        View
-      </Button>
+      <MenuHeader label="View" />
       {open && (
         <>
-          <Menu at={open} onClose={() => setOpen(null)} className="file-menu-popup">
+          <Menu at={open} onClose={close} className="file-menu-popup">
             <CheckItem checked={inspectorVisible} label="Inspector" onClick={run(layout.toggleInspector)} />
             <CheckItem checked={pluginsVisible} label="Sounds & plugins" onClick={run(layout.togglePlugins)} />
             <CheckItem checked={dockVisible} label="Device dock" onClick={run(layout.toggleDock)} />

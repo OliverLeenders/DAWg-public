@@ -48,6 +48,14 @@ describe('the top bar\'s menus', () => {
     expect(placedByClass).toEqual([]);
   });
 
+  it('are headers of the menu bar, not buttons', () => {
+    for (const name of ['File', 'Edit', 'View', 'Help']) {
+      const source = sources[`./${name}Menu.tsx`];
+      expect(source).toContain(`<MenuHeader label="${name}" />`);
+      expect(source).toContain(`useBarMenu('${name}')`);
+    }
+  });
+
   it('finds the overlay tags it checks', () => {
     expect(overlayTags('<Menu at={{ x: 1, y: 2 }} onClose={() => f()}>a</Menu>')).toEqual(['<Menu at={{ x: 1, y: 2 }} onClose={() => f()}>']);
     expect(overlayTags('<Popover onClose={close} className="x">')).toEqual(['<Popover onClose={close} className="x">']);

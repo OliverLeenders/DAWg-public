@@ -5,8 +5,8 @@ import { TICKS_PER_BEAT } from '../bridge/protocol';
 import { projectActions, useDawg } from '../store/store';
 import { ui, useUi } from '../store/uiStore';
 import { TextPrompt } from './ConfirmDiscard';
-import { Button } from '../ui/controls';
-import { Menu, below, type Point } from '../ui/overlays';
+import { MenuHeader, useBarMenu } from '../ui/MenuBar';
+import { Menu } from '../ui/overlays';
 
 // The "File" menu in the top bar (docs/design/phase5-project-workflow.md, section 8).
 
@@ -33,7 +33,7 @@ const formatBytes = (bytes: number) =>
   bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(0)} MB` : `${Math.round(bytes / 1e3)} kB`;
 
 export function FileMenu() {
-  const [open, setOpen] = useState<Point | null>(null);
+  const [open, close] = useBarMenu('File');
   const [recentOpen, setRecentOpen] = useState(false);
   const [templatePrompt, setTemplatePrompt] = useState(false);
   const [stretchCache, setStretchCache] = useState<{ size: number; limit: number } | null>(null);
@@ -46,20 +46,18 @@ export function FileMenu() {
   const recent = useMemo(() => allRecent.filter((p) => !p.missing).slice(0, 10), [allRecent]);
 
   const run = (action: () => void) => () => {
-    setOpen(null);
+    close();
     setRecentOpen(false);
     action();
   };
 
   return (
     <div className="file-menu">
-      <Button className={`${open ? 'active' : ''}`} onClick={(e) => setOpen(open ? null : below(e.currentTarget))}>
-        File
-      </Button>
+      <MenuHeader label="File" />
 
       {open && (
         <>
-          <Menu at={open} onClose={() => setOpen(null)} className="file-menu-popup">
+          <Menu at={open} onClose={close} className="file-menu-popup">
             <Item label="New" shortcut="Ctrl+N" onClick={run(() => projectActions.newProject())} />
             <Item label="Open…" shortcut="Ctrl+O" onClick={run(() => projectActions.open())} />
             <div

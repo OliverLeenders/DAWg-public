@@ -5,13 +5,14 @@ import { useUpdates } from '../updates/updateStore';
 import { MenuItem } from './MenuItem';
 import { SHORTCUTS, type Shortcut } from './shortcuts';
 import { Button, IconButton } from '../ui/controls';
-import { Dialog, Menu, below, type Point } from '../ui/overlays';
+import { MenuHeader, useBarMenu } from '../ui/MenuBar';
+import { Dialog, Menu } from '../ui/overlays';
 
 // The "Help" menu in the top bar and the editors' help buttons: the keyboard and mouse reference, one area at a time
 // (docs/design/ux-review.md, U22 and U24), and the update check (docs/design/update-checks.md, UC3 to UC6).
 
 export function HelpMenu() {
-  const [open, setOpen] = useState<Point | null>(null);
+  const [open, close] = useBarMenu('Help');
   const [reference, setReference] = useState(false);
   const updates = useUpdates();
   // Interface debugging (docs/design/ui-recovery.md, UR2): a port for a debugger, from the next start.
@@ -27,16 +28,14 @@ export function HelpMenu() {
 
   return (
     <div className="file-menu">
-      <Button className={`${open ? 'active' : ''}`} onClick={(e) => setOpen(open ? null : below(e.currentTarget))}>
-        Help
-      </Button>
+      <MenuHeader label="Help" />
       {open && (
         <>
-          <Menu at={open} onClose={() => setOpen(null)} className="file-menu-popup">
+          <Menu at={open} onClose={close} className="file-menu-popup">
             <MenuItem
               label="Keyboard and mouse…"
               onClick={() => {
-                setOpen(null);
+                close();
                 setReference(true);
               }}
             />
@@ -45,7 +44,7 @@ export function HelpMenu() {
               label={updates.checking ? 'Checking for updates…' : 'Check for updates…'}
               disabled={updates.checking}
               onClick={() => {
-                setOpen(null);
+                close();
                 void updates.check(true);
               }}
             />
@@ -55,14 +54,14 @@ export function HelpMenu() {
             <MenuItem
               label="Reload interface"
               onClick={() => {
-                setOpen(null);
+                close();
                 bridge.call('app.reloadUi').catch(() => {});
               }}
             />
             <MenuItem
               label="Show the log file"
               onClick={() => {
-                setOpen(null);
+                close();
                 bridge.call('app.logFile').catch(() => {});
               }}
             />

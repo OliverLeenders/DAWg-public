@@ -1,9 +1,8 @@
-import { useState } from 'react';
 import { actions, dispatch, useDawg } from '../store/store';
 import { useUi } from '../store/uiStore';
 import { sendKeyToView, type ViewKey } from '../keys';
-import { Button } from '../ui/controls';
-import { Menu, below, type Point } from '../ui/overlays';
+import { MenuHeader, useBarMenu } from '../ui/MenuBar';
+import { Menu } from '../ui/overlays';
 
 // The "Edit" menu in the top bar: undo and redo, and the editing commands of the centre view (the arrangement or
 // the graph). Those are sent to the view as the key presses they're bound to, so a menu item and its shortcut can't
@@ -20,7 +19,7 @@ function Item({ label, shortcut, disabled, onClick }: { label: string; shortcut?
 }
 
 export function EditMenu() {
-  const [open, setOpen] = useState<Point | null>(null);
+  const [open, close] = useBarMenu('Edit');
   const history = useDawg((s) => s.history);
   const projectOpen = useDawg((s) => s.projectState.open);
   const graph = useUi((s) => s.centre === 'graph');
@@ -28,7 +27,7 @@ export function EditMenu() {
   const autoCrossfadeMs = useDawg((s) => s.project?.autoCrossfadeMs ?? 0);
 
   const run = (action: () => void) => () => {
-    setOpen(null);
+    close();
     action();
   };
   const viewItem = (label: string, shortcut: string, key: ViewKey) => (
@@ -37,12 +36,10 @@ export function EditMenu() {
 
   return (
     <div className="file-menu">
-      <Button className={`${open ? 'active' : ''}`} onClick={(e) => setOpen(open ? null : below(e.currentTarget))}>
-        Edit
-      </Button>
+      <MenuHeader label="Edit" />
       {open && (
         <>
-          <Menu at={open} onClose={() => setOpen(null)} className="file-menu-popup">
+          <Menu at={open} onClose={close} className="file-menu-popup">
             <Item label={history.canUndo ? `Undo ${history.undoLabel}` : 'Undo'} shortcut="Ctrl+Z" disabled={!history.canUndo} onClick={run(actions.undo)} />
             <Item label={history.canRedo ? `Redo ${history.redoLabel}` : 'Redo'} shortcut="Ctrl+Shift+Z" disabled={!history.canRedo} onClick={run(actions.redo)} />
             <div className="menu-separator" />

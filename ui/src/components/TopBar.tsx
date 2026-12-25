@@ -19,6 +19,7 @@ import * as bridge from '../bridge/bridge';
 import { logTaper } from './dragScale';
 import { Button, IconButton } from '../ui/controls';
 import { Bar } from '../ui/Bar';
+import { MenuBar } from '../ui/MenuBar';
 
 // The tempo drags along a log curve, 2 px a BPM around 120 (dragScale.ts).
 const TEMPO_TAPER = logTaper(20, 999);
@@ -114,12 +115,12 @@ export function TopBar() {
         {
           key: 'menus',
           node: (
-            <div className="group">
+            <MenuBar>
               <FileMenu />
               <EditMenu />
               <ViewMenu />
               <HelpMenu />
-            </div>
+            </MenuBar>
           ),
         },
         projectOpen && {
@@ -190,6 +191,7 @@ export function TopBar() {
                 <SquareDashedBottom size={14} />
               </IconButton>
               <Button
+                size="l"
                 className="pre-roll"
                 title="Pre-roll before recording with Shift+R (click to change)"
                 onClick={() => {
@@ -333,7 +335,7 @@ export function TopBar() {
               <span className={`stat cpu ${lateNow ? 'late' : ''}`} title={performanceTitle} aria-label={performanceTitle}>
                 CPU {cpuPercent}%
               </span>
-              <Button onClick={actions.openAudioSettings} title="Audio settings">
+              <Button size="l" onClick={actions.openAudioSettings} title="Audio settings">
                 {audio.open ? `${audio.name} · ${audio.sampleRate} Hz · ${audio.bufferSize} smp` : 'No audio device'}
               </Button>
             </div>

@@ -3,10 +3,10 @@
    files in order, so the cascade is as it was. */
 
 /* Top bar ---------------------------------------------------------------- */
-/* 52 px exactly, with an even 36 px inside and 20 px lines, so the bar's controls and everything under it sit on whole
-   pixels: a half pixel here had blurred every glyph below. */
+/* 44 px exactly: the 28 px of its controls, which all share one height (DS5), and an even 8 px around them with the rule.
+   With 20 px lines everything in and under the bar sits on whole pixels: a half pixel here had blurred every glyph. */
 .topbar {
-  display: flex; align-items: center; gap: var(--space-6); height: 52px; line-height: 20px;
+  display: flex; align-items: center; gap: var(--space-6); height: 44px; line-height: 20px;
   padding: 8px 14px 7px;
   background: var(--bg-raised);
   border-bottom: 1px solid var(--border);
@@ -45,7 +45,21 @@
   background: var(--lcd); border: 1px solid var(--control-border); border-radius: var(--radius);
   padding: var(--space-3) 10px; min-width: 64px; text-align: center;
 }
-.position { min-width: 104px; color: var(--ok); font-size: var(--text-l); line-height: 22px; }
+/* The top bar's fields are as high as its buttons, and stay as wide while a value is typed. */
+.topbar .lcd, .bar-overflow .lcd {
+  display: inline-flex; align-items: center; justify-content: center; height: var(--control-l); padding: 0 var(--space-4);
+  font-size: var(--text-s);
+}
+.topbar .lcd.editing, .bar-overflow .lcd.editing { width: 64px; }
+.topbar .lcd.position, .bar-overflow .lcd.position { min-width: 104px; color: var(--ok); font-size: var(--text-l); }
+/* The menu headers (ui/MenuBar.tsx): words, filled only under the pointer and while their menu is open. */
+.menu-bar { display: flex; align-items: center; }
+.menu-header {
+  height: var(--control-l); padding: 0 var(--space-4); border: none; border-radius: var(--radius); background: none;
+  color: var(--text); font-size: var(--text-m); cursor: default;
+}
+.menu-header:hover, .menu-header.open { background-image: linear-gradient(var(--hover-overlay), var(--hover-overlay)); }
+.menu-header.open { background-color: var(--bg-float); }
 .field { display: flex; align-items: center; gap: var(--space-3); color: var(--text-dim); font-size: var(--text-xs); }
 
 .drag-number { cursor: ns-resize; touch-action: none; display: inline-block; }
