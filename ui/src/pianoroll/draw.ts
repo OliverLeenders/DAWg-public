@@ -10,6 +10,7 @@ import { degreeOf } from '../music/scales';
 import { outsideScale, scaleAt, type KeySpan, type ScaleShown } from './fold';
 import {
   evaluateCurve,
+  hasPitchCurve,
   isBent,
   isBlackKey,
   LANE_DEFAULTS,
@@ -237,9 +238,9 @@ export function drawNotes(
 
     if (isSelected) drawVibratoHandles(ctx, view, theme, placed, map);
 
-    // Points show on selected notes and on notes that have points selected by a box selection.
+    // Points show on selected notes and on notes that have points selected by a box selection, once there is a curve.
     const pitchSelection = pointsOf(selectedPoints, placed.note.id, 'pitch');
-    if ((isSelected || pitchSelection.length > 0) && placed.note.expression.pitch.length > 0)
+    if ((isSelected || pitchSelection.length > 0) && hasPitchCurve(placed.note))
       drawCurveHandles(
         ctx,
         theme,

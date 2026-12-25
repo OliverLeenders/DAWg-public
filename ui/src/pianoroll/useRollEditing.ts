@@ -15,6 +15,7 @@ import {
   handlePosition,
   hitCurve,
   hitLine,
+  isAnchor,
   LINE_SLOP,
   movePoints,
   pastePoints,
@@ -42,6 +43,7 @@ import {
 import {
   adjacentNote,
   evaluateCurve,
+  hasPitchCurve,
   isBent,
   LANE_DEFAULTS,
   MAX_PITCH,
@@ -81,6 +83,8 @@ import type { ScaleShown } from './fold';
 // points, and otherwise the points inside it. Up and Down (Shift: an octave), Ctrl/Cmd+Left and Right, and Delete act
 // on the selected points and on the selected notes without selected points, together. Plain Left and Right select the
 // previous and next note in timeline order, Ctrl/Cmd+Up and Down the note above and below.
+// A bent note's start point lies on its resize edge: dragged sideways it resizes, up or down it moves the start pitch. A
+// note without a curve doesn't show it.
 // Points snap to the grid in time and pitch points to semitones (Ctrl/Cmd for free values), and never leave
 // their note. Edits are previewed locally and committed as one command on release.
 
@@ -138,6 +142,8 @@ type Drag =
   | { kind: 'band'; band: Band; base: { notes: ReadonlySet<number>; points: ReadonlyMap<number, number[]> } }
   /** The first group holds the grabbed point (`grab` indexes its points); the others follow its travel. */
   | { kind: 'points'; lane: LaneId; groups: PointGroup[]; grab: number; moved: boolean }
+  /** A press on a bent note's start point in the roll, until the drag's direction tells a resize from a pitch change. */
+  | (CurveRef & { kind: 'startPoint'; x: number; y: number })
   | (CurveRef & { kind: 'bend'; points: CurvePoint[]; segment: number; grab: { x: number; y: number } })
   | (CurveRef & { kind: 'line'; x: number; y: number; at: { time: number; value: number } })
   | (CurveRef & { kind: 'pointBand'; band: Band; base: ReadonlyMap<number, number[]> });
@@ -439,18 +445,41 @@ export function useRollEditing({
 
   /** Notes whose pitch points the roll shows: the selected ones and those with selected pitch points. */
   const showsPitchPoints = (placed: PlacedNote) =>
-    selected.has(placed.note.id) || pointsOf(selectedPoints, placed.note.id, 'pitch').length > 0;
+    hasPitchCurve(placed.note) &&
+    (selected.has(placed.note.id) || pointsOf(selectedPoints, placed.note.id, 'pitch').length > 0);
 
-  /** A press on a shown pitch point or handle in the roll (never adds points). */
-  const rollCurveDown = (x: number, y: number, mods: { alt: boolean; shift: boolean; free: boolean; clicks: number }) => {
+  /** The shown pitch point or handle at a roll position. */
+  const rollCurveAt = (x: number, y: number): (CurveRef & { onStart: boolean }) | null => {
     for (const placed of notes) {
       if (!showsPitchPoints(placed)) continue;
       const map = rollPitchMapping(placed);
-      if (hitCurve(placed.note.expression.pitch, x, y, map))
-        return curvePointerDown({ placed, lane: 'pitch', map, mapFor: rollPitchMapping }, x, y, mods, false);
+      const points = placed.note.expression.pitch;
+      const target = hitCurve(points, x, y, map);
+      if (!target) continue;
+      const onStart = target.kind === 'point' && isAnchor(points[target.index][0], map.anchorStart);
+      // The start point reaches over the end of a note just before it, which stays that note's edge.
+      const under = onStart && x < tickToX(view, placed.start) ? hit(x, y) : null;
+      if (under && under.placed.note.id !== placed.note.id) continue;
+      return { placed, lane: 'pitch', map, mapFor: rollPitchMapping, onStart };
     }
-    return false;
+    return null;
   };
+
+  /** A press on a shown pitch point or handle in the roll (never adds points). */
+  const rollCurveDown = (x: number, y: number, mods: { alt: boolean; shift: boolean; free: boolean; clicks: number }) => {
+    const at = rollCurveAt(x, y);
+    if (!at) return false;
+    const { onStart, ...ref } = at;
+    if (onStart && !mods.shift && mods.clicks < 2) {
+      drag.current = { kind: 'startPoint', ...ref, x, y };
+      return true;
+    }
+    return curvePointerDown(ref, x, y, mods, false);
+  };
+
+  /** Takes up a start point as any other point, once the press turned out not to be a resize. */
+  const grabStartPoint = (d: Extract<Drag, { kind: 'startPoint' }>) =>
+    curvePointerDown(d, d.x, d.y, { alt: false, shift: false, free: false, clicks: 1 }, false);
 
   // -------------------------------------------------------------------------------------------------------
   // Pointer (roll)
@@ -606,8 +635,9 @@ export function useRollEditing({
       setCursor(vibratoHit.handle === 'depth' ? 'ns-resize' : 'ew-resize');
       return;
     }
-    if (notes.some((n) => showsPitchPoints(n) && hitCurve(n.note.expression.pitch, x, y, rollPitchMapping(n)))) {
-      setCursor('pointer');
+    const curve = rollCurveAt(x, y);
+    if (curve) {
+      setCursor(curve.onStart ? 'move' : 'pointer');
       return;
     }
     const target = hit(x, y);
@@ -668,6 +698,23 @@ export function useRollEditing({
         // A copy previews as new notes (no ids), so the originals stay where they are.
         setPreview(d.copy ? moved.map((n) => ({ ...n, id: undefined, clipId: undefined })) : moved);
         if (track) auditioner.play(track.id, clampPitch(d.grabbed.pitch + pitchDelta), d.grabbed.velocity);
+        break;
+      }
+      case 'startPoint': {
+        const [dx, dy] = [Math.abs(x - d.x), Math.abs(y - d.y)];
+        if (Math.hypot(dx, dy) <= DRAG_THRESHOLD_PX) break;
+        if (dx >= dy) {
+          const { id } = d.placed.note;
+          const resized = selected.has(id) ? selected : new Set([id]);
+          if (!selected.has(id)) ui.selectNotesAndPoints(resized, null);
+          const originals = notes.filter((n) => resized.has(n.note.id)).map(toEditNote);
+          drag.current = { kind: 'resizeStart', anchorTick: xToTick(view, d.x), originals, grabbed: toEditNote(d.placed) };
+          setCursor('ew-resize');
+        } else {
+          grabStartPoint(d);
+          setCursor('ns-resize');
+        }
+        if (drag.current && drag.current !== d) dragTo(drag.current, x, y, free);
         break;
       }
       case 'resizeStart': {
@@ -789,6 +836,11 @@ export function useRollEditing({
         } else if (!d.moved || !current) setPreview(null);
         else if (d.copy) commit(addNotesCommand(track, current, map, 'Copy notes', editedClipId), { selectNew: true });
         else commit(updateNotesCommand(track, clampToClips(track, current), map, 'Move notes'));
+        break;
+      case 'startPoint':
+        // A click selects the point.
+        grabStartPoint(d);
+        drag.current = null;
         break;
       case 'resizeStart':
       case 'resizeEnd': {

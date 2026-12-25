@@ -378,6 +378,13 @@ export const hasVibrato = (note: Note) => (note.expression.vibrato ?? []).some((
 /** True if the note's pitch moves away from its base pitch anywhere (curve or vibrato). */
 export const isBent = (note: Note) => hasVibrato(note) || note.expression.pitch.some((p) => p[1] !== 0);
 
+/** Whether the note has a pitch curve to show points of: more than the flat start point the engine keeps on every note,
+    which would only sit on the note's resize edge. */
+export const hasPitchCurve = (note: Note) => {
+  const { pitch } = note.expression;
+  return pitch.length > 1 || pitch.some((p) => p[1] !== 0);
+};
+
 /** The note's sounding pitch at an absolute tick (base pitch + pitch curve + vibrato). */
 export function pitchAtTick(placed: PlacedNote, tick: number, map: TempoMap = CONSTANT_TEMPO) {
   const { note } = placed;

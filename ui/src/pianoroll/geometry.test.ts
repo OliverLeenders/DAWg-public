@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { TICKS_PER_BEAT, type CurvePoint, type Vibrato } from '../bridge/protocol';
+import { TICKS_PER_BEAT, type CurvePoint, type Note, type Vibrato } from '../bridge/protocol';
 import {
   adjacentNote,
   evaluateCurve,
+  hasPitchCurve,
   NO_VIBRATO,
   noteInPitchDirection,
   ROUNDED_SHAPE,
@@ -173,5 +174,19 @@ describe('rounded curves', () => {
     expect(smoothSlope(rise, 0)).toBe(0);
     expect(smoothSlope(rise, 2)).toBe(0);
     expect(evaluateCurve(rise, 199, 0)).toBeCloseTo(1, 3);
+  });
+});
+
+describe('hasPitchCurve', () => {
+  const note = (...pitch: CurvePoint[]) => ({ expression: { pitch } }) as unknown as Note;
+
+  it('ignores the flat start point every note has', () => {
+    expect(hasPitchCurve(note())).toBe(false);
+    expect(hasPitchCurve(note([0, 0, 0, 0]))).toBe(false);
+  });
+
+  it('counts a moved start point, and any point added to it', () => {
+    expect(hasPitchCurve(note([0, -2, 0, 0]))).toBe(true);
+    expect(hasPitchCurve(note([0, 0, 0, 0], [480, 0, 0, 0]))).toBe(true);
   });
 });
