@@ -746,7 +746,7 @@ export function Arrangement({ graph = false }: { graph?: boolean }) {
             ref={lanesCanvas.ref}
             className="arrangement-canvas"
             tabIndex={0}
-            style={{ cursor: editing.cursor }}
+            style={{ cursor: automationEditing.cursor ?? editing.cursor }}
             onPointerDown={(e) => {
               if (!automationEditing.onPointerDown(e)) {
                 automationEditing.clearSelection();
@@ -820,6 +820,7 @@ export function Arrangement({ graph = false }: { graph?: boolean }) {
                 ref={masterCanvas.ref}
                 className="arrangement-canvas"
                 tabIndex={0}
+                style={{ cursor: masterEditing.cursor ?? 'default' }}
                 onPointerDown={(e) => {
                   ui.selectTrack(master.id);
                   masterEditing.onPointerDown(e);

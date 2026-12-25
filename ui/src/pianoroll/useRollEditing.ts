@@ -10,12 +10,16 @@ import {
   addPoint,
   bendSegmentToPointer,
   boxSelect,
+  curveCursor,
   deletePoints,
   handlePosition,
   hitCurve,
+  hitLine,
+  LINE_SLOP,
   movePoints,
   pastePoints,
   pointsInRect,
+  pullPoint,
   shiftPoints,
   type CurveBounds,
   type CurveMapping,
@@ -72,8 +76,8 @@ import type { ScaleShown } from './fold';
 //   S                     split the selected notes at the playhead, as S does in the arrangement
 //   Ctrl+Shift+drag note  velocity
 // Curve points (pitch in the roll, all curves in the lanes): click selects (Shift toggles), drag moves the
-// selected points, double-click deletes, Alt+click adds (Shift+Alt+click on a note in the roll), dragging empty
-// lane space box-selects points. A box in the roll selects a bent note only once it holds all of the note's pitch
+// selected points, double-click deletes, Alt+click adds (Shift+Alt+click on a note in the roll), dragging a lane's line
+// pulls a new point out of it, dragging empty lane space box-selects points. A box in the roll selects a bent note only once it holds all of the note's pitch
 // points, and otherwise the points inside it. Up and Down (Shift: an octave), Ctrl/Cmd+Left and Right, and Delete act
 // on the selected points and on the selected notes without selected points, together. Plain Left and Right select the
 // previous and next note in timeline order, Ctrl/Cmd+Up and Down the note above and below.
@@ -135,6 +139,7 @@ type Drag =
   /** The first group holds the grabbed point (`grab` indexes its points); the others follow its travel. */
   | { kind: 'points'; lane: LaneId; groups: PointGroup[]; grab: number; moved: boolean }
   | (CurveRef & { kind: 'bend'; points: CurvePoint[]; segment: number; grab: { x: number; y: number } })
+  | (CurveRef & { kind: 'line'; x: number; y: number; at: { time: number; value: number } })
   | (CurveRef & { kind: 'pointBand'; band: Band; base: ReadonlyMap<number, number[]> });
 
 type Clipboard = { kind: 'notes'; notes: EditNote[] } | { kind: 'curve'; lane: LaneId; points: CurvePoint[] };
@@ -197,6 +202,7 @@ export function useRollEditing({
   const [linkDrag, setLinkDrag] = useState<Band | null>(null);
   const [bandTarget, setBandTarget] = useState<'roll' | 'lane'>('roll');
   const [cursor, setCursor] = useState('default');
+  const [laneCursor, setLaneCursor] = useState('default');
   const drag = useRef<Drag | null>(null);
   // Free tension-handle times, keyed by note id, lane and segment while the editor is open.
   const lastLength = useRef(0);
@@ -707,6 +713,17 @@ export function useRollEditing({
         previewCurve(d.placed, d.lane, bent.points);
         break;
       }
+      case 'line': {
+        if (Math.hypot(x - d.x, y - d.y) <= LINE_SLOP) break;
+        // The new point starts on the line, and the drag goes on as that point's.
+        const { placed, lane, map: curveMap } = d;
+        const pulled = pullPoint(placed.note.expression[lane], d.at, curveMap);
+        const group = { placed, map: curveMap, points: pulled.points, indices: [pulled.index] };
+        drag.current = { kind: 'points', lane, groups: [group], grab: pulled.index, moved: true };
+        setLaneCursor('grabbing');
+        dragTo(drag.current, x, y, free);
+        break;
+      }
       case 'pointBand': {
         d.band = { ...d.band, x1: x, y1: y };
         setBandTarget('lane');
@@ -1094,6 +1111,24 @@ export function useRollEditing({
   // -------------------------------------------------------------------------------------------------------
   // Expression lanes (pressure, timbre, pitch, vibrato): point editing.
 
+  /**
+   * The note a press in a lane edits: among the notes under the pointer (the selected ones, if any), the one whose point
+   * or handle is there, or else the one whose curve passes closest.
+   */
+  const laneTarget = (lane: LaneId, x: number, y: number, height: number): CurveRef | null => {
+    const tick = xToTick(view, x);
+    const candidates = notes.filter((n) => tick >= n.start && tick <= n.end);
+    const chosen = candidates.filter((n) => selected.has(n.note.id));
+    const mapFor = (n: PlacedNote) => laneMapping(n, lane, height);
+    const refs = (chosen.length > 0 ? chosen : candidates).map((placed) => ({ placed, lane, map: mapFor(placed), mapFor }));
+    if (refs.length === 0) return null;
+
+    const grabbed = refs.find((ref) => hitCurve(ref.placed.note.expression[lane], x, y, ref.map));
+    const distance = ({ placed, map }: CurveRef) =>
+      Math.abs(map.toY(evaluateCurve(placed.note.expression[lane], map.fromX(x), LANE_DEFAULTS[lane])) - y);
+    return grabbed ?? refs.reduce((best, ref) => (distance(ref) < distance(best) ? ref : best));
+  };
+
   const onCurveLane = (
     phase: 'down' | 'move' | 'up',
     lane: LaneId,
@@ -1106,49 +1141,41 @@ export function useRollEditing({
     const d = drag.current;
 
     if (phase === 'move') {
-      if (d) dragTo(d, x, y, mods.free);
+      if (d) {
+        dragTo(d, x, y, mods.free);
+        return;
+      }
+      const over = laneTarget(lane, x, y, height);
+      setLaneCursor((over && curveCursor(over.placed.note.expression[lane], x, y, over.map)) ?? 'default');
       return;
     }
 
     if (phase === 'up') {
+      if (d?.kind === 'points') setLaneCursor('grab');
       if (d) onPointerUp();
       return;
     }
 
-    const tick = xToTick(view, x);
-    const candidates = notes.filter((n) => tick >= n.start && tick <= n.end);
-    const preferred = candidates.some((n) => selected.has(n.note.id))
-      ? candidates.filter((n) => selected.has(n.note.id))
-      : candidates;
     const clicks = clickCount(x, y);
-
-    // A point or handle under the pointer wins.
-    const mapFor = (n: PlacedNote) => laneMapping(n, lane, height);
-    for (const placed of preferred) {
-      const ref = { placed, lane, map: mapFor(placed), mapFor };
-      if (hitCurve(placed.note.expression[lane], x, y, ref.map)) {
-        if (!selected.has(placed.note.id)) ui.selectNotes([placed.note.id]);
-        curvePointerDown(ref, x, y, { ...mods, clicks }, true);
-        return;
-      }
-    }
-
-    if (preferred.length === 0) {
+    const ref = laneTarget(lane, x, y, height);
+    if (!ref) {
       ui.selectPoints(null);
       return;
     }
-
-    // Otherwise work on the note whose curve passes closest to the pointer.
-    const distance = (n: PlacedNote) => {
-      const map = laneMapping(n, lane, height);
-      return Math.abs(map.toY(evaluateCurve(n.note.expression[lane], map.fromX(x), LANE_DEFAULTS[lane])) - y);
-    };
-    const placed = preferred.reduce((best, n) => (distance(n) < distance(best) ? n : best));
+    const { placed } = ref;
     if (!selected.has(placed.note.id)) ui.selectNotes([placed.note.id]);
-    const ref = { placed, lane, map: mapFor(placed), mapFor };
 
-    if (mods.alt || clicks >= 2) {
-      curvePointerDown(ref, x, y, { ...mods, clicks }, true);
+    // A point, a handle, or a point to add.
+    if (curvePointerDown(ref, x, y, { ...mods, clicks }, true)) {
+      if (drag.current?.kind === 'points') setLaneCursor('grabbing');
+      return;
+    }
+
+    // Shift adds to the selection, so it draws a box even from the line.
+    const line = mods.shift ? null : hitLine(placed.note.expression[lane], x, y, ref.map);
+    if (line) {
+      ui.selectPoints(null);
+      drag.current = { kind: 'line', ...ref, x, y, at: line };
       return;
     }
 
@@ -1209,6 +1236,7 @@ export function useRollEditing({
     linkDrag,
     bandTarget,
     cursor,
+    laneCursor,
     onPointerDown,
     onPointerMove,
     onPointerUp,

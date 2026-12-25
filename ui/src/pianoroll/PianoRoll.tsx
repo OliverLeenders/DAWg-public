@@ -896,6 +896,7 @@ export function PianoRoll() {
             ref={laneCanvas.ref}
             className="lane-canvas"
             tabIndex={0}
+            style={{ cursor: controllerLane !== null ? controllerEditing.cursor : lane === 'velocity' ? 'default' : editing.laneCursor }}
             onKeyDown={(e) => {
               if (controllerLane !== null) {
                 if ((e.key === 'Delete' || e.key === 'Backspace') && controllerEditing.removeSelected()) e.preventDefault();
@@ -918,7 +919,7 @@ export function PianoRoll() {
               else editing.onCurveLane('down', lane, x, y, laneCanvas.size.height, { alt: e.altKey, shift: e.shiftKey, free: e.ctrlKey || e.metaKey });
             }}
             onPointerMove={(e) => {
-              if (e.buttons !== 1) return;
+              if (e.buttons > 1) return; // hovering sets the cursor
               const { offsetX: x, offsetY: y } = e.nativeEvent;
               if (controllerLane !== null) controllerEditing.move(x, y, e.ctrlKey || e.metaKey);
               else if (lane === 'velocity') editing.onVelocityLane('move', x, y, laneCanvas.size.height);

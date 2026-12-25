@@ -6,12 +6,16 @@ import { evaluateCurve } from './geometry';
 //   click a point        select it (Shift toggles); drag moves all selected points
 //   Alt+click            add a point (snapped to the grid in time and, for pitch, to semitones; Ctrl/Cmd = free);
 //                        on a note in the roll, where Alt+click splits it, Shift+Alt+click adds (snapped)
+//   drag the line        pull a new point out of it
 //   double-click point   delete it
 //   drag a handle        bend the segment through the handle (makes it a free segment)
 //   double-click handle  put it back in the middle: a straight segment
 // Points always stay within the note (0 … note length) and in their order: a moved point stops at its neighbours.
 
 const HIT_PX = 6;
+
+/** How far a press on the line travels before it pulls out a point, in pixels. */
+export const LINE_SLOP = 3;
 
 /** CurveShape::free: a cubic Bezier segment whose handles point at its stored tension point (freeSegment). */
 export const FREE_SHAPE = 3;
@@ -117,10 +121,11 @@ export function hitCurve(
 
 /**
  * Where a press on the curve's line would put a point: the time under the pointer and the curve's value there. Null
- * away from the line, and where a point already stands at that time (on a vertical edge).
+ * away from the line, and where a point already stands at that time (on a vertical edge). An empty curve's line is its
+ * neutral value.
  */
 export function hitLine(points: CurvePoint[], x: number, y: number, map: CurveMapping) {
-  if (points.length === 0 || x < map.toX(0) - HIT_PX || x > map.toX(map.maxTime) + HIT_PX) return null;
+  if (x < map.toX(0) - HIT_PX || x > map.toX(map.maxTime) + HIT_PX) return null;
   const at = (px: number) => {
     const time = clamp(map.fromX(px), 0, map.maxTime);
     return { x: map.toX(time), y: map.toY(evaluateCurve(points, time, map.neutral)) };
@@ -153,6 +158,22 @@ export function addPoint(points: CurvePoint[], x: number, y: number, map: CurveM
   const anchor: CurvePoint[] = points.length === 0 && time > 0 ? [[0, map.neutral, 0, 0]] : [];
   const next = [...anchor, ...points, point].sort((a, b) => a[0] - b[0]);
   return { points: next, index: next.indexOf(point) };
+}
+
+/**
+ * Pulls a new point out of the line at `line` (hitLine), for the drag that follows to move. It stands exactly where the
+ * line was pressed, but on a snapped value where the lane has them, since a drag moves a point by whole snap steps.
+ */
+export function pullPoint(points: CurvePoint[], line: { time: number; value: number }, map: CurveMapping) {
+  return addPoint(points, 0, 0, { ...map, fromX: () => line.time, fromY: () => line.value, snapTime: undefined });
+}
+
+/** The cursor over a curve, telling what a press would take: a point, a handle or the line. Null away from them all. */
+export function curveCursor(points: CurvePoint[], x: number, y: number, map: CurveMapping) {
+  const target = hitCurve(points, x, y, map);
+  if (target?.kind === 'point') return isAnchor(points[target.index][0], map.anchorStart) ? 'ns-resize' : 'grab';
+  if (target) return 'move';
+  return hitLine(points, x, y, map) ? 'copy' : null;
 }
 
 /**

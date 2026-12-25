@@ -162,7 +162,7 @@ rest, as in phase 9). Writing to a parameter without a lane creates the lane.
   * Note recording now stores sustain and other controllers in the clip (`NoteRecorder::controllers`).
 * **UI.**
   * `layout.ts` gives each lane its automation rows (`fullHeight`, `automationAt`). `drawAutomation` draws the
-    curves; `useAutomationEditing` adds points (Alt+click), moves (never past their neighbours) and box-selects them, bends segments with free
+    curves; `useAutomationEditing` adds points (Alt+click, or dragging the line), moves (never past their neighbours) and box-selects them, bends segments with free
     tension handles inside the segment rectangle, and deletes points (double-click or Delete).
   * The track header has the expand arrow, "+", which opens `AutomationPicker` (track, node and plugin
     parameters), and the mode button (Off / R / T / L / W). `AutomationHeader` gives each lane its name, current
@@ -170,7 +170,8 @@ rest, as in phase 9). Writing to a parameter without a lane creates the lane.
   * Controls follow played values (telemetry `automation`).
   * The MIDI-learn menu gets "Show automation".
   * In the piano roll, the lane tabs gain Sustain, Mod wheel, every controller the clip has and "+" (any CC).
-    `controllers.ts` handles drawing and editing (Alt+click or a double-click adds a point; dragging empty space box-selects);
+    `controllers.ts` handles drawing and editing (Alt+click, a double-click or dragging the line adds a point; dragging empty space, or Shift+dragging the line, box-selects);
+    in both, the cursor tells a point, a handle and the line apart (`curveCursor`);
     pedal points are steps snapped to 0 and 1.
 * **Master track lanes** (polish pass): the pinned master row grows with its automation rows (up to 320 px).
   It has its own canvas and editing, and its header has the expand arrow, "+" and the mode button.

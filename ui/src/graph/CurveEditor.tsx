@@ -12,13 +12,16 @@ import { evaluateCurve } from '../pianoroll/geometry';
 import {
   addPoint,
   bendSegmentToPointer,
+  curveCursor,
   deletePoints,
   handlePosition,
   handleTimeFor,
   hitCurve,
   hitLine,
+  LINE_SLOP,
   moveLimits,
   movePoints,
+  pullPoint,
   type CurveMapping,
   type CurveTarget,
   straightenSegment,
@@ -44,9 +47,6 @@ export const CURVE_HINT =
 
 /** The default inset from the box's edges, in pixels, so points and the curve stay clear of the border. */
 const PAD = 6;
-
-/** How far a press on the line travels before it pulls out a point, in pixels. */
-const DRAG_SLOP = 3;
 
 export interface CurveEditorProps {
   /** The points the editor shows; it keeps its own copy while editing. */
@@ -176,12 +176,10 @@ export function CurveEditor({
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
-  /** What a press here would do: move a point, bend at a handle, pull a point out of the line, or nothing. */
+  /** What a press here would do. The anchored first point is pinned, so it can't even move vertically. */
   const cursorAt = (x: number, y: number) => {
-    const target = hitCurve(points, x, y, mapping);
-    if (target?.kind === 'point') return anchorStart && target.index === 0 ? 'default' : 'grab';
-    if (target) return 'move';
-    return hitLine(points, x, y, mapping) ? 'copy' : 'crosshair';
+    const over = curveCursor(points, x, y, mapping);
+    return over === 'ns-resize' ? 'default' : (over ?? 'crosshair');
   };
 
   const finish = (e?: ReactPointerEvent<SVGSVGElement>) => {
@@ -238,10 +236,9 @@ export function CurveEditor({
       return;
     }
     if (current.kind === 'line') {
-      if (Math.hypot(at.x - current.press.x, at.y - current.press.y) <= DRAG_SLOP) return;
+      if (Math.hypot(at.x - current.press.x, at.y - current.press.y) <= LINE_SLOP) return;
       // The new point starts on the line, and the drag goes on as that point's.
-      const { time, value } = current.at;
-      const added = addPoint(points, mapping.toX(time), mapping.toY(value), mapping, true);
+      const added = pullPoint(points, current.at, mapping);
       current = {
         kind: 'points',
         start: added.points,

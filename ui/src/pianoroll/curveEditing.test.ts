@@ -12,6 +12,8 @@ import {
   handleTimeFor,
   hitCurve,
   hitLine,
+  curveCursor,
+  pullPoint,
   movePoints,
   pastePoints,
   pointsInRect,
@@ -427,6 +429,44 @@ describe('hitLine', () => {
     const points: CurvePoint[] = [[0, 0.5, 0, 0], [500, 0.5, 0, 0], [1000, 0.5, 0, 0]];
     expect(hitLine(points, 500, 50, map)).toBeNull();
     expect(hitLine(points, 500 + ORDER_GAP, 50, map)).not.toBeNull();
+  });
+
+  it("takes an empty curve's line at its neutral value", () => {
+    expect(hitLine([], 500, 98, map)).toEqual({ time: 500, value: 0 });
     expect(hitLine([], 500, 50, map)).toBeNull();
+  });
+});
+
+describe('pullPoint', () => {
+  it('puts a point where the line was pressed, off the time grid', () => {
+    const points: CurvePoint[] = [[0, 2, 0, 0], [1000, 2, 0, 0]];
+    const pulled = pullPoint(points, { time: 430, value: 2 }, pitchMap);
+    expect(pulled.points.map((p) => p[0])).toEqual([0, 430, 1000]);
+    expect(pulled.index).toBe(1);
+  });
+
+  it('starts pitch on a semitone, so the drag that follows lands on semitones', () => {
+    const ramp: CurvePoint[] = [[0, 0, 0, 0], [1000, 4, 0, 0]];
+    const pulled = pullPoint(ramp, { time: 340, value: 1.36 }, pitchMap);
+    const moved = movePoints(pulled.points, [pulled.index], pulled.index, 410, pitchMap.toY(3.2), pitchMap);
+    expect(moved.points[1].slice(0, 2)).toEqual([400, 3]);
+  });
+
+  it('anchors an empty curve at the start', () => {
+    expect(pullPoint([], { time: 500, value: 0 }, map).points.map((p) => p[0])).toEqual([0, 500]);
+  });
+});
+
+describe('curveCursor', () => {
+  const ramp: CurvePoint[] = [[0, 0, 0, 0], [1000, 1, 0, 0]];
+  it('tells a point, a handle, the line and empty space apart', () => {
+    expect(curveCursor(ramp, 996, 4, map)).toBe('grab');
+    expect(curveCursor(ramp, 500, 50, map)).toBe('move');
+    expect(curveCursor(ramp, 250, 75, map)).toBe('copy');
+    expect(curveCursor(ramp, 250, 20, map)).toBeNull();
+  });
+
+  it('shows that an anchor moves only vertically', () => {
+    expect(curveCursor(ramp, 2, 98, { ...map, anchorStart: true })).toBe('ns-resize');
   });
 });

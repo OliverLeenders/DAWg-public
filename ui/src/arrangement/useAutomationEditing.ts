@@ -4,11 +4,15 @@ import { manualPosition } from '../automation/automation';
 import {
   addPoint,
   bendSegmentToPointer,
+  curveCursor,
   deletePoints,
   handlePosition,
   hitCurve,
+  hitLine,
+  LINE_SLOP,
   movePoints,
   pointsInRect,
+  pullPoint,
   type CurveMapping,
   straightenSegment,
 } from '../pianoroll/curveEditing';
@@ -20,9 +24,10 @@ import { automationAt, type AutomationRow, type Lane } from './layout';
 import { useClickCount } from '../timeline/useClickCount';
 
 // Editing automation lanes in the arrangement (docs/design/phase10-automation.md, section 5), with the piano roll's
-// curve tools: click selects a point, Shift toggles it, Alt+click or double-click on empty space adds one, drag moves points (Ctrl/Cmd:
-// off the grid), the diamond between points bends a segment, dragging empty space box-selects points (Shift adds),
-// and double-click or Delete removes points.
+// curve tools: click selects a point, Shift toggles it, Alt+click or double-click on empty space adds one, dragging the line
+// pulls one out of it, drag moves points (Ctrl/Cmd: off the grid), the handle between points bends a segment, dragging
+// empty space box-selects points (Shift adds, and draws a box even from the line), and double-click or Delete removes
+// points.
 
 interface Box {
   x0: number;
@@ -34,6 +39,7 @@ interface Box {
 type Drag =
   | { kind: 'points'; row: AutomationRow; points: CurvePoint[]; indices: number[]; grab: number; moved: boolean }
   | { kind: 'bend'; row: AutomationRow; points: CurvePoint[]; segment: number; grab: { x: number; y: number } }
+  | { kind: 'line'; row: AutomationRow; x: number; y: number; at: { time: number; value: number } }
   | { kind: 'band'; row: AutomationRow; box: Box; base: ReadonlySet<number> };
 
 export interface AutomationPreview {
@@ -58,6 +64,8 @@ export function useAutomationEditing({
   const [preview, setPreview] = useState<AutomationPreview | null>(null);
   const [selection, setSelection] = useState<{ laneId: number; indices: Set<number> } | null>(null);
   const [box, setBox] = useState<Box | null>(null);
+  /** The cursor over an automation lane; null elsewhere, where the clips' editing sets it. */
+  const [cursor, setCursor] = useState<string | null>(null);
   const clickCount = useClickCount();
   const drag = useRef<Drag | null>(null);
 
@@ -130,6 +138,7 @@ export function useAutomationEditing({
       const indices =
         selection?.laneId === row.lane.id && selection.indices.has(hit.index) ? [...selection.indices] : [hit.index];
       setSelection({ laneId: row.lane.id, indices: new Set(indices) });
+      setCursor('grabbing');
       drag.current = { kind: 'points', row, points, indices, grab: hit.index, moved: false };
       return true;
     }
@@ -139,7 +148,15 @@ export function useAutomationEditing({
       const added = addPoint(points, x, y, map, e.ctrlKey || e.metaKey);
       setSelection({ laneId: row.lane.id, indices: new Set([added.index]) });
       setPreview({ laneId: row.lane.id, points: added.points });
+      setCursor('grabbing');
       drag.current = { kind: 'points', row, points: added.points, indices: [added.index], grab: added.index, moved: true };
+      return true;
+    }
+
+    const line = e.shiftKey ? null : hitLine(points, x, y, map);
+    if (line) {
+      setSelection(null);
+      drag.current = { kind: 'line', row, x, y, at: line };
       return true;
     }
 
@@ -154,9 +171,24 @@ export function useAutomationEditing({
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const d = drag.current;
-    if (!d) return false;
+    let d = drag.current;
     const { offsetX: x, offsetY: y } = e.nativeEvent;
+    if (!d) {
+      if (e.buttons !== 0) return false; // a clip's drag may cross the lane
+      const row = automationAt(lanes, y, scrollY);
+      setCursor(row ? (curveCursor(row.lane.points, x, y, mapping(row)) ?? 'default') : null);
+      return row !== undefined;
+    }
+
+    if (d.kind === 'line') {
+      if (Math.hypot(x - d.x, y - d.y) <= LINE_SLOP) return true;
+      // The new point starts on the line, and the drag goes on as that point's.
+      const { row } = d;
+      const pulled = pullPoint(row.lane.points, d.at, mapping(row));
+      d = { kind: 'points', row, points: pulled.points, indices: [pulled.index], grab: pulled.index, moved: true };
+      drag.current = d;
+      setCursor('grabbing');
+    }
 
     if (d.kind === 'band') {
       // Keep the box in its lane: a selection belongs to one lane's points.
@@ -184,6 +216,8 @@ export function useAutomationEditing({
     const d = drag.current;
     if (!d) return false;
     drag.current = null;
+    if (d.kind === 'line') return true; // a click on the line
+    if (d.kind === 'points') setCursor('grab');
 
     if (d.kind === 'band') {
       const inside = pointsInRect(d.row.lane.points, mapping(d.row), d.box.x0, d.box.y0, d.box.x1, d.box.y1);
@@ -224,6 +258,7 @@ export function useAutomationEditing({
     selectedOf,
     mapping,
     box,
+    cursor,
     clearSelection: () => {
       setSelection(null);
       setBox(null);
