@@ -102,19 +102,25 @@ std::optional<size_t> VoiceAllocator::handle (const NoteEvent& event) noexcept
             if (event.note == nullptr)
                 return std::nullopt;
 
+            // Every voice of the earlier note goes on as the later one: with Unison a note has several.
+            auto continued = false;
+
             for (auto& voice : m_voices)
             {
-                if (voice.state == VoiceState::held && voice.noteId == event.fromNoteId)
-                {
-                    voice.glide.begin (voice.expression.pitch, voice.expression.pressure, voice.expression.timbre,
-                                       voice.velocity);
-                    voice.noteId = event.noteId;
-                    voice.note = event.note;
-                    voice.basePitch = event.note->pitch;
-                    voice.sustained = false;
-                    return std::nullopt;
-                }
+                if (voice.state != VoiceState::held || voice.noteId != event.fromNoteId)
+                    continue;
+
+                voice.glide.begin (voice.expression.pitch, voice.expression.pressure, voice.expression.timbre,
+                                   voice.velocity);
+                voice.noteId = event.noteId;
+                voice.note = event.note;
+                voice.basePitch = event.note->pitch;
+                voice.sustained = false;
+                continued = true;
             }
+
+            if (continued)
+                return std::nullopt;
 
             const auto index = chooseFor (event);
             start (event, index);

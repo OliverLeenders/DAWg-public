@@ -734,6 +734,28 @@ TEST_CASE ("Unison starts several voices per note, spread across the stereo fiel
     CHECK_THAT (frequencyIn (output.left(), 2048, 23048), WithinAbs (440.0, 5.0));
 }
 
+TEST_CASE ("a linked note goes on in every Unison voice of the note before it", "[voice][engine][modes][links]")
+{
+    VoiceRig rig ({ noteArgs (0, ticksPerBeat, 69), noteArgs (ticksPerBeat, ticksPerBeat, 81) });
+    rig.setInstrument ("unison", 3.0);
+    const auto& notes = rig.project.tracks[0]->clips[0]->notes;
+    rig.project = apply (
+        rig.project, "setNoteLinks",
+        { { "clipId", rig.clipId },
+          { "links",
+            list ({ makeObject ({ { "from", notes[0]->id }, { "to", notes[1]->id }, { "glideMs", 20.0 } }) }) } });
+    rig.start();
+
+    // All three play the second note, and none is left on the first.
+    const auto during = render (rig.engine, 2 * samplesPerBeat).left();
+    CHECK (rig.activeVoices() == 3);
+    CHECK_THAT (frequencyIn (during, samplesPerBeat + 4800, 2 * samplesPerBeat - 2400), WithinAbs (880.0, 10.0));
+
+    // They all end with it.
+    std::ignore = render (rig.engine, 4 * samplesPerBeat);
+    CHECK (rig.activeVoices() == 0);
+}
+
 TEST_CASE ("a Controller source follows a controller in each voice, from its value at the note's start",
            "[voice][engine][controller]")
 {

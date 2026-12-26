@@ -173,6 +173,31 @@ TEST_CASE ("the voice allocator can steal the quietest voice, or the one on the 
     }
 }
 
+TEST_CASE ("a linked note takes over every voice of the note before it", "[voice][links]")
+{
+    VoiceAllocator voices;
+    Notes notes;
+    std::array<size_t, 3> started {};
+    REQUIRE (voices.startMany (noteOn (notes.make (1)), started) == 3);
+
+    auto legato = noteOn (notes.make (2, 72.0));
+    legato.type = NoteEventType::legato;
+    legato.fromNoteId = 1;
+    CHECK_FALSE (voices.handle (legato).has_value());
+
+    for (const auto index : started)
+    {
+        CHECK (voices.voices()[index].noteId == 2);
+        CHECK (voices.voices()[index].state == VoiceState::held);
+    }
+
+    std::ignore = voices.handle (event (NoteEventType::noteOff, 2));
+    CHECK (stateOf (voices, 1) == VoiceState::free);
+
+    for (const auto index : started)
+        CHECK (voices.voices()[index].state == VoiceState::releasing);
+}
+
 TEST_CASE ("the voice allocator starts a note in several voices, and a voice can take another note", "[voice]")
 {
     VoiceAllocator voices;

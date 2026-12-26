@@ -213,7 +213,8 @@ public:
         @param event  The event.
         @return       For a note-on, the index of the voice that now plays the note (the voice's sound should start
                       afresh); otherwise nothing. A legato whose note has no voice left to continue counts as a
-                      note-on; one that continues a voice returns nothing, and the voice's sound goes on.
+                      note-on; one that continues the earlier note's voices (several with Unison) returns nothing,
+                      and their sound goes on.
     */
     std::optional<size_t> handle (const NoteEvent& event) noexcept;
 

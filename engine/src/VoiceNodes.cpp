@@ -533,7 +533,7 @@ private:
                 route (m_slots[i], event);
     }
 
-    // A linked note goes on in the voice of the note it continues. Returns whether the allocator has still to hear of it.
+    // A linked note goes on in the voices of the note it continues (several with Unison). Returns whether the allocator has still to hear of it.
     [[nodiscard]] bool continueAs (const NoteEvent& event) noexcept
     {
         // A linked note in the mono voice takes the place of the note it continues.
@@ -550,13 +550,20 @@ private:
             return false;
         }
 
-        // The voice's program goes on as the new note; with no voice to continue, the note starts as usual.
+        // The voices' programs go on as the new note; with no voice to continue, the note starts as usual.
         const auto voices = m_voices.voices();
-        const auto continued =
-            std::ranges::find_if (voices, [&event] (const Voice& voice)
-                                  { return voice.state == VoiceState::held && voice.noteId == event.fromNoteId; });
+        auto continued = false;
 
-        if (continued == voices.end())
+        for (size_t i = 0; i < voices.size(); ++i)
+        {
+            if (voices[i].state != VoiceState::held || voices[i].noteId != event.fromNoteId)
+                continue;
+
+            route (m_slots[i], event);
+            continued = true;
+        }
+
+        if (! continued)
         {
             auto start = event;
             start.type = NoteEventType::noteOn;
@@ -564,7 +571,6 @@ private:
             return false;
         }
 
-        route (m_slots[static_cast<size_t> (continued - voices.begin())], event);
         return true;
     }
 
