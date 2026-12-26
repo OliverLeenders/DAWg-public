@@ -269,6 +269,7 @@ private:
         std::shared_ptr<const TrackSequence> sequence;
     };
 
+    [[nodiscard]] std::shared_ptr<Node> findNode (ObjectId trackId, ObjectId nodeId, int voice) const;
     [[nodiscard]] std::shared_ptr<Node> instance (const InstanceKey& key, const GraphNode* node);
     [[nodiscard]] std::shared_ptr<Node> faustInstance (const InstanceKey& key, const GraphNode& node);
     [[nodiscard]] std::shared_ptr<const TrackSequence> sequenceFor (const Track& track);

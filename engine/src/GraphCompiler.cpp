@@ -2427,20 +2427,31 @@ void GraphCompiler::forgetPluginInstance (ObjectId trackId, ObjectId nodeId)
 
 std::shared_ptr<PluginNode> GraphCompiler::findPluginInstance (ObjectId trackId, ObjectId nodeId) const
 {
-    for (const auto& [key, node] : m_instances)
-        if (key.track == trackId && key.node == nodeId && key.delay == 0 && key.voice < 0)
-            return std::dynamic_pointer_cast<PluginNode> (node);
+    return std::dynamic_pointer_cast<PluginNode> (findNode (trackId, nodeId, -1));
+}
+
+// A node's instance outside voices (voice -1) or in a voice slot. Parameter edits and telemetry look up every node, so
+// this searches only the node's own instances, which are next to each other in the map.
+std::shared_ptr<Node> GraphCompiler::findNode (ObjectId trackId, ObjectId nodeId, int voice) const
+{
+    auto it = m_instances.lower_bound ({ trackId, nodeId, {}, 0, -1 });
+
+    while (it != m_instances.end() && it->first.track == trackId && it->first.node == nodeId)
+    {
+        if (it->first.delay == 0 && it->first.voice == voice)
+            return it->second;
+
+        // Straight to the voice when it is further on among the instances of this type.
+        const InstanceKey wanted { trackId, nodeId, it->first.type, 0, voice };
+        it = it->first < wanted ? m_instances.lower_bound (wanted) : std::next (it);
+    }
 
     return nullptr;
 }
 
 Node* GraphCompiler::findInstance (ObjectId trackId, ObjectId nodeId) const
 {
-    for (const auto& [key, node] : m_instances)
-        if (key.track == trackId && key.node == nodeId && key.delay == 0 && key.voice < 0)
-            return node.get();
-
-    return nullptr;
+    return findNode (trackId, nodeId, -1).get();
 }
 
 SampleRenderer GraphCompiler::sampleRenderer (ObjectId nodeId) const
@@ -2461,11 +2472,7 @@ std::shared_ptr<const AudioSource> GraphCompiler::openFile (const Project& proje
 
 Node* GraphCompiler::findVoiceInstance (ObjectId trackId, ObjectId nodeId, int voice) const
 {
-    for (const auto& [key, node] : m_instances)
-        if (key.track == trackId && key.node == nodeId && key.delay == 0 && key.voice == voice)
-            return node.get();
-
-    return nullptr;
+    return findNode (trackId, nodeId, voice).get();
 }
 
 std::shared_ptr<Node> GraphCompiler::instance (const InstanceKey& key, const GraphNode* node)
