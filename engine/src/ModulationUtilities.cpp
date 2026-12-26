@@ -1,6 +1,7 @@
 #include "dawg/BuiltinNodes.h"
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
+#include "dawg/ParamRamp.h"
 #include "dawg/Random.h"
 #include "dawg/Realtime.h"
 #include "dawg/Scales.h"
@@ -70,6 +71,13 @@ void write (const AudioOutput& out, int s, float value) noexcept
     return port < context.audioInputs.size() && context.audioInputs[port][0] != nullptr
                ? context.audioInputs[port][0][s]
                : 0.0f;
+}
+
+// Gives a utility's first input out as it is, as a bypassed effect does.
+void passThrough (const ProcessContext& context) noexcept
+{
+    for (int s = 0; s < context.numSamples; ++s)
+        write (context.audioOutputs[0], s, signalAt (context, 0, s));
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -331,19 +339,37 @@ public:
     {
     }
 
-    void prepare (const ProcessSpec& /*spec*/) override {}
+    void prepare (const ProcessSpec& spec) override
+    {
+        m_scale.prepare (spec.sampleRate);
+        m_offset.prepare (spec.sampleRate);
+    }
+
+    void reset() noexcept override
+    {
+        m_scale.reset();
+        m_offset.reset();
+    }
+
+    void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
 
     void process (const ProcessContext& context) noexcept override
     {
+        if (m_bypassed.load())
+        {
+            passThrough (context);
+            return;
+        }
+
         const auto& out = context.audioOutputs[0];
         const auto sign = on (params(), invertParam) ? -1.0f : 1.0f;
-        const auto scale = params().get (scaleParam) / 100.0f * sign;
-        const auto offset = params().get (offsetParam) / 100.0f;
+        m_scale.begin (params().get (scaleParam) / 100.0f * sign);
+        m_offset.begin (params().get (offsetParam) / 100.0f);
         const auto combine = choiceOf (params(), combineParam, static_cast<int> (combineChoices.size()));
 
         for (int s = 0; s < context.numSamples; ++s)
         {
-            const auto a = signalAt (context, 0, s) * scale + offset;
+            const auto a = signalAt (context, 0, s) * m_scale.next (s) + m_offset.next (s);
             const auto b = signalAt (context, 1, s);
             auto value = a;
 
@@ -368,6 +394,11 @@ public:
             write (out, s, std::clamp (value, -1.0f, 1.0f));
         }
     }
+
+private:
+    ParamRamp m_scale; // negative while inverted
+    ParamRamp m_offset;
+    std::atomic<bool> m_bypassed { false };
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -390,12 +421,20 @@ public:
 
     void configure (const GraphNode& node) override
     {
+        m_bypassed.store (node.bypassed);
+
         // An empty curve is published too: it means the identity.
         m_shape.publish (std::make_shared<const Curve> (node.modulationShape));
     }
 
     void process (const ProcessContext& context) noexcept override
     {
+        if (m_bypassed.load())
+        {
+            passThrough (context);
+            return;
+        }
+
         const auto& out = context.audioOutputs[0];
         const auto* shape = m_shape.acquire();
 
@@ -418,6 +457,7 @@ public:
 
 private:
     SnapshotExchange<Curve> m_shape;
+    std::atomic<bool> m_bypassed { false };
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -464,8 +504,16 @@ public:
 
     void prepare (const ProcessSpec& /*spec*/) override {}
 
+    void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
+
     void process (const ProcessContext& context) noexcept override
     {
+        if (m_bypassed.load())
+        {
+            passThrough (context);
+            return;
+        }
+
         const auto& out = context.audioOutputs[0];
         const auto toScale = choiceOf (params(), quantiseModeParam, 2) == 1;
         const auto steps = static_cast<float> (std::max (1L, std::lround (params().get (quantiseStepsParam))));
@@ -489,6 +537,8 @@ private:
         const auto key = static_cast<int> (std::lround (std::clamp (pitch, -1000.0, 1000.0)));
         return static_cast<float> (pitchSignal (lockToScale (key, root, mask, ScaleDirection::nearest)));
     }
+
+    std::atomic<bool> m_bypassed { false };
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -518,8 +568,18 @@ public:
 
     void reset() noexcept override { m_started = false; }
 
+    void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
+
     void process (const ProcessContext& context) noexcept override
     {
+        // Bypassed, it stays with its input, so that it goes on from there.
+        if (m_bypassed.load())
+        {
+            passThrough (context);
+            m_started = false;
+            return;
+        }
+
         const auto& out = context.audioOutputs[0];
 
         // The most a sample moves: a whole swing from -1 to 1 takes the rise or fall time.
@@ -550,6 +610,7 @@ private:
     double m_sampleRate = 48000.0;
     float m_value = 0.0f;
     bool m_started = false; // the first sample starts where the input is
+    std::atomic<bool> m_bypassed { false };
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -597,8 +658,11 @@ public:
         m_unison = 0;
     }
 
+    void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
+
     void process (const ProcessContext& context) noexcept override
     {
+        const auto bypassed = m_bypassed.load(); // gives 0, but goes on counting notes
         const auto bipolar = choiceOf (params(), rangeParam, 2) == 1;
         const auto cycle = std::clamp (static_cast<int> (std::lround (params().get (robinCycleParam))), 2, 16);
         const auto* info = context.voiceInfo;
@@ -606,9 +670,9 @@ public:
         size_t next = 0;
 
         // Index i of n, scaled to 0..1 or -1..1; a lone index is 0 either way.
-        const auto scaled = [bipolar] (int index, int count)
+        const auto scaled = [bipolar, bypassed] (int index, int count)
         {
-            if (count < 2)
+            if (bypassed || count < 2)
                 return 0.0f;
 
             const auto position = static_cast<float> (index) / static_cast<float> (count - 1);
@@ -645,6 +709,7 @@ private:
     int m_robin = 0;
     int m_unison = 0;
     int m_unisons = 1;
+    std::atomic<bool> m_bypassed { false };
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -685,10 +750,17 @@ public:
     void prepare (const ProcessSpec& spec) override
     {
         m_sampleRate = spec.sampleRate;
+        m_gain.prepare (spec.sampleRate);
         reset();
     }
 
-    void reset() noexcept override { m_level = 0.0f; }
+    void reset() noexcept override
+    {
+        m_level = 0.0f;
+        m_gain.reset();
+    }
+
+    void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
 
     void process (const ProcessContext& context) noexcept override
     {
@@ -701,7 +773,8 @@ public:
         };
         const auto attack = coefficient (params().get (followerAttackParam));
         const auto release = coefficient (params().get (followerReleaseParam));
-        const auto gain = std::pow (10.0f, params().get (followerGainParam) / 20.0f);
+        const auto bypassed = m_bypassed.load(); // gives 0, but goes on following
+        m_gain.begin (std::pow (10.0f, params().get (followerGainParam) / 20.0f));
 
         const auto levelOf = [&context] (size_t port, int s)
         {
@@ -718,13 +791,16 @@ public:
         {
             const auto in = std::max (levelOf (0, s), levelOf (1, s));
             m_level += (in - m_level) * (in > m_level ? attack : release);
-            write (context.audioOutputs[0], s, std::clamp (m_level * gain, 0.0f, 1.0f));
+            const auto value = std::clamp (m_level * m_gain.next (s), 0.0f, 1.0f);
+            write (context.audioOutputs[0], s, bypassed ? 0.0f : value);
         }
     }
 
 private:
     double m_sampleRate = 48000.0;
     float m_level = 0.0f;
+    ParamRamp m_gain;
+    std::atomic<bool> m_bypassed { false };
 };
 } // namespace
 

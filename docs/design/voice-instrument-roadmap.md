@@ -199,7 +199,8 @@ and a port, which need no migration: a missing parameter takes its default.
    second input combines by a choice (Off, Add, Multiply, Minimum, Maximum), Off by default since an unconnected
    input reads 0; Curve uses the LFO's editor without its zero position, a straight line until drawn; Quantise's
    Scale mode reads a pitch signal; Slew is a rate limiter, a full swing taking the rise or fall time. They have no
-   slot pool of their own; their inputs are the way in.
+   slot pool of their own; their inputs are the way in. Bypassed, each gives its input out unchanged; the sources
+   (Random, Voice Info, the Envelope Follower) give 0.
 4. **(B4) Controller source and release velocity** (A4): the node and the Note Expression output, with the graph
    view's labels. **S.** *Built with A4:* the graph view and the modulation column label ports by the engine's names,
    so Release velocity needed nothing more; its range on a knob's ring is 0..1.

@@ -29,9 +29,14 @@ struct Rig
         for (const auto& [id, value] : settings)
             set (id, value);
 
-        GraphNode model;
         model.type = type;
         model.modulationShape = shape;
+        node->configure (model);
+    }
+
+    void bypass (bool bypassed)
+    {
+        model.bypassed = bypassed;
         node->configure (model);
     }
 
@@ -115,6 +120,7 @@ struct Rig
     }
 
     std::unique_ptr<Node> node;
+    GraphNode model;
 };
 
 [[nodiscard]] NoteEvent noteEvent (NoteEventType type, int at, ObjectId noteId = 1)
@@ -201,7 +207,9 @@ TEST_CASE ("Math scales, offsets, inverts and combines with B", "[modulation][ut
     CHECK_THAT (math.run (4, { { 0.5f } })[0], WithinAbs (0.5, 1.0e-6));
 
     math.set ("invert", 1.0f);
-    CHECK_THAT (math.run (4, { { 0.5f } })[0], WithinAbs (0.0, 1.0e-6));
+    const auto inverting = math.run (4800, { { 0.5f } });
+    CHECK_THAT (inverting.back(), WithinAbs (0.0, 1.0e-6));
+    CHECK (largestStep (inverting) < 0.001f); // over 20 ms, not at once
 
     // Multiplying by B is depth modulation (A5); the output stays within -1..1.
     Rig depth (nodetype::math, { { "combine", 2.0f } });
@@ -257,6 +265,44 @@ TEST_CASE ("Slew limits how fast its input rises and falls", "[modulation][utili
 
     const auto falling = slew.run (4, { { -1.0f } });
     CHECK_THAT (falling[0], WithinAbs (-1.0, 1.0e-6));
+}
+
+TEST_CASE ("a bypassed modulation utility passes its input, and a bypassed source gives nothing",
+           "[modulation][utilities]")
+{
+    const Curve falling { { 0, 1.0 }, { modulationShapeTicks, -1.0 } };
+
+    // Each changes 0.3 when it is on.
+    Rig math (nodetype::math, { { "scale", 50.0f } });
+    Rig curve (nodetype::modCurve, {}, falling);
+    Rig quantise (nodetype::quantise, { { "steps", 1.0f } });
+    Rig slew (nodetype::slew, { { "riseMs", 10000.0f } });
+    std::ignore = slew.run (4, { { 0.0f } });
+
+    for (auto* rig : { &math, &curve, &quantise, &slew })
+    {
+        INFO (rig->model.type);
+        CHECK (std::abs (rig->run (4, { { 0.3f } })[3] - 0.3f) > 0.01f);
+        rig->bypass (true);
+        CHECK (juce::exactlyEqual (rig->run (4, { { 0.3f } })[3], 0.3f));
+    }
+
+    // Back on, the Slew goes on from where its input has got to.
+    slew.bypass (false);
+    CHECK_THAT (slew.run (4, { { 0.3f } })[3], WithinAbs (0.3, 1.0e-6));
+
+    Rig follower (nodetype::envelopeFollower, { { "attackMs", 0.0f } });
+    CHECK_THAT (follower.run (4, { { 0.3f } })[3], WithinAbs (0.3, 1.0e-6));
+    follower.bypass (true);
+    CHECK (juce::exactlyEqual (follower.run (4, { { 0.3f } })[3], 0.0f));
+
+    // Voice Info counts on while bypassed: the second note is still the second.
+    Rig info (nodetype::voiceInfo, {});
+    info.bypass (true);
+    std::ignore = info.play (10, { noteEvent (NoteEventType::noteOn, 0, 1) });
+    CHECK (juce::exactlyEqual (info.play (10, { noteEvent (NoteEventType::noteOn, 0, 2) })[1][5], 0.0f));
+    info.bypass (false);
+    CHECK_THAT (info.play (10, {})[1][5], WithinAbs (1.0, 1.0e-6));
 }
 
 TEST_CASE ("a new voice graph has analog drift on the oscillator's fine tuning, at no depth", "[modulation][random]")
@@ -403,6 +449,14 @@ TEST_CASE ("the Envelope Follower follows its input's level, or its key's", "[mo
     Rig gained (nodetype::envelopeFollower, { { "attackMs", 0.0f }, { "gainDb", 6.0f } });
     CHECK_THAT (gained.run (4, { { -0.5f } })[3], WithinAbs (0.5 * std::pow (10.0, 6.0 / 20.0), 1.0e-4));
     CHECK_THAT (gained.run (4, { { 0.9f } })[3], WithinAbs (1.0, 1.0e-6)); // clamped
+
+    // A jump of the gain is a ramp.
+    Rig steady (nodetype::envelopeFollower, { { "attackMs", 0.0f }, { "gainDb", -24.0f } });
+    std::ignore = steady.run (4, { { 0.5f } });
+    steady.set ("gainDb", 0.0f);
+    const auto raised = steady.run (4800, { { 0.5f } });
+    CHECK (largestStep (raised) < 0.001f);
+    CHECK_THAT (raised.back(), WithinAbs (0.5, 1.0e-6));
 
     // A key send's signal on the second input is followed too.
     Rig keyed (nodetype::envelopeFollower, { { "attackMs", 0.0f } });
