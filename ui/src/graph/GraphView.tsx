@@ -27,7 +27,7 @@ import { focusOf } from './focus';
 import { keytrackSlot } from './keytrack';
 import { GraphNodeView, inputHandle, outputHandle, portOf, type GraphFlowNode } from './GraphNodeView';
 import { chipFacing, layoutGraph, type MeasuredNode, type Point, type Side } from './layout';
-import { clearOverlaps } from './overlaps';
+import { clearOverlaps, GrowthWatch } from './overlaps';
 import { facing, translate } from './cables';
 import { curveHits, routeAround, type Box as RouteBox, type CableEnd } from './routing';
 import { RoutedEdge } from './RoutedEdge';
@@ -562,11 +562,22 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placed, sized, graph.connections, direction]);
 
-  // Nodes that have grown onto the ones below them, or that a project saved that way, are pushed apart once measured,
-  // as one undo step (overlaps.ts). A node dropped onto another stays: only a change of size starts this, and not
-  // one from adding nodes, which the snapping below places (it runs after this, so `adding` is still set here).
+  // Which nodes an edit has made grow. A project just opened has nothing to undo or redo.
+  const growth = useRef(new GrowthWatch());
   useEffect(() => {
-    if (adding.current || nodes.length < 2 || nodes.some((n) => !n.measured?.width || !n.measured?.height)) return;
+    const { canUndo, canRedo } = useDawg.getState().history;
+    growth.current.follow(graph, !canUndo && !canRedo, Date.now());
+  }, [graph]);
+  useEffect(() => growth.current.forget(), [direction]);
+
+  // Nodes that an edit has made grow onto the ones below them are pushed apart once measured, as one undo step
+  // (overlaps.ts). A node dropped onto another stays, and so does a project saved that way: only an edited node's growth
+  // starts this, never opening or zooming a graph, and not adding nodes, which the snapping below places (it runs after
+  // this, so `adding` is still set here).
+  useEffect(() => {
+    if (nodes.some((n) => !n.measured?.width || !n.measured?.height)) return;
+    const sizes = new Map(nodes.filter((n) => !n.data.chip).map((n) => [Number(n.id), { width: n.measured!.width!, height: n.measured!.height! }]));
+    if (!growth.current.measure(sizes, Date.now()) || adding.current) return;
     const boxes = new Map(nodes.filter((n) => !n.data.chip).map((n) => [Number(n.id), boxOf(n)]));
     const moves = [...clearOverlaps(boxes)].map(
       ([nodeId, at]): Command => ({ command: 'setNodePosition', args: { trackId: track.id, ...scope, nodeId, x: Math.round(at.x), y: Math.round(at.y) } }),

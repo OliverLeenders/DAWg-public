@@ -25,9 +25,9 @@ import { toPosition } from './params';
 // A small picture of what a node does, under its ports in the graph (docs/design/node-displays.md): the modulation
 // sources' shapes for now. It is drawn from the node's settings alone, so it costs nothing while the graph is open, and
 // from the same geometry as the node's panel (modShapes), so the two always agree. Too far zoomed out to read, it
-// is left out.
+// is left out, but keeps its place, so that a node measures the same at every zoom.
 
-/** Below this zoom the picture is too small to read, so the node leaves it out. */
+/** Below this zoom the picture is too small to read, so the node leaves its place empty. */
 export const DISPLAY_MIN_ZOOM = 0.55;
 
 const WIDTH = 100;
@@ -44,6 +44,15 @@ const hasTransferResponse = (type: string) =>
   type === NODE_TYPES.saturator || type === NODE_TYPES.clipper || type === NODE_TYPES.waveshaper || type === NODE_TYPES.compressor;
 /** The node types whose display asks the engine for its curve. */
 const hasResponse = (type: string) => hasFrequencyResponse(type) || hasTransferResponse(type);
+
+/** The node types whose display takes the taller box: the transfer curves and the note patterns. */
+export const isTall = (type: string) =>
+  hasTransferResponse(type) ||
+  type === NODE_TYPES.gate ||
+  type === NODE_TYPES.expander ||
+  type === NODE_TYPES.bitcrusher ||
+  type === NODE_TYPES.arpeggiator ||
+  type === NODE_TYPES.stepSequencer;
 
 /** The node types that have a display. */
 export const hasDisplay = (type: string) =>
@@ -302,17 +311,21 @@ const toSvg = (line: ShapePoint[], height: number) =>
 
 export function NodeDisplay({ node, info }: { node: GraphNode; info: NodeTypeInfo | undefined }) {
   const readable = useStore((s) => s.transform[2] >= DISPLAY_MIN_ZOOM);
-  if (!readable) return null;
+  if (node.type === NODE_TYPES.stepSequencer && !node.steps?.patterns.length) return null;
+  if (!readable) return <EmptyPicture type={node.type} />;
   if (hasResponse(node.type)) return <ResponseDisplay node={node} info={info} />;
   const display = displayFor(node, info);
   return display ? <Picture display={display} /> : null;
 }
 
+/** The place of a picture that isn't drawn, or hasn't arrived yet. */
+const EmptyPicture = ({ type }: { type: string }) => <div className={`node-display${isTall(type) ? ' transfer' : ''}`} aria-hidden />;
+
 /** A response asked of the engine as the node's panel does, again only when a parameter changes. */
 function ResponseDisplay({ node, info }: { node: GraphNode; info: NodeTypeInfo | undefined }) {
   const params = Object.fromEntries((info?.params ?? []).map((p) => [p.id, node.params[p.id] ?? p.default]));
   const curve = useResponse(node.type, params);
-  if (!curve) return null;
+  if (!curve) return <EmptyPicture type={node.type} />;
   return <Picture display={hasTransferResponse(node.type) ? transferDisplay(node.type, curve) : responseDisplay(node.type, curve)} />;
 }
 

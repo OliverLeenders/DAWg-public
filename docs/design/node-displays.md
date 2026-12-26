@@ -55,7 +55,7 @@ response in `--accent`, as its panel draws it; the box in
 `--lcd`, the display well; the zero line in `--border-strong` and marks dashed in `--text-faint`.
 
 **(D5) Left out when unreadable.** Below a zoom of 0.55 the node draws no display, so a zoomed-out graph stays a clean
-map of boxes and cables.
+map of boxes and cables. Its place stays, so a node has the same size, and its cables the same ends, at every zoom.
 
 **(D6) No interaction.** The display is a picture: editing stays in the panel, which has the room for handles. The
 node's tooltip says what the picture shows.
