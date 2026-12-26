@@ -1,6 +1,7 @@
 #include "dawg/BuiltinNodes.h"
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
+#include "dawg/ParamRamp.h"
 #include "dawg/Svf.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -54,11 +55,10 @@ void passThrough (const ProcessContext& context) noexcept
             juce::FloatVectorOperations::copy (out[ch], in[ch], context.numSamples);
 }
 
-// A parameter's value at a sample: its modulated value where one arrives, else the parameter.
-[[nodiscard]] float valueAt (const ProcessContext& context, const Node& node, size_t index, int sample) noexcept
+// Starts a parameter's ramp on a block.
+void begin (ParamRamp& ramp, const ProcessContext& context, const Node& node, size_t index) noexcept
 {
-    const auto* modulated = context.modulatedValues (index);
-    return modulated != nullptr ? modulated[sample] : node.params().get (index);
+    ramp.begin (node.params().get (index), context.modulatedValues (index));
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -112,6 +112,9 @@ public:
         for (auto& line : m_lines)
             line.assign (m_size, 0.0f);
 
+        for (auto* ramp : { &m_pitch, &m_fine, &m_amount, &m_damping, &m_mix })
+            ramp->prepare (spec.sampleRate);
+
         reset();
     }
 
@@ -119,6 +122,9 @@ public:
     {
         for (auto& line : m_lines)
             std::fill (line.begin(), line.end(), 0.0f);
+
+        for (auto* ramp : { &m_pitch, &m_fine, &m_amount, &m_damping, &m_mix })
+            ramp->reset();
 
         m_lowPass = {};
         m_write = 0;
@@ -145,10 +151,16 @@ public:
         float lastFine = std::nanf ("");
         double delay = 2.0;
 
+        begin (m_pitch, context, *this, combPitchParam);
+        begin (m_fine, context, *this, combFineParam);
+        begin (m_amount, context, *this, combAmountParam);
+        begin (m_damping, context, *this, combDampingParam);
+        begin (m_mix, context, *this, combMixParam);
+
         for (int s = 0; s < context.numSamples; ++s)
         {
-            const auto pitch = valueAt (context, *this, combPitchParam, s);
-            const auto fine = valueAt (context, *this, combFineParam, s);
+            const auto pitch = m_pitch.next (s);
+            const auto fine = m_fine.next (s);
 
             // The period is worked out again only when the pitch moves.
             if (! (same (pitch, lastPitch) && same (fine, lastFine)))
@@ -158,14 +170,10 @@ public:
                 lastFine = fine;
             }
 
-            const auto amount =
-                std::clamp (static_cast<double> (valueAt (context, *this, combAmountParam, s)) / 100.0, -1.0, 1.0);
+            const auto amount = std::clamp (static_cast<double> (m_amount.next (s)) / 100.0, -1.0, 1.0);
             const auto gain = feedback ? std::clamp (amount, -mostFeedback, mostFeedback) : amount;
-            const auto damping =
-                mostDamping
-                * std::clamp (static_cast<double> (valueAt (context, *this, combDampingParam, s)) / 100.0, 0.0, 1.0);
-            const auto mix =
-                std::clamp (static_cast<double> (valueAt (context, *this, combMixParam, s)) / 100.0, 0.0, 1.0);
+            const auto damping = mostDamping * std::clamp (static_cast<double> (m_damping.next (s)) / 100.0, 0.0, 1.0);
+            const auto mix = std::clamp (static_cast<double> (m_mix.next (s)) / 100.0, 0.0, 1.0);
 
             // The peaks (feedback) or the sum (feed-forward) come out at about the input's level.
             const auto normalise = feedback ? 1.0 - std::abs (gain) : 1.0 / (1.0 + std::abs (gain));
@@ -228,6 +236,13 @@ private:
     std::array<std::vector<float>, 2> m_lines;
     std::array<double, 2> m_lowPass {}; // the loop's damping filter, per channel
     size_t m_write = 0;
+
+    // The pitch glides to a new setting, and follows a note's exactly.
+    ParamRamp m_pitch { ParamRamp::Follow::exact };
+    ParamRamp m_fine { ParamRamp::Follow::exact };
+    ParamRamp m_amount;
+    ParamRamp m_damping;
+    ParamRamp m_mix;
     std::atomic<bool> m_bypassed { false };
 };
 
@@ -284,10 +299,20 @@ public:
     {
         m_sampleRate = spec.sampleRate;
         m_vowel = std::nanf (""); // the bands are worked out again for the new rate
+
+        for (auto* ramp : { &m_vowelRamp, &m_shiftRamp, &m_mix })
+            ramp->prepare (spec.sampleRate);
+
         reset();
     }
 
-    void reset() noexcept override { m_states = {}; }
+    void reset() noexcept override
+    {
+        m_states = {};
+
+        for (auto* ramp : { &m_vowelRamp, &m_shiftRamp, &m_mix })
+            ramp->reset();
+    }
 
     void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
 
@@ -304,17 +329,20 @@ public:
         const auto& in = context.audioInputs[0];
         const auto& out = context.audioOutputs[0];
         const auto channels = channelsOf (context);
+        begin (m_vowelRamp, context, *this, vowelParam);
+        begin (m_shiftRamp, context, *this, shiftParam);
+        begin (m_mix, context, *this, formantMixParam);
 
         for (int s = 0; s < context.numSamples; ++s)
         {
-            // The vowel and shift move the bands every 16 samples, read at the middle of the stretch.
-            if (s % coefficientInterval == 0)
-            {
-                const auto middle = std::min (s + coefficientInterval / 2, context.numSamples - 1);
-                bands (valueAt (context, *this, vowelParam, middle), valueAt (context, *this, shiftParam, middle));
-            }
+            // The vowel and shift move the bands every 16 samples.
+            const auto vowel = m_vowelRamp.next (s);
+            const auto shift = m_shiftRamp.next (s);
 
-            const auto mix = std::clamp (valueAt (context, *this, formantMixParam, s) / 100.0f, 0.0f, 1.0f);
+            if (s % coefficientInterval == 0)
+                bands (vowel, shift);
+
+            const auto mix = std::clamp (m_mix.next (s) / 100.0f, 0.0f, 1.0f);
 
             for (size_t ch = 0; ch < channels; ++ch)
             {
@@ -382,6 +410,9 @@ private:
     std::array<std::array<SvfState, formantCount>, 2> m_states {}; // per channel, then band
     float m_vowel = std::nanf ("");                                // what the bands were worked out for
     float m_shift = std::nanf ("");
+    ParamRamp m_vowelRamp;
+    ParamRamp m_shiftRamp;
+    ParamRamp m_mix;
     std::atomic<bool> m_bypassed { false };
 };
 } // namespace

@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <span>
 #include <vector>
 
 // The voice instrument's filters (docs/design/voice-instrument-roadmap.md, phase E): the Filter's Ladder mode, Comb and
@@ -38,7 +39,8 @@ struct Effect
     }
 
     // Runs a mono signal through both channels in one block and returns the left output.
-    [[nodiscard]] std::vector<float> run (std::vector<float> input) const
+    [[nodiscard]] std::vector<float> run (std::vector<float> input,
+                                          std::span<const ModulatedParam> modulated = {}) const
     {
         const auto count = static_cast<int> (input.size());
         StereoBuffer out (count);
@@ -47,6 +49,7 @@ struct Effect
         ProcessContext context;
         context.numSamples = count;
         context.audioInputs = inputs;
+        context.modulatedParams = modulated;
         context.audioOutputs = outputs;
         node->process (context);
         return out.left();
@@ -158,6 +161,75 @@ TEST_CASE ("Formant passes a vowel's formants and moves them with Shift", "[form
     const auto level = 20.0 * std::log10 (rmsAfter (a.run (saw), 12000) / rmsAfter (saw, 12000));
     INFO ("saw through A: " << level << " dB");
     CHECK_THAT (level, WithinAbs (0.0, 3.0));
+}
+
+TEST_CASE ("Comb, Formant and Ring Mod move to a new setting without a jump", "[comb][formant][ringmod]")
+{
+    // A steady input, settled, then a parameter set to the other end: the output gets there in small steps.
+    const std::vector<float> steady (24000, 0.5f);
+
+    struct Case
+    {
+        const char* type;
+        const char* param;
+        float from;
+        float to;
+    };
+
+    const auto largestStep = [] (float last, const std::vector<float>& values)
+    {
+        auto step = 0.0f;
+
+        for (const auto value : values)
+        {
+            step = std::max (step, std::abs (value - last));
+            last = value;
+        }
+
+        return step;
+    };
+    const auto set = [] (const Effect& effect, const char* param, float value)
+    { effect.node->params().set (static_cast<size_t> (effect.node->descriptor().indexOfParam (param)), value); };
+
+    for (const auto& [type, param, from, to] :
+         { Case { nodetype::comb, "mix", 0.0f, 100.0f }, Case { nodetype::formant, "mix", 0.0f, 100.0f },
+           Case { nodetype::ringMod, "mix", 0.0f, 100.0f } })
+    {
+        INFO (type << " " << param);
+        const Effect effect (type, {
+                                       { param, from },
+                                   });
+
+        if (effect.node->descriptor().indexOfParam ("amount") >= 0)
+            set (effect, "amount", -80.0f); // so that the comb changes a steady input's level
+
+        const auto before = effect.run (steady).back();
+        set (effect, param, to);
+        const auto after = effect.run (steady);
+        CHECK (std::abs (after.back() - before) > 0.05f); // it does change
+        CHECK (largestStep (before, after) < 0.02f);
+    }
+
+    // The Comb's pitch glides, instead of the line being read from elsewhere at once.
+    const auto wave = sine (110.0, 0.5);
+    const Effect comb (nodetype::comb, { { "mode", 0.0f }, { "amount", 100.0f }, { "pitch", 0.0f } });
+    const auto before = comb.run (wave).back();
+    set (comb, "pitch", -12.0f);
+    const auto step = largestStep (before, comb.run (wave)); // 24000 samples hold 55 whole cycles, so the wave goes on
+    INFO ("largest step " << step);
+    CHECK (step < 0.03f);
+}
+
+TEST_CASE ("a modulated Comb's pitch is exact from its first sample", "[comb]")
+{
+    // So that a note is in tune from its start: as the same pitch set.
+    auto wave = sine (110.0, 0.5);
+    const Effect modulated (nodetype::comb, {});
+    const Effect fixed (nodetype::comb, { { "pitch", 7.0f } });
+    std::vector<float> values (wave.size(), 7.0f);
+    const std::array params { ModulatedParam {
+        static_cast<size_t> (modulated.node->descriptor().indexOfParam ("pitch")), values.data() } };
+    CHECK (modulated.run (wave, params) == fixed.run (wave));
 }
 
 TEST_CASE ("the Filter runs twin channels once and plays what it plays on each alone", "[filter]")
