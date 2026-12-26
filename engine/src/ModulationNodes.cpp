@@ -277,6 +277,9 @@ public:
         m_gate.reset();
     }
 
+    // The loop's phase may wait; Envelope mode follows its note, so it runs on.
+    [[nodiscard]] bool canPause() const noexcept override { return params().get (lfoModeParam) < toggleThreshold; }
+
     void configure (const GraphNode& node) override
     {
         m_bypassed.store (node.bypassed);
@@ -491,6 +494,9 @@ public:
         m_gateOn = false;
         m_triggered = false;
     }
+
+    // Between notes only: an envelope that stopped halfway would go on from there long after its note.
+    [[nodiscard]] bool canPause() const noexcept override { return m_stage == Stage::idle && ! m_gateOn; }
 
     void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
 
@@ -766,6 +772,9 @@ public:
         m_started = false;
     }
 
+    // It follows its note's curves in time.
+    [[nodiscard]] bool canPause() const noexcept override { return false; }
+
     void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
 
     void process (const ProcessContext& context) noexcept override
@@ -976,6 +985,13 @@ public:
         m_target = 0.0f;
         m_value = 0.0f;
         m_starting = true;
+    }
+
+    // Once it has reached the controller's value; until then it would glide from an old one.
+    [[nodiscard]] bool canPause() const noexcept override
+    {
+        constexpr auto settled = 1.0e-4f;
+        return ! m_starting && std::abs (m_target - m_value) < settled;
     }
 
     void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }

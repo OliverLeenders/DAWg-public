@@ -754,6 +754,75 @@ TEST_CASE ("an ADSR triggered by notes opens a gain like a VCA", "[modulation][e
     CHECK (closed < 1.0e-6f);
 }
 
+TEST_CASE ("an ADSR at no depth still follows its notes", "[modulation][engine]")
+{
+    auto setup = projectWithClip();
+    auto project = apply (setup.project, "addNotes",
+                          { { "clipId", setup.clipId }, { "notes", list ({ noteArgs (0, ticksPerBeat, 60) }) } });
+    const auto sequencer = nodeOfType (*project.tracks[0], nodetype::sequencer).id;
+    const auto gain = nodeOfType (*project.tracks[0], nodetype::gain).id;
+    const auto edit = [&] (const char* command, std::initializer_list<std::pair<const char*, juce::var>> args)
+    {
+        auto object = makeObject (args);
+        object.getDynamicObject()->setProperty ("trackId", setup.trackId);
+        project = applyCommand (project, command, object);
+    };
+
+    edit ("addNode", { { "type", nodetype::adsr } });
+    const auto adsr = project.tracks[0]->graph.nodes.back().id;
+    edit ("connect", { { "fromNode", sequencer }, { "fromPort", 0 }, { "toNode", adsr }, { "toPort", 0 } });
+    edit ("connect", { { "fromNode", adsr }, { "fromPort", 0 }, { "toNode", gain }, { "toPort", 1 } });
+
+    for (const auto& [param, value] :
+         { std::pair { "attackMs", 0.0 }, { "decayMs", 0.0 }, { "sustain", 100.0 }, { "releaseMs", 5.0 } })
+        edit ("setNodeParam", { { "nodeId", adsr }, { "param", param }, { "value", value } });
+
+    const auto setDepth = [&] (double depth)
+    { edit ("setModulation", { { "nodeId", gain }, { "port", 1 }, { "param", "amplitude" }, { "depth", depth } }); };
+
+    GraphCompiler compiler;
+    AudioEngine engine;
+    const auto amplitude = [&]
+    {
+        const auto* node = compiler.findInstance (setup.trackId, gain);
+        REQUIRE (node != nullptr);
+        return static_cast<double> (
+            node->params().get (static_cast<size_t> (node->descriptor().indexOfParam ("amplitude"))));
+    };
+    const auto start = [&] (double depth)
+    {
+        setDepth (depth);
+        engine.setEngine (compiler.compile (project, spec));
+        engine.play();
+        std::ignore = render (engine, 12000);
+    };
+    const auto drag = [&] (double depth)
+    {
+        setDepth (depth);
+        REQUIRE (compiler.update (project, spec) == nullptr);
+    };
+
+    SECTION ("depth is taken away before the note ends and given back after it")
+    {
+        start (0.5);
+        CHECK_THAT (amplitude(), WithinAbs (200.0, 1e-3));
+        drag (0.0);
+        std::ignore = render (engine, 24000); // the note ends here
+        drag (0.5);
+        std::ignore = render (engine, 512);
+        CHECK_THAT (amplitude(), WithinAbs (100.0, 1e-3));
+    }
+
+    SECTION ("depth is given during a note that started without any")
+    {
+        start (0.0);
+        CHECK_THAT (amplitude(), WithinAbs (100.0, 1e-3));
+        drag (0.5);
+        std::ignore = render (engine, 512);
+        CHECK_THAT (amplitude(), WithinAbs (200.0, 1e-3));
+    }
+}
+
 TEST_CASE ("a plugin parameter can be modulated", "[modulation][engine][plugins]")
 {
     Rig rig;

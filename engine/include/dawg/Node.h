@@ -1061,6 +1061,15 @@ public:
     virtual void reset() noexcept {}
 
     /**
+        Returns whether the node may miss blocks without events while nothing hears its output
+        (CompiledStep::skipsAtNoDepth), and go on from the state it has. False while that state would be out of date by
+        then, such as an envelope that is still moving.
+
+        @note  Audio thread, between process() calls.
+    */
+    [[nodiscard]] virtual bool canPause() const noexcept { return true; }
+
+    /**
         Asks the node to forget what's ringing in it at its next process(), for a loop the user wants to stop
         (docs/design/feedback-routing.md, R7). The default does nothing.
 

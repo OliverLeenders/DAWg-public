@@ -1897,6 +1897,17 @@ void processAfterSourceChange (Node& node, const ProcessContext& context) noexce
     node.process (changed);
 }
 
+// Whether a step has nothing to do in this block: a modulation source whose slots are all at no depth
+// (CompiledStep::skipsAtNoDepth), with no events to hear and nothing under way.
+[[nodiscard]] bool skipsBlock (const CompiledStep& step, const EventBuffer* eventsIn) noexcept
+{
+    return step.skipsAtNoDepth && step.node->activeTap() == nullptr
+           && (eventsIn == nullptr || eventsIn->events().empty()) && step.node->canPause()
+           && std::ranges::none_of (
+               step.consumerDepths, [] (const auto& state)
+               { return ! juce::exactlyEqual (state->depth.load (std::memory_order_relaxed), 0.0f); });
+}
+
 void runStep (const CompiledStep& step, EventBuffer* eventBuffers, const EventBuffer* eventsIn,
               const ProcessContext& base, int sampleOffset, int maxBlockSize) noexcept
 {
@@ -1914,11 +1925,10 @@ void runStep (const CompiledStep& step, EventBuffer* eventBuffers, const EventBu
         return;
     }
 
-    // A modulation source whose slots are all at no depth has nothing to do (CompiledStep::skipsAtNoDepth).
-    if (step.skipsAtNoDepth && step.node->activeTap() == nullptr
-        && std::ranges::none_of (
-            step.consumerDepths, [] (const auto& state)
-            { return ! juce::exactlyEqual (state->depth.load (std::memory_order_relaxed), 0.0f); }))
+    if (eventsIn == nullptr && step.eventInput >= 0)
+        eventsIn = &eventBuffers[static_cast<size_t> (step.eventInput)];
+
+    if (skipsBlock (step, eventsIn))
     {
         silenceOutputs (step, sampleOffset, numSamples);
         return;
@@ -1963,9 +1973,6 @@ void runStep (const CompiledStep& step, EventBuffer* eventBuffers, const EventBu
     context.audioInputs = inputs;
     context.audioOutputs = outputs;
     context.eventsIn = eventsIn;
-
-    if (context.eventsIn == nullptr && step.eventInput >= 0)
-        context.eventsIn = &eventBuffers[static_cast<size_t> (step.eventInput)];
     context.eventsOut = eventsOut;
     context.input = shiftedPort (base.input, sampleOffset);
     context.modulatedParams = std::span (modulated).first (modulatedCount);

@@ -404,7 +404,8 @@ What follows:
   modulation source whose outputs go only into modulation slots is now skipped, its outputs silent, while every one of
   those slots is at no depth and no device panel watches it (`CompiledStep::skipsAtNoDepth`): one check of the depths
   a block. It picks up where it stopped once a slot has depth again, so a Random's sequence or an LFO's phase pauses
-  meanwhile, and an ADSR skipped through a note-on stays closed until the next note. A default voice is now 45–54 ns,
+  meanwhile. A block with events still runs, and an envelope runs until it is over (`Node::canPause`), so depth turned
+  up during a note, or after its end, plays the envelope where it would be. A default voice is now 45–54 ns,
   the Drift source next to nothing; the default patch at 32 voices takes 8–9 % of a core.
 * **The oversampling's filters cost about a fifth of what they did.** JUCE's oversampler upsampled the silence the
   copies rendered into and rounded its latency to whole samples with a further fractional delay; the oscillator now

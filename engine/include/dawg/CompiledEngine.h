@@ -625,7 +625,8 @@ struct CompiledStep
     /**
         A modulation source whose outputs go only into modulation slots. While every one of those slots is at no depth
         and no device panel watches the node, the step is skipped and its outputs are silent; the source picks up where
-        it stopped once a slot has depth again (a Random's sequence or an LFO's phase pauses meanwhile).
+        it stopped once a slot has depth again (a Random's sequence or an LFO's phase pauses meanwhile). A block with
+        events still runs, so the source misses no note, and so does one whose node can't pause (Node::canPause()).
     */
     bool skipsAtNoDepth = false;
 
