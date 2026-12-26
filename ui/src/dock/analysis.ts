@@ -7,6 +7,7 @@ import { dispatch, newGestureId } from '../store/store';
 import { mapMoves } from './assign';
 import { useModulationUi } from './modulationStore';
 import { WINDOW } from '../window';
+import { createWatchList, type Watched } from './watchList';
 
 // Data for the device panels (docs/design/phase11-faust-panels.md, P1-P3): the analysis of the watched node, response
 // curves from the engine, and multi-parameter drags.
@@ -16,11 +17,18 @@ export const useAnalysis = create<{ byKey: Record<string, NodeAnalysis> }>()(() 
 
 let listening = false;
 
-/** Runs the analysers of some nodes while the caller is mounted (the device strip), and none otherwise
-    (docs/design/device-strip.md, D8). A node that stays watched keeps its analysis when others come and go, so a
+const watchList = createWatchList((nodes) => {
+  bridge.call('nodes.watch', { window: WINDOW, nodes }).catch(() => {});
+  const watched = new Set(nodes.map((n) => `${n.trackId}:${n.nodeId}`));
+  useAnalysis.setState((s) => ({ byKey: Object.fromEntries(Object.entries(s.byKey).filter(([k]) => watched.has(k))) }));
+});
+
+/** Runs the analysers of some nodes while the caller is mounted (docs/design/device-strip.md, D8). Several callers in a
+    window (the device strip and the modulation column) each keep their own nodes, and all of them run. A node that stays watched keeps its analysis when others come and go, so a
     spectrum doesn't blank while the strip scrolls. The app keeps a list per window and runs all of them, so the
     instrument window's panel keeps its analysis while the main window's dock shows other devices. */
-export function useWatchNodes(nodes: Array<{ trackId: number; nodeId: number }>) {
+export function useWatchNodes(nodes: Watched[]) {
+  const caller = useRef({}).current;
   const key = nodes.map((n) => `${n.trackId}:${n.nodeId}`).join(',');
   useEffect(() => {
     if (!bridge.isConnected()) return;
@@ -28,18 +36,10 @@ export function useWatchNodes(nodes: Array<{ trackId: number; nodeId: number }>)
       listening = true;
       bridge.on('dawg_analysis', (analysis) => useAnalysis.setState((s) => ({ byKey: { ...s.byKey, [analysis.key]: analysis } })));
     }
-    bridge.call('nodes.watch', { window: WINDOW, nodes }).catch(() => {});
-    const watched = new Set(key.split(','));
-    useAnalysis.setState((s) => ({ byKey: Object.fromEntries(Object.entries(s.byKey).filter(([k]) => watched.has(k))) }));
+    watchList.set(caller, nodes);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  useEffect(
-    () => () => {
-      if (bridge.isConnected()) bridge.call('nodes.watch', { window: WINDOW, nodes: [] }).catch(() => {});
-      useAnalysis.setState({ byKey: {} });
-    },
-    [],
-  );
+  useEffect(() => () => watchList.set(caller, []), [caller]);
 }
 
 /** The latest analysis of a node, or null. */
