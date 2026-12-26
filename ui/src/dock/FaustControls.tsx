@@ -107,7 +107,7 @@ function Slider({ track, node, param, vertical }: ParamProps & { vertical: boole
         min={0}
         max={STEPS}
         value={Math.round(toPosition(param, edit.value) * STEPS)}
-        onPointerDown={edit.begin}
+        onPointerDown={() => edit.begin()}
         onPointerUp={edit.end}
         onChange={(e) => edit.drag(fromPosition(param, Number(e.target.value) / STEPS))}
         onDoubleClick={() => edit.set(param.default)}

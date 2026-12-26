@@ -105,9 +105,10 @@ export function useParam(track: Track, node: GraphNode, param: ParamDescriptor) 
     mapping: mapping !== null,
     /** Whether Link mode would make this parameter follow another rather than change it. */
     linking: linking !== null,
-    /** Starts a drag: one gesture until end(). */
-    begin: () => {
-      gesture.current = newGestureId();
+    /** Starts a drag: one gesture until end(). A drag that changes several parameters gives each the same gesture, so
+        it is one undo step. */
+    begin: (shared?: string) => {
+      gesture.current = shared ?? newGestureId();
       dragging.current = true;
       linked.current = link();
       if (linked.current) return;
@@ -131,10 +132,13 @@ export function useParam(track: Track, node: GraphNode, param: ParamDescriptor) 
         setLocal(null);
         if (mapping && Math.abs(to - from) > 1e-9) {
           const neutral = neutralOf(macrosOf(track), mapping.knob);
-          dispatch({
-            command: 'mapMacro',
-            args: { trackId: track.id, nodeId: node.id, param: param.id, macro: mapping.knob, depth: mappedDepth(param, from, to, neutral) },
-          });
+          dispatch(
+            {
+              command: 'mapMacro',
+              args: { trackId: track.id, nodeId: node.id, param: param.id, macro: mapping.knob, depth: mappedDepth(param, from, to, neutral) },
+            },
+            gesture.current,
+          );
         }
         return;
       }
@@ -153,20 +157,20 @@ export function useParam(track: Track, node: GraphNode, param: ParamDescriptor) 
       pending.current = next;
       if (!frame.current) frame.current = requestAnimationFrame(send);
     },
-    /** Sets the value as its own step. */
-    set: (next: number) => {
+    /** Sets the value as its own step, or as one step with the other parameters set in the same gesture. */
+    set: (next: number, shared?: string) => {
       if (link()) return;
       if (mapping) {
         // A one-off change (a reset, a typed value) maps at the depth of that change too.
         const neutral = neutralOf(macrosOf(track), mapping.knob);
         const depth = mappedDepth(param, value, next, neutral);
         if (Math.abs(depth) > 1e-9)
-          dispatch({ command: 'mapMacro', args: { trackId: track.id, nodeId: node.id, param: param.id, macro: mapping.knob, depth } });
+          dispatch({ command: 'mapMacro', args: { trackId: track.id, nodeId: node.id, param: param.id, macro: mapping.knob, depth } }, shared);
         return;
       }
       setLocal(next);
       lastSent.current = next;
-      dispatch({ command: 'setNodeParam', args: { trackId: track.id, nodeId: node.id, param: param.id, value: next } }, newGestureId());
+      dispatch({ command: 'setNodeParam', args: { trackId: track.id, nodeId: node.id, param: param.id, value: next } }, shared ?? newGestureId());
     },
   };
 }

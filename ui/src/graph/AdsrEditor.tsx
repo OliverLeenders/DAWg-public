@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { GraphNode, NodeTypeInfo, Track } from '../bridge/protocol';
 import { useParam } from '../dock/useParam';
+import { newGestureId } from '../store/store';
 import { adsrLine, adsrSegments, adsrStages, type AdsrSegment } from './modShapes';
 import { fromPosition, toPosition } from './params';
 
@@ -119,7 +120,7 @@ export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNod
     return rect ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : { x: 0, y: 0 };
   };
 
-  // The parameters each drag changes, so it can begin and end their gestures.
+  // The parameters each drag changes, all in one gesture, so the drag is one undo step.
   const editsOf = (current: NonNullable<typeof drag.current>) => {
     if (current.kind === 'handle') return [handles[current.segment].time, handles[current.segment].level];
     if (current.corner === 'attack') return [attack];
@@ -132,7 +133,8 @@ export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNod
     e.stopPropagation();
     e.preventDefault();
     drag.current = next;
-    editsOf(next).forEach((edit) => edit.begin());
+    const gesture = newGestureId();
+    editsOf(next).forEach((edit) => edit.begin(gesture));
     svg.current?.setPointerCapture(e.pointerId);
   };
 
@@ -181,8 +183,9 @@ export function AdsrEditor({ track, node, info }: { track: Track; node: GraphNod
             (name) => Math.abs(segments[name].to - segments[name].from) >= 1e-4 && reach(handleAt(name)) <= 7,
           );
           if (!segment) return;
-          handles[segment].time.set(50);
-          handles[segment].level.set(50);
+          const gesture = newGestureId();
+          handles[segment].time.set(50, gesture);
+          handles[segment].level.set(50, gesture);
         }}
       >
         <title>{HINT}</title>

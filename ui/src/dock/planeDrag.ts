@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import type { ParamDescriptor } from '../bridge/protocol';
+import { newGestureId } from '../store/store';
 import type { useParam } from './useParam';
 
 /** One parameter a picture's drag changes: `across` of its value over the picture's width (x) or height (y), rounded
@@ -7,8 +8,8 @@ import type { useParam } from './useParam';
 export type DragAxis = { edit: ReturnType<typeof useParam>; param: ParamDescriptor; across: number; whole?: boolean };
 
 /**
- * A drag over a picture that changes two parameters at once, one undo step each: across for `x`, up for `y` (Shift:
- * ten times finer, from wherever it is when Shift goes down or up). Double-click resets both. Returns the handlers to
+ * A drag over a picture that changes two parameters at once, in one undo step: across for `x`, up for `y` (Shift:
+ * ten times finer, from wherever it is when Shift goes down or up). Double-click resets both, in one step. Returns the handlers to
  * spread on the picture's element.
  */
 export function usePlaneDrag(x: DragAxis, y: DragAxis) {
@@ -28,8 +29,9 @@ export function usePlaneDrag(x: DragAxis, y: DragAxis) {
       e.currentTarget.setPointerCapture(e.pointerId);
       const from: [number, number] = [x.edit.value, y.edit.value];
       drag.current = { x: e.clientX, y: e.clientY, from, last: from, fine: e.shiftKey };
-      x.edit.begin();
-      y.edit.begin();
+      const gesture = newGestureId();
+      x.edit.begin(gesture);
+      y.edit.begin(gesture);
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       const d = drag.current;
@@ -51,8 +53,9 @@ export function usePlaneDrag(x: DragAxis, y: DragAxis) {
     onPointerCancel: end,
     onLostPointerCapture: end,
     onDoubleClick: () => {
-      x.edit.set(x.param.default);
-      y.edit.set(y.param.default);
+      const gesture = newGestureId();
+      x.edit.set(x.param.default, gesture);
+      y.edit.set(y.param.default, gesture);
     },
   };
 }
