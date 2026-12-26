@@ -556,6 +556,44 @@ TEST_CASE ("takes play in turn, or at random never twice in a row", "[sampler]")
     }
 }
 
+TEST_CASE ("a voice graph's takes and choke groups play the same with voices at once as one after another",
+           "[sampler][voice]")
+{
+    // Chords, so that notes starting together share out the takes and choke each other.
+    std::vector<juce::var> notes;
+
+    for (int chord = 0; chord < 8; ++chord)
+        for (int voice = 0; voice < 6; ++voice)
+            notes.push_back (noteArgs (chord * ticksPerBeat / 4, ticksPerBeat, 48 + 5 * voice));
+
+    for (const auto chokeGroup : { 0, 1 })
+    {
+        INFO ("choke group " << chokeGroup);
+        const auto play = [&] (bool parallel)
+        {
+            SamplerRig rig (notes);
+
+            for (int take = 0; take < 4; ++take)
+                rig.addFile ("take " + juce::String (take));
+
+            for (int take = 0; take < 4; ++take)
+                rig.edit ("setSampleZone", { { "zoneId", rig.sampler().sampleZones[static_cast<size_t> (take)].id },
+                                             { "start", take * sampleFrames / 4 },
+                                             { "chokeGroup", chokeGroup } });
+
+            rig.convert();
+            rig.engine.setParallelTracks (parallel);
+            return rig.play (2 * samplesPerBeat);
+        };
+
+        const auto serial = play (false);
+        CHECK (peak (serial, 0, serial.size()) > 0.1f);
+
+        for (int again = 0; again < 5; ++again)
+            CHECK (play (true) == serial);
+    }
+}
+
 TEST_CASE ("random takes are the same on every play, until the seed changes", "[sampler]")
 {
     // Eight notes over four takes, which start a quarter of the ramp apart: each note's level tells its take.

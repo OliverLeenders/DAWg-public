@@ -172,7 +172,8 @@ telemetry carries them as `voices` by `"<trackId>:<nodeId>"`, and the graph view
   note's events (and the sustain pedal), so the LFO, ADSR and Note Expression inside see one note.
 * Each active voice runs the voice program over the whole block and its Voice Output is summed into the node's
   output. On the engine's track threads (`ProcessContext::parallel`, docs/design/phase2-engine.md, 5.6), the playing
-  voices render at the same time, each into a buffer of its own, and the buffers are summed in slot order: the same
+  voices render at the same time (unless its nodes depend on the voices' order, `Node::runsVoicesInOrder`), each into
+  a buffer of its own, and the buffers are summed in slot order: the same
   sum, to the bit, as rendering them one after another. A slot freed during its block is freed once all slots are
   done, since the allocator is shared.
 * **Stealing**: the oldest releasing or choking voice, else the oldest held voice (`StealPolicy::releasedFirst`; the

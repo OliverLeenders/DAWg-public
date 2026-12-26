@@ -94,6 +94,8 @@ now a note played the first zone that held it.
   every time it starts at the same place; **New per play** draws new ones (voice-instrument-roadmap.md, A3). A take
   that has its keys or velocities changed stops being one. Each set of takes counts on its own; the
   count lives with the compiled zones on the audio thread, as the choke counts do, and starts over when the zones change.
+  A Voice Instrument whose Samplers have takes or choke groups renders its voices one after another instead of at the
+  same time, as both depend on which note comes first.
 * **TL3 Choke groups.** A note starting counts once in each choke group its layers are in, so its own layers don't choke
   each other.
 * **TL4 Mapping.** In a file's name, a token `L` or `Left` puts it in layer 1 panned left, `R` or `Right` in layer 2

@@ -117,7 +117,8 @@ const NodeDescriptor voiceInstrumentDescriptor { nodetype::voiceInstrument, "Voi
 //
 // On the engine's track threads (ProcessContext::parallel), the slots with something to play render at the same time,
 // each into its own buffer; their buffers are then added up in slot order, as the slots add up one after another,
-// so the sum comes out the same to the bit.
+// so the sum comes out the same to the bit. A voice graph with a node whose instances depend on each other's order
+// (Node::runsVoicesInOrder()) always runs its slots one after another.
 class VoiceInstrumentNode final : public Node
 {
 public:
@@ -185,7 +186,8 @@ public:
             else
                 m_peaks[i] = render (i, context, { out[0], out[1] }); // plays nothing; skips its events
 
-        if (context.parallel != nullptr && numPlaying > 1 && ! m_slotAudio.empty())
+        if (context.parallel != nullptr && numPlaying > 1 && ! m_slotAudio.empty()
+            && ! runsInOrder (context.voice->slots[0]))
         {
             renderAtOnce (context, std::span (playing).first (numPlaying));
         }
@@ -671,6 +673,12 @@ private:
             else
                 m_voices.free (i);
         }
+    }
+
+    // Whether the slots have to run one after another. Every slot has the same nodes, so one tells.
+    [[nodiscard]] static bool runsInOrder (const CompiledVoiceSlot& slot) noexcept
+    {
+        return std::ranges::any_of (slot.nodes, [] (const Node* node) { return node->runsVoicesInOrder(); });
     }
 
     // What each slot rendering at once needs: the context and the slots, by piece index.

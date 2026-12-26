@@ -168,7 +168,7 @@ public:
             if (found != map->zones.end())
             {
                 m_zone = &*found;
-                m_chokeCount = map->chokes[chokeGroup()];
+                m_chokeCount = map->chokes[chokeGroup()].load (std::memory_order_relaxed);
                 adoptRender();
             }
         }
@@ -272,7 +272,8 @@ public:
             return;
         }
 
-        if (const auto group = chokeGroup(); group > 0 && m_map->chokes[group] != m_chokeCount)
+        if (const auto group = chokeGroup();
+            group > 0 && m_map->chokes[group].load (std::memory_order_relaxed) != m_chokeCount)
             m_choking = true;
 
         const auto& zone = *m_zone;
@@ -626,7 +627,7 @@ public:
         const auto key = static_cast<int> (std::lround (note.pitch));
         const auto velocity = static_cast<int> (std::lround (note.velocity * 127.0f));
         const auto& zones = m_map->zones;
-        std::array<bool, static_cast<size_t> (maxChokeGroup) + 1> counted {};
+        std::array<std::optional<juce::uint32>, static_cast<size_t> (maxChokeGroup) + 1> counts {};
         std::optional<Random> random;
 
         if (seed.has_value())
@@ -656,13 +657,10 @@ public:
             // A note counts once in each choke group, so its own layers don't choke each other (TL3).
             if (const auto group = strand.chokeGroup(); group > 0)
             {
-                if (! counted[group])
-                {
-                    ++m_map->chokes[group];
-                    counted[group] = true;
-                }
+                if (! counts[group].has_value())
+                    counts[group] = m_map->chokes[group].fetch_add (1, std::memory_order_relaxed) + 1;
 
-                strand.setChokeCount (m_map->chokes[group]);
+                strand.setChokeCount (*counts[group]);
             }
         }
     }
@@ -709,7 +707,7 @@ private:
         if (count <= 1 || first >= m_map->takes.size())
             return 0;
 
-        auto& last = m_map->takes[first];
+        const auto last = m_map->takes[first].load (std::memory_order_relaxed);
         size_t pick = 0;
 
         if (random.has_value())
@@ -725,7 +723,7 @@ private:
             pick = static_cast<size_t> (last) % count;
         }
 
-        last = static_cast<juce::uint32> (pick + 1);
+        m_map->takes[first].store (static_cast<juce::uint32> (pick + 1), std::memory_order_relaxed);
         return pick;
     }
 
@@ -895,9 +893,15 @@ public:
     // The zones as last compiled or edited; they win over the step's, which only a recompile renews.
     void setSampleMap (std::shared_ptr<const SampleMap> map) override
     {
-        if (map != nullptr)
-            m_maps.publish (std::move (map));
+        if (map == nullptr)
+            return;
+
+        m_ordered.store (map->ordered);
+        m_maps.publish (std::move (map));
     }
+
+    // Its takes and choke groups are shared by the voices (SampleMap::ordered).
+    [[nodiscard]] bool runsVoicesInOrder() const noexcept override { return m_ordered.load(); }
 
     void process (const ProcessContext& context) noexcept override
     {
@@ -991,6 +995,7 @@ private:
     bool m_held = false;
     bool m_pedal = false;
     std::atomic<bool> m_bypassed { false };
+    std::atomic<bool> m_ordered { false };
     SnapshotExchange<SampleMap> m_maps;
 
     // The zones to play: the newest handed over, else the step's.

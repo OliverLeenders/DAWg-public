@@ -1070,6 +1070,15 @@ public:
     [[nodiscard]] virtual bool canPause() const noexcept { return true; }
 
     /**
+        Returns whether a voice graph's instances of the node share something that depends on which runs first, such as
+        which take a Sampler plays next. The Voice Instrument then runs its voices one after another, so that a note
+        sounds the same on every play.
+
+        @note  Audio thread, between process() calls.
+    */
+    [[nodiscard]] virtual bool runsVoicesInOrder() const noexcept { return false; }
+
+    /**
         Asks the node to forget what's ringing in it at its next process(), for a loop the user wants to stop
         (docs/design/feedback-routing.md, R7). The default does nothing.
 

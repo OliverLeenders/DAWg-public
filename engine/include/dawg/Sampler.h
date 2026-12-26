@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <set>
+#include <tuple>
 #include <vector>
 
 namespace dawg
@@ -118,8 +121,10 @@ struct CompiledSampleZone
 
 /**
     What a Sampler's zones compile to, shared by that node's instances in every voice slot (docs/design/
-    sampler-midi-delay-limiter.md, section 4). Immutable but for the choke counts, which belong to the audio thread: a
-    voice starting in a choke group counts up, and the group's other voices see the count move.
+    sampler-midi-delay-limiter.md, section 4). Immutable but for the takes and choke counts, which the audio threads
+    move on: a voice starting in a choke group counts up, and the group's other voices see the count move. They are
+    atomic as a Voice Instrument's slots can render at the same time; what they come to depends on the slots' order,
+    so a map that uses them has its slots run one after the other (`ordered`).
 */
 struct SampleMap
 {
@@ -130,15 +135,19 @@ struct SampleMap
 
     /**
         For each zone that is the first of its takes, which take played last, plus 1 (0 before any), so the next can
-        be another (docs/design/sampler-mapping.md, TL2). The audio thread's, as the choke counts are.
+        be another (docs/design/sampler-mapping.md, TL2).
     */
-    mutable std::vector<juce::uint32> takes;
+    mutable std::vector<std::atomic<juce::uint32>> takes;
 
     /**
-        How many notes have started in each choke group. Slots of a Voice Instrument run one after the other, so this
-        needs no synchronisation.
+        How many notes have started in each choke group.
     */
-    mutable std::array<juce::uint32, static_cast<size_t> (maxChokeGroup) + 1> chokes {};
+    mutable std::array<std::atomic<juce::uint32>, static_cast<size_t> (maxChokeGroup) + 1> chokes {};
+
+    /**
+        Whether a zone has takes or is in a choke group, so that a note's sound depends on the notes before it.
+    */
+    bool ordered = false;
 };
 
 /**
@@ -160,6 +169,7 @@ template <typename Resolve>
     const auto keepLength = render && pitchMode != node.params.end() && pitchMode->second >= 0.5;
 
     auto map = std::make_shared<SampleMap>();
+    std::set<std::tuple<int, int, int, int, int>> ranges; // each layer's keys and velocities; twice the same are takes
 
     for (const auto& zone : node.sampleZones)
     {
@@ -221,10 +231,14 @@ template <typename Resolve>
                 compiled.pitched.clear();
         }
 
+        const auto& ready = compiled.zone;
+        const auto first =
+            ranges.insert ({ ready.layer, ready.lowKey, ready.highKey, ready.lowVelocity, ready.highVelocity }).second;
+        map->ordered = map->ordered || ! first || ready.chokeGroup > 0;
         map->zones.push_back (std::move (compiled));
     }
 
-    map->takes.assign (map->zones.size(), 0);
+    map->takes = std::vector<std::atomic<juce::uint32>> (map->zones.size());
 
     return map;
 }
