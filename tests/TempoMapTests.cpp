@@ -125,6 +125,10 @@ TEST_CASE ("time signature commands edit the signatures", "[tempo][commands]")
     CHECK_THROWS_AS (applyCommand (project, "moveSignature", makeObject ({ { "from", 0 }, { "to", 2 } })),
                      CommandError);
 
+    // Moving onto another signature is refused rather than replacing it.
+    const auto two = apply (project, "setSignature", { { "bar", 2 }, { "numerator", 5 }, { "denominator", 4 } });
+    CHECK_THROWS_AS (applyCommand (two, "moveSignature", makeObject ({ { "from", 2 }, { "to", 6 } })), CommandError);
+
     project = apply (project, "removeSignature", { { "bar", 6 } });
     CHECK (project.tempoMap.signatures().size() == 1);
     CHECK_THROWS_AS (applyCommand (project, "removeSignature", makeObject ({ { "bar", 0 } })), CommandError);

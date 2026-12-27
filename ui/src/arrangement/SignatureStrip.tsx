@@ -97,7 +97,10 @@ export function SignatureStrip({ view, map, corner }: { view: View; map: TempoMa
           if (!drag || e.buttons !== 1) return;
           // The first signature stays on bar 1.
           if (drag.signature.bar === 0 || (!drag.moved && Math.abs(e.nativeEvent.offsetX - drag.startX) < 4)) return;
-          setDrag({ ...drag, to: Math.max(1, barAtX(e.nativeEvent.offsetX)), moved: true });
+          const to = Math.max(1, barAtX(e.nativeEvent.offsetX));
+          // A bar has one signature: a drag passes over the others' bars.
+          const taken = to !== drag.signature.bar && map.signatures.some((s) => s.bar === to);
+          setDrag({ ...drag, to: taken ? drag.to : to, moved: true });
         }}
         onPointerUp={() => {
           if (!drag) return;

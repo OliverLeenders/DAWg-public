@@ -101,7 +101,10 @@ export function KeyStrip({ view, map, keys }: { view: View; map: TempoMap; keys:
           if (!drag || e.buttons !== 1) return;
           // The first key stays on bar 1.
           if (drag.change.bar === 0 || (!drag.moved && Math.abs(e.nativeEvent.offsetX - drag.startX) < 4)) return;
-          setDrag({ ...drag, to: Math.max(1, barAtX(e.nativeEvent.offsetX)), moved: true });
+          const to = Math.max(1, barAtX(e.nativeEvent.offsetX));
+          // A bar has one key change: a drag passes over the others' bars.
+          const taken = to !== drag.change.bar && keys.some((k) => k.bar === to);
+          setDrag({ ...drag, to: taken ? drag.to : to, moved: true });
         }}
         onPointerUp={() => {
           if (!drag) return;

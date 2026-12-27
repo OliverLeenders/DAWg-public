@@ -48,7 +48,7 @@ shown only when a key is set.
 are a list of key changes on bars, the first on bar 0, like the time signatures (`Project::keys`; `setKey` with a bar,
 `moveKey`, `removeKey`). A key change can also turn the key off from its bar on.
 - The arrangement has a Key strip under the signatures, used like it: double-click adds a change, click edits it, drag
-  moves it to another bar, right-click removes it.
+  moves it to another bar (not onto another change), right-click removes it.
 - The piano roll draws each stretch in its own key, with a line where the key changes. The outside mark and Snap to
   scale use the key where the note starts. Folding to the scale shows the rows of every key the song uses, so the rows
   stay put while scrolling. The toolbar's Key control and the keyboard's marks follow the key in effect at the

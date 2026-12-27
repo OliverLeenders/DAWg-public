@@ -457,6 +457,11 @@ TEST_CASE ("key changes are commands, saved, and change nothing that needs a rec
     CHECK_THROWS_AS (apply (project, "moveKey", { { "from", 0 }, { "to", 3 } }), CommandError);
     CHECK_THROWS_AS (apply (project, "removeKey", { { "bar", 0 } }), CommandError);
 
+    // Moving onto another key change is refused rather than replacing it.
+    CHECK_THROWS_AS (
+        apply (apply (project, "setKey", { { "bar", 6 }, { "root", 4 } }), "moveKey", { { "from", 6 }, { "to", 2 } }),
+        CommandError);
+
     // Out-of-range values are clamped.
     project = apply (project, "setKey", { { "bar", 2 }, { "root", 14 }, { "scale", 99 } });
     CHECK (project.keys[1].key == ProjectKey { true, 11, static_cast<int> (scales.size()) - 1 });

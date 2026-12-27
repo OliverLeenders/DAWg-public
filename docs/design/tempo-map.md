@@ -81,7 +81,8 @@ the map.
 * `addTempoPoint { tick, bpm, ramp }`, `setTempoPoint { index, tick?, bpm?, ramp? }`, `removeTempoPoint { index }`
   (not the first). Values coalesce while dragging, like `setTempo` does today.
 * `setTempo { bpm }` stays for the BPM field (TM11).
-* `setSignature { bar, numerator, denominator }` (adds or replaces), `removeSignature { bar }` (not bar 0).
+* `setSignature { bar, numerator, denominator }` (adds or replaces), `removeSignature { bar }` (not bar 0),
+  `moveSignature { from, to }` (not onto another signature).
 * Each is one undo step, and each recomputes audio clips' tick lengths (TM8).
 
 ## 4. Engine

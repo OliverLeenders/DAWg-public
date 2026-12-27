@@ -899,7 +899,8 @@ void renumberGraph (TrackGraph& graph, Project& project, std::map<ObjectId, Obje
     return withSignatures (project, std::move (signatures));
 }
 
-// Moves a time signature to another bar (not the one on bar 0), replacing one there.
+// Moves a time signature to another bar (not the one on bar 0). A bar that has one already is refused, so that a drag
+// never deletes another signature.
 [[nodiscard]] Project moveSignature (const Project& project, const juce::var& args)
 {
     const auto from = requireBar (args, "from");
@@ -910,10 +911,12 @@ void renumberGraph (TrackGraph& graph, Project& project, std::map<ObjectId, Obje
     if (from == 0 || to == 0 || it == signatures.end())
         throw CommandError ("No time signature to move on bar " + juce::String (from + 1));
 
+    if (to != from && std::ranges::any_of (signatures, [to] (const TimeSignature& s) { return s.bar == to; }))
+        throw CommandError ("Bar " + juce::String (to + 1) + " already has a time signature");
+
     auto moved = *it;
     moved.bar = to;
     signatures.erase (it);
-    std::erase_if (signatures, [to] (const TimeSignature& s) { return s.bar == to; });
     signatures.push_back (moved);
     return withSignatures (project, std::move (signatures));
 }
@@ -976,7 +979,7 @@ void renumberGraph (TrackGraph& graph, Project& project, std::map<ObjectId, Obje
     return result;
 }
 
-// Moves a key change to another bar (not the one on bar 0), replacing one there.
+// Moves a key change to another bar (not the one on bar 0). A bar that has one already is refused, as for signatures.
 [[nodiscard]] Project moveKey (const Project& project, const juce::var& args)
 {
     const auto from = requireBar (args, "from");
@@ -987,10 +990,12 @@ void renumberGraph (TrackGraph& graph, Project& project, std::map<ObjectId, Obje
     if (from == 0 || to == 0 || it == result.keys.end())
         throw CommandError ("No key change to move on bar " + juce::String (from + 1));
 
+    if (to != from && std::ranges::find (result.keys, to, &KeyChange::bar) != result.keys.end())
+        throw CommandError ("Bar " + juce::String (to + 1) + " already has a key change");
+
     auto moved = *it;
     moved.bar = to;
     result.keys.erase (it);
-    std::erase_if (result.keys, [to] (const KeyChange& k) { return k.bar == to; });
     result.keys.insert (std::ranges::upper_bound (result.keys, to, {}, &KeyChange::bar), moved);
     return result;
 }

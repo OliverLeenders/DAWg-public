@@ -38,14 +38,14 @@ public:
     - removeTempoPoint { index }                       (not the first)
     - setSignature     { bar, numerator, denominator } (0-based bar; replaces a signature there; denominator 2, 4,
                                                         8 or 16)
-    - moveSignature    { from, to }                    (bars; not the one on bar 0)
+    - moveSignature    { from, to }                    (bars; not the one on bar 0, nor onto another)
     - removeSignature  { bar }                         (not bar 0)
 
     Every command keeps audio clips' real-time length when the tempo map changes or they move (TM8).
     - setMetronome     { enabled }
     - setKey           { bar? (default 0), enabled?, root? (0..11), scale? (index into dawg::scales) } (edits the key
                        change on the bar, or adds one from the key in effect)
-    - moveKey          { from, to }                    (bars; not the one on bar 0)
+    - moveKey          { from, to }                    (bars; not the one on bar 0, nor onto another)
     - removeKey        { bar }                         (not bar 0)
 
     Tracks (groups: docs/design/groups-and-sends.md):
