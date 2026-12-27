@@ -214,6 +214,10 @@ automation" hang off). The panel is the graphical view of the same parameters.
   * Measured (Release, 16 voices of the Voice synth example, docs/design/phase12-voice-scope.md): 30 % of real time
     with the interpreter, 3.1–3.6 % with LLVM 21.1.8. Compiling an example script takes 30–130 ms with LLVM, on the
     background compiler thread.
+  * Scripts compile for a CPU level (x86-64-v3 where the machine has all of it, else v2 or the baseline; `apple-m1` or
+    `generic` on ARM), not for the CPU's model as libfaust does by default: a virtual machine may lack instructions its
+    model has, and one CI run stopped with an illegal instruction in a script. v3 is as fast as the model's own code on
+    a Skylake; v2 takes 18 % longer.
   * The Faust libraries come from the faustlibraries commit Faust 2.88.0 pins.
   * One patch is applied at configure time. The interpreter's peephole optimiser reads `*(cur + 1)` past a block's
     last instruction. Release builds read that harmlessly, but MSVC's checked iterators stop Debug builds with an

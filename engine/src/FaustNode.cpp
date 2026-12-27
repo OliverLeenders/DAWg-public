@@ -7,11 +7,20 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <deque>
+#include <initializer_list>
 #include <span>
+#include <string>
+#include <tuple>
 #if DAWG_FAUST_LLVM
  #include <faust/dsp/llvm-dsp.h>
+ #if JUCE_INTEL && JUCE_MSVC
+  #include <intrin.h>
+ #elif JUCE_INTEL
+  #include <cpuid.h>
+ #endif
 #else
  #include <faust/dsp/interpreter-dsp.h>
 #endif
@@ -326,11 +335,79 @@ namespace
 #if DAWG_FAUST_LLVM
 using FaustFactory = llvm_dsp_factory;
 
+ #if JUCE_INTEL
+// A CPUID leaf's registers EAX to EDX; zeros for one the CPU hasn't got.
+[[nodiscard]] std::array<unsigned int, 4> cpuid (unsigned int leaf) noexcept
+{
+    std::array<unsigned int, 4> registers {};
+  #if JUCE_MSVC
+    std::array<int, 4> values {};
+    __cpuid (values.data(), static_cast<int> (leaf & 0x80000000U));
+
+    if (static_cast<unsigned int> (values[0]) >= leaf)
+    {
+        __cpuidex (values.data(), static_cast<int> (leaf), 0);
+        std::ranges::transform (values, registers.begin(), [] (int x) { return static_cast<unsigned int> (x); });
+    }
+  #else
+    std::ignore = __get_cpuid_count (leaf, 0, &registers[0], &registers[1], &registers[2], &registers[3]);
+  #endif
+    return registers;
+}
+
+// Whether the operating system saves the AVX registers. Only for a CPU with OSXSAVE.
+[[nodiscard]] bool systemHasAvx() noexcept
+{
+  #if JUCE_MSVC
+    const auto enabled = static_cast<unsigned int> (_xgetbv (0));
+  #else
+    unsigned int enabled = 0;
+    unsigned int high = 0;
+    __asm__ ("xgetbv" : "=a"(enabled), "=d"(high) : "c"(0));
+  #endif
+    return (enabled & 6U) == 6U;
+}
+
+// The highest of the x86-64 levels up to v3 (AVX2 and FMA) that this machine has every feature of.
+[[nodiscard]] const char* cpuLevel() noexcept
+{
+    const auto has = [] (unsigned int value, std::initializer_list<int> bits)
+    { return std::ranges::all_of (bits, [value] (int bit) { return (value >> bit & 1U) != 0; }); };
+    const auto basic = cpuid (1)[2];
+    const auto extended = cpuid (0x80000001U)[2];
+
+    // SSE3, SSSE3, CMPXCHG16B, SSE4.1, SSE4.2 and POPCNT; LAHF.
+    if (! has (basic, { 0, 9, 13, 19, 20, 23 }) || ! has (extended, { 0 }))
+        return "x86-64";
+
+    // FMA, MOVBE, OSXSAVE, AVX and F16C; LZCNT; BMI1, AVX2 and BMI2.
+    const auto v3 = has (basic, { 12, 22, 27, 28, 29 }) && has (extended, { 5 }) && has (cpuid (7)[1], { 3, 5, 8 });
+    return v3 && systemHasAvx() ? "x86-64-v3" : "x86-64-v2";
+}
+ #endif
+
+// The machine scripts compile for, as "triple:cpu". Left to itself, libfaust names the CPU's model, and LLVM uses every
+// instruction that model has. A virtual machine may have some of them switched off, and the script then stops the
+// program with an illegal instruction. So this names a CPU level instead, with only features known to be there.
+[[nodiscard]] std::string faustTarget()
+{
+    const auto host = getDSPMachineTarget();
+    const auto triple = host.substr (0, host.find (':'));
+ #if JUCE_INTEL
+    return triple + ":" + cpuLevel();
+ #elif JUCE_MAC
+    return triple + ":apple-m1"; // the first Mac with an ARM CPU: every later one runs its code
+ #else
+    return triple + ":generic";
+ #endif
+}
+
 [[nodiscard]] FaustFactory* createFaustFactory (const std::string& code, std::span<const char*> argv,
                                                 std::string& error)
 {
     constexpr int optimise = -1; // the backend's highest optimisation level
-    return createDSPFactoryFromString ("faust", code, static_cast<int> (argv.size()), argv.data(), "", error, optimise);
+    return createDSPFactoryFromString ("faust", code, static_cast<int> (argv.size()), argv.data(), faustTarget(), error,
+                                       optimise);
 }
 
 void deleteFaustFactory (FaustFactory* factory)
