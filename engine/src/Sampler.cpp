@@ -657,10 +657,12 @@ public:
             // A note counts once in each choke group, so its own layers don't choke each other (TL3).
             if (const auto group = strand.chokeGroup(); group > 0)
             {
-                if (! counts[group].has_value())
-                    counts[group] = m_map->chokes[group].fetch_add (1, std::memory_order_relaxed) + 1;
+                auto& own = counts[group];
 
-                strand.setChokeCount (*counts[group]);
+                if (! own.has_value())
+                    own = m_map->chokes[group].fetch_add (1, std::memory_order_relaxed) + 1;
+
+                strand.setChokeCount (*own);
             }
         }
     }
