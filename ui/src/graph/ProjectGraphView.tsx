@@ -17,7 +17,7 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import { AudioLines, ChevronDown, ChevronRight, Crown, Folder, Piano, Power, Split, Trash2, Undo2 } from 'lucide-react';
-import { memo, useMemo, useState, type CSSProperties } from 'react';
+import { memo, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { dispatch, useDawg } from '../store/store';
 import { ui, useUi } from '../store/uiStore';
 import type { Track } from '../bridge/protocol';
@@ -25,12 +25,12 @@ import { isModulationSource, nodeName, trackChain } from '../components/chain';
 import { Meter } from '../components/Meter';
 import { DragNumber } from '../components/DragNumber';
 import { MenuItem } from '../components/MenuItem';
-import { useSendLevel } from '../components/SendsInspector';
+import { sendTarget, useSendLevel } from '../components/SendsInspector';
 import { gainTaper, useTrackValues } from '../dock/TrackFader';
 import { touchProps, trackTarget } from '../automation/touch';
 import { Button } from '../ui/controls';
 import { Menu } from '../ui/overlays';
-import { chainLine, flowThrough, NODE_WIDTH, portY, projectGraph, routeDrop, type ProjectCable, type ProjectNode } from './projectGraph';
+import { chainLine, flowThrough, keepUnchanged, NODE_WIDTH, portY, projectGraph, routeDrop, type ProjectCable, type ProjectGraph, type ProjectNode } from './projectGraph';
 
 // The project graph (docs/design/project-graph.md): the graph view's level above the tracks. A node per track, the
 // routing as cables, group frames, all laid out from the model (PG4); a double-click or the chain line opens a track's
@@ -190,7 +190,7 @@ const TrackNodeView = memo(function TrackNodeView({ data }: NodeProps<TrackFlowN
       ))}
     </div>
   );
-});
+}, (a, b) => a.data.node === b.data.node && a.data.shade === b.data.shade && a.data.selected === b.data.selected);
 
 function FrameView({ data }: NodeProps<FrameFlowNode>) {
   return (
@@ -244,6 +244,7 @@ function SendLevel({ track, send }: { track: Track; send: Track['sends'][string]
       title="Send level: drag, double-click for 0 dB"
       format={(v) => (v <= -96 ? '−∞' : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`)}
       onChange={(levelDb, gesture) => dispatch({ command: 'setSend', args: { trackId: track.id, sendId: send.id, levelDb } }, gesture)}
+      {...touchProps(track.id, sendTarget(send))}
     />
   );
 }
@@ -272,11 +273,14 @@ export function ProjectGraphCanvas() {
   const flow = useReactFlow();
   const zoomedOut = useStore((s) => (s.transform[2] < ZOOMED_OUT ? Math.round(s.transform[2] * 20) / 20 : null));
 
-  // Laid out again only when the routing, the names or the folding change; meters and gains render inside the nodes.
-  const graph = useMemo(
-    () => (project ? projectGraph(project, (n) => nodeName(n, types), statuses) : null),
-    [project, types, statuses],
-  );
+  // Laid out at every change of the project, but what comes out the same keeps its identity, so an edit draws only the
+  // tracks it changes. Meters render inside the nodes.
+  const previous = useRef<ProjectGraph | null>(null);
+  const graph = useMemo(() => {
+    const next = project ? projectGraph(project, (n) => nodeName(n, types), statuses) : null;
+    previous.current = next && keepUnchanged(previous.current, next);
+    return previous.current;
+  }, [project, types, statuses]);
 
   // Hovering lights the hovered node's flow; otherwise the selected track's (PG8).
   const focus = hovered ?? (graph?.nodes.some((n) => n.track.id === selectedTrackId) ? selectedTrackId : null);

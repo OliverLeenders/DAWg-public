@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, type GraphNode, type Project, type Send, type Track } from '../bridge/protocol';
-import { chainLine, flowThrough, NODE_WIDTH, projectGraph, routeDrop } from './projectGraph';
+import { chainLine, flowThrough, keepUnchanged, NODE_WIDTH, projectGraph, routeDrop } from './projectGraph';
 
 const track = (id: number, kind: Track['kind'], parent = 0, more: Partial<Track> = {}): Track =>
   ({ id, name: `T${id}`, kind, parent, folded: false, sends: {}, clips: {}, graph: { nodes: {}, connections: {} }, ...more }) as unknown as Track;
@@ -29,6 +29,24 @@ const name = (n: GraphNode) => (n.type === NODE_TYPES.compressor ? 'Compressor' 
 const ends = (graph: ReturnType<typeof projectGraph>) =>
   graph.cables.map((c) => `${c.kind} ${c.from}:${c.fromHandle}>${c.to}:${c.toHandle}${c.count ? ` x${c.count}` : ''}`).sort();
 const byId = (graph: ReturnType<typeof projectGraph>, id: number) => graph.nodes.find((n) => n.track.id === id)!;
+
+describe('keepUnchanged', () => {
+  it('keeps what an edit leaves alone, and all of it when nothing changed', () => {
+    const [one, two, bus] = [track(1, 'instrument', 0, { sends: { '7': send(7, 3) } }), track(2, 'audio'), track(3, 'return')];
+    const before = projectGraph(project([one, two, bus]), name);
+    const master = before.nodes.find((n) => n.track.id === 9)!.track;
+    const again = (tracks: Track[]) => projectGraph({ ...project(tracks), master } as Project, name);
+    expect(keepUnchanged(null, before)).toBe(before);
+    expect(keepUnchanged(before, again([one, two, bus]))).toBe(before);
+
+    // A send's level: its track's node and its cable are new, the rest stays.
+    const louder = { ...one, sends: { '7': send(7, 3, { levelDb: -3 }) } };
+    const after = keepUnchanged(before, again([louder, two, bus]));
+    expect(after.nodes.filter((n) => !before.nodes.includes(n)).map((n) => n.track.id)).toEqual([1]);
+    expect(after.cables.filter((c) => !before.cables.includes(c)).map((c) => c.levelDb)).toEqual([-3]);
+    expect(after.frames).toBe(before.frames);
+  });
+});
 
 describe('projectGraph', () => {
   it('draws a lone track and the master: two nodes and one cable', () => {

@@ -302,6 +302,34 @@ export function projectGraph(
   return { nodes, cables: [...cables.values()], frames };
 }
 
+/** Whether two values are the same by content, except that tracks count by identity: an edit makes new ones. */
+function alike(a: unknown, b: unknown, key = ''): boolean {
+  if (Object.is(a, b)) return true;
+  if (key === 'track' || typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((k) => k in y && alike(x[k], y[k], k));
+}
+
+/** `next` with every node, cable and frame that didn't change taken from `previous`, and `previous` itself when none
+    did, so that only what changed renders again. */
+export function keepUnchanged(previous: ProjectGraph | null, next: ProjectGraph): ProjectGraph {
+  if (!previous) return next;
+  const keep = <T>(before: T[], after: T[], id: (item: T) => unknown): T[] => {
+    const known = new Map(before.map((item) => [id(item), item]));
+    const kept = after.map((item) => {
+      const old = known.get(id(item));
+      return old !== undefined && alike(old, item) ? old : item;
+    });
+    return kept.length === before.length && kept.every((item, i) => item === before[i]) ? before : kept;
+  };
+  const nodes = keep(previous.nodes, next.nodes, (n) => n.track.id);
+  const cables = keep(previous.cables, next.cables, (c) => c.id);
+  const frames = keep(previous.frames, next.frames, (f) => f.track.id);
+  if (nodes === previous.nodes && cables === previous.cables && frames === previous.frames) return previous;
+  return { nodes, cables, frames };
+}
+
 /** The tracks a node's sound comes from and goes to, along the cables, with the cables between them: what hovering
     or selecting it lights (PG8). */
 export function flowThrough(cables: ProjectCable[], id: number): { nodes: Set<number>; cables: Set<string> } {
