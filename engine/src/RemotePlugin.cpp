@@ -1220,10 +1220,10 @@ public:
         auto done = std::make_shared<juce::WaitableEvent>();
         auto answer = std::make_shared<juce::var>();
         send (message,
-              [done, answer, onAnswer = std::move (onAnswer)] (const juce::var& reply)
+              [done, answer, hear = std::move (onAnswer)] (const juce::var& reply)
               {
-                  if (onAnswer != nullptr)
-                      onAnswer (reply);
+                  if (hear != nullptr)
+                      hear (reply);
 
                   *answer = reply;
                   done->signal();
