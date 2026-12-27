@@ -1667,3 +1667,25 @@ TEST_CASE ("a saved component comes back as it was, with new ids and its plugins
         CHECK_THROWS_AS (drop ("addNodes", makeObject ({ { "nodes", nodes } })), CommandError);
     }
 }
+
+TEST_CASE ("a component saved before version 19 keeps the times its ADSRs are modulated to", "[component][saved]")
+{
+    Edited edited;
+    const auto adsr = edited.add (nodetype::adsr, edited.box);
+    const auto saved = projectfile::savedComponentVar (*edited.track().findNode (edited.box));
+    const auto slotsOf = [adsr] (const juce::var& json)
+    { return json["graph"]["nodes"][juce::Identifier (juce::String (adsr))]["modulations"]; };
+    saved["graph"]["nodes"][juce::Identifier (juce::String (adsr))].getDynamicObject()->setProperty (
+        "modulations",
+        makeObject ({ { "2", makeObject ({ { "param", "decayMs" }, { "depth", 0.5 }, { "active", true } }) } }));
+
+    // This version's stays as it is.
+    const auto current = projectfile::migrateSavedComponent (saved);
+    CHECK_FALSE (current.hasProperty ("version"));
+    CHECK_THAT (static_cast<double> (slotsOf (current)["2"]["depth"]), WithinAbs (0.5, 1e-9));
+
+    // An older one, which didn't say its version, is scaled to the longer range: 10 s is 76.7 % along a minute's.
+    saved.getDynamicObject()->removeProperty ("version");
+    const auto older = projectfile::migrateSavedComponent (saved);
+    CHECK_THAT (static_cast<double> (slotsOf (older)["2"]["depth"]), WithinAbs (0.5 * 0.7669, 1e-4));
+}

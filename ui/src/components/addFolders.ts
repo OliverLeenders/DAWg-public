@@ -159,6 +159,7 @@ export const PATCH_FOLDERS: Record<string, FolderKey[]> = {
   flanger: ['builtin', 'modulation'],
   'plucked-string': ['builtin', 'synth'],
   'two-operator-fm': ['builtin', 'synth'],
+  'fm-electric-piano': ['builtin', 'synth'],
   'multiband-compressor': ['builtin', 'dynamics'],
   'mid-side': ['builtin', 'utility', 'spatial'],
 };

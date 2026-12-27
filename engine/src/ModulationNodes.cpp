@@ -75,11 +75,15 @@ const NodeDescriptor lfoDescriptor { nodetype::lfo, "LFO", modulationSourceInput
 // percentages across that rectangle; 50 % and 50 % is a straight line. Delay waits before the attack, Hold stays at the
 // top before the decay, and Loop goes back from the end of the decay to the attack while the gate is held
 // (docs/design/voice-instrument-roadmap.md, B6).
-constexpr std::array<ParamInfo, 13> adsrParams { {
+//
+// Decay and Release reach a minute, for strings and keys that ring on (docs/design/modulation.md, M9). Their middle keeps
+// the knob's curve below 10 s what it was when they ended there, so version 18 projects convert exactly
+// (migrateVersion18Times).
+constexpr std::array<ParamInfo, 14> adsrParams { {
     { "attackMs", "Attack", 0.0f, 10000.0f, 5.0f, ParamKind::continuous, "ms", 100.0f },
-    { "decayMs", "Decay", 0.0f, 10000.0f, 100.0f, ParamKind::continuous, "ms", 500.0f },
+    { "decayMs", "Decay", 0.0f, 60000.0f, 100.0f, ParamKind::continuous, "ms", 1263.5f },
     { "sustain", "Sustain", 0.0f, 100.0f, 70.0f, ParamKind::continuous, "%" },
-    { "releaseMs", "Release", 0.0f, 10000.0f, 200.0f, ParamKind::continuous, "ms", 500.0f },
+    { "releaseMs", "Release", 0.0f, 60000.0f, 200.0f, ParamKind::continuous, "ms", 1263.5f },
     { "attackHandleTime", "Attack handle time", 0.0f, 100.0f, 50.0f, ParamKind::continuous, "%" },
     { "attackHandleLevel", "Attack handle level", 0.0f, 100.0f, 50.0f, ParamKind::continuous, "%" },
     { "decayHandleTime", "Decay handle time", 0.0f, 100.0f, 50.0f, ParamKind::continuous, "%" },
@@ -89,6 +93,7 @@ constexpr std::array<ParamInfo, 13> adsrParams { {
     { "delayMs", "Delay", 0.0f, 10000.0f, 0.0f, ParamKind::continuous, "ms", 500.0f },
     { "holdMs", "Hold", 0.0f, 10000.0f, 0.0f, ParamKind::continuous, "ms", 500.0f },
     { "loop", "Loop", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
+    { "constantRate", "Constant-rate release", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
 } };
 
 enum AdsrParam : size_t
@@ -106,6 +111,7 @@ enum AdsrParam : size_t
     delayParam,
     holdParam,
     loopParam,
+    constantRateParam,
 };
 
 // An ADSR segment's handle (dawg/EnvelopeHandle.h).
@@ -523,6 +529,7 @@ public:
                       stepPerSample (1.0f, releaseMs, m_sampleRate),
                       sustain,
                       params().get (loopParam) >= toggleThreshold,
+                      params().get (constantRateParam) >= toggleThreshold,
                       adsrHandle (params(), attackHandleTimeParam, attackHandleLevelParam),
                       adsrHandle (params(), decayHandleTimeParam, decayHandleLevelParam),
                       adsrHandle (params(), releaseHandleTimeParam, releaseHandleLevelParam) };
@@ -587,6 +594,7 @@ private:
         float release = 1.0f;
         float sustain = 1.0f;
         bool loop = false;
+        bool constantRate = false;
         AdsrHandle attackHandle;
         AdsrHandle decayHandle;
         AdsrHandle releaseHandle;
@@ -702,7 +710,10 @@ private:
                 break;
 
             case Stage::release:
-                m_progress += steps.release;
+                // At a constant rate (M9), Release is the time of a fall from the top, so one from a lower level is
+                // shorter in proportion.
+                m_progress +=
+                    steps.constantRate && m_releaseFrom > 0.0f ? steps.release / m_releaseFrom : steps.release;
 
                 if (m_progress >= 1.0f)
                 {

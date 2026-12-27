@@ -493,6 +493,39 @@ TEST_CASE ("Feedback adds harmonics to a sine without moving its pitch", "[oscil
     CHECK_THAT (frequencyOf (std::vector (rich.begin() + 4800, rich.end())), WithinAbs (440.0, 2.0));
 }
 
+TEST_CASE ("Feedback that follows the Level falls with it", "[oscillator][dsp][fm]")
+{
+    // What the second harmonic is of the first, which the Level alone doesn't change.
+    constexpr int count = 24000;
+    const auto brightness = [] (float level, float feedback, float follows, int unison)
+    {
+        Oscillator osc ({ { "position", 0.0f },
+                          { "level", level },
+                          { "pitch", pitchOf (440.0) },
+                          { "feedback", feedback },
+                          { "feedbackLevel", follows },
+                          { "unison", static_cast<float> (unison) },
+                          { "detune", 0.0f } });
+        const auto out = osc.render (count).left();
+        return powerAt (out, 880.0) / powerAt (out, 440.0);
+    };
+
+    for (const auto unison : { 1, 4 })
+    {
+        INFO ("unison " << unison);
+        const auto loud = brightness (0.0f, 50.0f, 0.0f, unison);
+
+        // At 0 dB it makes no difference, and by default the Level makes none.
+        CHECK_THAT (brightness (0.0f, 50.0f, 1.0f, unison) / loud, WithinAbs (1.0, 1e-3));
+        CHECK_THAT (brightness (-20.0f, 50.0f, 0.0f, unison) / loud, WithinAbs (1.0, 1e-3));
+
+        // 20 dB down, a Feedback of 50 % is one of 5 %.
+        const auto followed = brightness (-20.0f, 50.0f, 1.0f, unison);
+        CHECK (followed < 0.1 * loud);
+        CHECK_THAT (followed / brightness (0.0f, 5.0f, 0.0f, unison), WithinAbs (1.0, 1e-2));
+    }
+}
+
 TEST_CASE ("Sync restarts the oscillator at each rising zero crossing", "[oscillator][dsp][sync]")
 {
     // A 700 Hz saw synced to 480 Hz (a period of exactly 100 samples) repeats every 100 samples.

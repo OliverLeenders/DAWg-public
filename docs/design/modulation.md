@@ -152,6 +152,15 @@ curve handles follow once per block. A longer attack for harder notes is Note Ex
 positive depth, a shorter one a negative depth. An ADSR with such modulation that drives a CLAP plugin's parameter runs
 once for the track rather than per note (clap-hosting.md, C10), as its sources do.
 
+**(M9) Long and constant-rate releases (2026-12-27).** Decay and Release reach a minute, not 10 s: a low note of an
+electric piano takes that long to fade, and Pitch on the Decay lengthens it further. The knobs' middle moved to 1.26 s,
+which keeps their curve below 10 s what it was, so 10 s now lies 76.7 % of the way along. Project format 19 scales the
+modulation depths, automation lanes and parameter links on the two by that, and the depths in saved components, so they
+reach the same times. Two things differ: modulation that was stopped by the end at 10 s goes on past it, and a MIDI
+controller sweeps the whole minute. **Rate** (`constantRate`, off by default) makes the release fall at a constant rate:
+Release is then the time of a fall from the top, and one from a lower level takes its share of it, as FM synths' and many
+analogue envelopes do. With its handle bent, the whole bend is played in the shorter time.
+
 ## 3. Limits
 
 * Block rate: apart from the parameters that read the per-sample values (the filter's cutoff, the gain, and the

@@ -65,7 +65,7 @@ void MainComponent::registerComponentHandlers()
                      if (! json.isObject())
                          throw std::runtime_error ("That saved component is damaged");
 
-                     return json;
+                     return projectfile::migrateSavedComponent (json);
                  });
 
     // Saves a component under its name, replacing one of the same name, with its plugins' latest state.

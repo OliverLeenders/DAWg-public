@@ -25,7 +25,7 @@ inline constexpr const char* formatName = "dawg-project";
 /**
     The format version written by write().
 */
-inline constexpr int version = 18;
+inline constexpr int version = 19;
 
 /**
     The oldest format version read() opens; older files are refused.
@@ -174,6 +174,14 @@ using StateSource = std::function<std::shared_ptr<const juce::MemoryBlock> (cons
     @return      The JSON.
 */
 [[nodiscard]] juce::var savedComponentVar (const GraphNode& node);
+
+/**
+    Brings a component saved for reuse (savedComponentVar()) by an older version of DAWg up to date.
+
+    @param json  The saved component.
+    @return      Its JSON as componentFromVar() reads it now.
+*/
+[[nodiscard]] juce::var migrateSavedComponent (const juce::var& json);
 
 /**
     Applies the fields a var holds to a sample zone, each kept in its range. Its id and file are the caller's.

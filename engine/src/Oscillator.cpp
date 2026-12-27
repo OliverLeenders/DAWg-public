@@ -32,7 +32,8 @@
 // decimates with half-band filters, as the Filter does (A8). Noise is a node of its own (Noise.cpp).
 //
 // Two audio inputs (C2, C3): FM moves the phase each copy is read at by the input times FM amount, which is linear
-// through-zero FM as FM synths do it (phase modulation), and Feedback does the same with the copy's own last output.
+// through-zero FM as FM synths do it (phase modulation), and Feedback does the same with the copy's own last output,
+// before the Level or, when it follows the Level, after it, as FM synths' operators do.
 // A rising zero crossing on Sync restarts every copy at its start phase, with a polyBLEP correction for the step it
 // makes. Once either input carries a signal, or Feedback is up, the copies render at least at 2x until the next reset.
 //
@@ -60,7 +61,7 @@ constexpr std::array<const char*, 5> frameSizeChoices { "256", "512", "1024", "2
 constexpr std::array<const char*, 3> qualityChoices { "1x", "2x", "4x" };
 
 // Position starts on Basic shapes' saw: its frames 0, 21, 42 and 63 of 64 are the pure sine, triangle, saw and square.
-constexpr std::array<ParamInfo, 20> oscillatorParams { {
+constexpr std::array<ParamInfo, 21> oscillatorParams { {
     { "table", "Table", 0.0f, static_cast<float> (tableChoices.size() - 1), 0.0f, ParamKind::choice, "", 0.0f,
       tableChoices },
     // Pitch spans pitchSignalRange so the note's pitch signal lands on it one to one (Modulation.h): far too wide to
@@ -84,6 +85,7 @@ constexpr std::array<ParamInfo, 20> oscillatorParams { {
     { "feedback", "Feedback", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "fold", "Fold", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "phaseDistortion", "Phase distortion", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
+    { "feedbackLevel", "Feedback follows Level", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
 } };
 
 enum OscillatorParam : size_t
@@ -108,6 +110,7 @@ enum OscillatorParam : size_t
     feedbackParam,
     foldParam,
     phaseDistortionParam,
+    feedbackLevelParam,
 };
 
 // The phase offset, in cycles, that an FM input of 1 at 100 % moves a copy by (a modulation index of 4 pi), and that
@@ -827,6 +830,10 @@ private:
         Recent pitch;
         auto framesPosition = -1.0;
 
+        const auto feedbackFollows = params().get (feedbackLevelParam) >= toggleThreshold;
+        Recent level;
+        auto levelGain = 1.0;
+
         for (int s = 0; s < numSamples; ++s)
         {
             const auto pitchValue = valueAt (signals.pitch, s, fixed.pitch);
@@ -856,7 +863,17 @@ private:
                     copies.frames[i] = framesOf (shape, copies.levels[i]);
             }
 
-            const auto depths = depthsAt (signals, fixed, s);
+            auto depths = depthsAt (signals, fixed, s);
+
+            if (feedbackFollows)
+            {
+                const auto levelDb = valueAt (signals.level, s, fixed.level);
+
+                if (level.changed (levelDb, 0.0f))
+                    levelGain = static_cast<double> (dbToGain (levelDb));
+
+                depths.feedback *= levelGain;
+            }
 
             // The FM input, at this rate: a straight line from the last base-rate sample to this one.
             const auto fmFrom = lastFm;

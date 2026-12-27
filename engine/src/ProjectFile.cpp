@@ -4,6 +4,7 @@
 #include "dawg/DrumSynth.h"
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
+#include "dawg/ParamLinks.h"
 #include "dawg/Sampler.h"
 #include "dawg/Scales.h"
 #include "dawg/VarUtils.h"
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <string_view>
 #include <utility>
 
 namespace dawg::projectfile
@@ -1403,6 +1405,214 @@ void migrateVersion17Graph (const juce::var& graph)
     return result;
 }
 
+// The ADSR's Decay and Release in version 18, which ended at 10 s instead of a minute.
+constexpr std::array<ParamInfo, 2> version18EnvelopeTimes { {
+    { "decayMs", "Decay", 0.0f, 10000.0f, 100.0f, ParamKind::continuous, "ms", 500.0f },
+    { "releaseMs", "Release", 0.0f, 10000.0f, 200.0f, ParamKind::continuous, "ms", 500.0f },
+} };
+
+[[nodiscard]] const ParamInfo* version18EnvelopeTime (const juce::String& param) noexcept
+{
+    const auto found =
+        std::ranges::find_if (version18EnvelopeTimes, [&param] (const ParamInfo& p) { return param == p.id; });
+    return found != version18EnvelopeTimes.end() ? &*found : nullptr;
+}
+
+// A built-in node type's parameter as it is now, or nullptr.
+[[nodiscard]] const ParamInfo* currentParam (const juce::String& type, const juce::String& param)
+{
+    const auto* descriptor = NodeRegistry::builtin().find (type);
+    const auto index = descriptor != nullptr ? descriptor->indexOfParam (param) : -1;
+    return index >= 0 ? &descriptor->params[static_cast<size_t> (index)] : nullptr;
+}
+
+// How far along version 19's range the end of version 18's lies. The curve below it is the same, so every normalised
+// value and depth scales by this.
+[[nodiscard]] double version18TimeScale (const ParamInfo& old)
+{
+    return paramToNormalised (*currentParam (nodetype::adsr, old.id), old.maxValue);
+}
+
+// Scales the modulation depths on a graph's Decays and Releases, and in the voice graphs and components in it, and
+// notes every node's type by its id.
+void migrateVersion18Graph (const juce::var& graph, std::map<juce::int64, juce::String>& types)
+{
+    const auto* nodes = graph["nodes"].getDynamicObject();
+
+    if (nodes == nullptr)
+        return;
+
+    for (const auto& property : nodes->getProperties())
+    {
+        const auto& node = property.value;
+        const auto type = node["type"].toString();
+        types[static_cast<juce::int64> (node["id"])] = type;
+
+        if (const auto* slots = node["modulations"].getDynamicObject(); slots != nullptr && type == nodetype::adsr)
+            for (const auto& slot : slots->getProperties())
+                if (auto* fields = slot.value.getDynamicObject())
+                    if (const auto* old = version18EnvelopeTime (fields->getProperty ("param").toString()))
+                        fields->setProperty ("depth", version18TimeScale (*old)
+                                                          * static_cast<double> (fields->getProperty ("depth")));
+
+        migrateVersion18Graph (node["voice"], types);
+        migrateVersion18Graph (node["component"]["graph"], types);
+    }
+}
+
+// Scales the points of a track's lanes on Decays and Releases. Free handles are relative to their segment, so they stay.
+void migrateVersion18Lanes (const juce::var& track, const std::map<juce::int64, juce::String>& types)
+{
+    const auto* lanes = track["automation"].getDynamicObject();
+
+    if (lanes == nullptr)
+        return;
+
+    for (const auto& lane : lanes->getProperties())
+    {
+        const auto type = types.find (static_cast<juce::int64> (lane.value["nodeId"]));
+        const auto* old = version18EnvelopeTime (lane.value["param"].toString());
+
+        if (lane.value["kind"].toString() != "node" || type == types.end() || type->second != nodetype::adsr
+            || old == nullptr)
+            continue;
+
+        if (auto* points = lane.value["points"].getArray())
+            for (auto& point : *points)
+                if (auto* fields = point.getArray(); fields != nullptr && fields->size() > 1)
+                    fields->set (1, version18TimeScale (*old) * static_cast<double> ((*fields)[1]));
+    }
+}
+
+// One end of a version 18 link: how much its normalised values scale by, and its parameter now, or nullptr for a
+// plugin's.
+struct Version18LinkEnd
+{
+    double scale = 1.0;
+    const ParamInfo* info = nullptr;
+};
+
+[[nodiscard]] Version18LinkEnd version18LinkEnd (const juce::var& address,
+                                                 const std::map<juce::int64, juce::String>& types)
+{
+    const auto type = types.find (static_cast<juce::int64> (address["nodeId"]));
+
+    if (type == types.end())
+        return {};
+
+    const auto param = address["param"].toString();
+    const auto* old = type->second == nodetype::adsr ? version18EnvelopeTime (param) : nullptr;
+    return { old != nullptr ? version18TimeScale (*old) : 1.0, currentParam (type->second, param) };
+}
+
+// Keeps a link to or from a Decay or Release mapping the same values. One that works in ms goes on as it is, around the
+// middle of the old range if it had none of its own. One in normalised terms becomes a range over the part of the old
+// range where its line lies in the target's, which is what clamping made it play.
+void migrateVersion18Link (const juce::var& link, const std::map<juce::int64, juce::String>& types)
+{
+    const auto source = version18LinkEnd (link["source"], types);
+    const auto target = version18LinkEnd (link["target"], types);
+    auto* mapping = link["mapping"].getDynamicObject();
+
+    if (mapping == nullptr || (source.scale >= 1.0 && target.scale >= 1.0))
+        return;
+
+    const auto kind = mapping->getProperty ("kind").toString();
+
+    if (kind == "range")
+    {
+        for (const auto* id : { "inMin", "inMax" })
+            mapping->setProperty (id,
+                                  source.scale * paramOr (*mapping, id, id == std::string_view ("inMax") ? 1.0 : 0.0));
+
+        for (const auto* id : { "outMin", "outMax" })
+            mapping->setProperty (id,
+                                  target.scale * paramOr (*mapping, id, id == std::string_view ("outMax") ? 1.0 : 0.0));
+
+        return;
+    }
+
+    const auto turns = kind == "inverted" || kind == "scaled";
+
+    if (linkDomain (source.info, target.info) != LinkDomain::normalised)
+    {
+        if (turns && source.scale < 1.0 && ! mapping->hasProperty ("centre"))
+            mapping->setProperty ("centre", static_cast<double> (version18EnvelopeTimes[0].maxValue) / 2.0);
+
+        return;
+    }
+
+    // The link as a line, y = slope x + offset.
+    const auto amount = paramOr (*mapping, "amount", kind == "scaled" ? 1.0 : 0.0);
+    auto slope = 1.0;
+    auto offset = 0.0;
+
+    if (turns)
+    {
+        slope = kind == "scaled" ? amount : -1.0;
+        offset = paramOr (*mapping, "centre", 0.5) * (1.0 - slope);
+    }
+    else if (kind == "offset")
+    {
+        offset = amount;
+    }
+
+    auto from = 0.0;
+    auto to = 1.0;
+
+    if (std::abs (slope) > 1.0e-9)
+    {
+        const auto atBottom = std::clamp (-offset / slope, 0.0, 1.0);
+        const auto atTop = std::clamp ((1.0 - offset) / slope, 0.0, 1.0);
+
+        // A line that never enters the range stays at its nearer end throughout.
+        if (std::abs (atTop - atBottom) > 1.0e-9)
+        {
+            from = std::min (atBottom, atTop);
+            to = std::max (atBottom, atTop);
+        }
+    }
+
+    const auto at = [&] (double x) { return target.scale * std::clamp (slope * x + offset, 0.0, 1.0); };
+    auto range = newObject();
+    range->setProperty ("kind", "range");
+    range->setProperty ("inMin", source.scale * from);
+    range->setProperty ("inMax", source.scale * to);
+    range->setProperty ("outMin", at (from));
+    range->setProperty ("outMax", at (to));
+    link.getDynamicObject()->setProperty ("mapping", juce::var (range.get()));
+}
+
+// Version 18 -> 19: the ADSR's Decay and Release reach a minute (docs/design/modulation.md, M9). The times stay; the
+// depths, lanes and links that aim at them are scaled to the longer range.
+[[nodiscard]] juce::var migrate18To19 (const juce::var& json)
+{
+    const auto model = json["project"].clone();
+    std::map<juce::int64, juce::String> types;
+    std::vector<juce::var> tracks;
+
+    if (const auto* all = model["tracks"].getDynamicObject())
+        for (const auto& property : all->getProperties())
+            tracks.push_back (property.value);
+
+    tracks.push_back (model["master"]);
+
+    for (const auto& track : tracks)
+        migrateVersion18Graph (track["graph"], types);
+
+    for (const auto& track : tracks)
+        migrateVersion18Lanes (track, types);
+
+    if (const auto* links = model["links"].getArray())
+        for (const auto& link : *links)
+            migrateVersion18Link (link, types);
+
+    auto result = json.clone();
+    result.getDynamicObject()->setProperty ("version", 19);
+    result.getDynamicObject()->setProperty ("project", model);
+    return result;
+}
+
 [[nodiscard]] TempoMap tempoMapFromVar (const juce::var& points, const juce::var& signatures)
 {
     if (points.getArray() == nullptr || points.getArray()->isEmpty())
@@ -1477,6 +1687,9 @@ juce::var migrate (const juce::var& json)
 
     if (static_cast<int> (result["version"]) == 17)
         result = migrate17To18 (result);
+
+    if (static_cast<int> (result["version"]) == 18)
+        result = migrate18To19 (result);
 
     return result;
 }
@@ -1694,6 +1907,7 @@ std::vector<DrumPad> drumPadsFromVar (const juce::var& value)
 juce::var savedComponentVar (const GraphNode& node)
 {
     auto json = componentToVar (node);
+    json.getDynamicObject()->setProperty ("version", version);
 
     if (node.component != nullptr)
         forEachNode (node.component->graph,
@@ -1707,6 +1921,23 @@ juce::var savedComponentVar (const GraphNode& node)
                      });
 
     return json;
+}
+
+juce::var migrateSavedComponent (const juce::var& json)
+{
+    auto result = json.clone();
+
+    // Files before version 19 don't say which they are.
+    if (! result.hasProperty ("version"))
+    {
+        std::map<juce::int64, juce::String> types;
+        migrateVersion18Graph (result["graph"], types);
+    }
+
+    if (auto* object = result.getDynamicObject())
+        object->removeProperty ("version");
+
+    return result;
 }
 
 int macroOf (const juce::var& fields)

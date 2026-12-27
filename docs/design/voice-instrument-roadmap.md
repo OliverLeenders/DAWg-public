@@ -279,6 +279,12 @@ and a port, which need no migration: a missing parameter takes its default.
    the frames it reads only when its level or the Position changes, so the plain path is faster than polyBLEP was;
    with FM, Sync or shaping the copies' phases still move in the lanes, but the table is read one copy at a time,
    which leaves Unison 8 with Fold at 4× about 25 % dearer (section 7).
+9. **(C9) FM operators** (2026-12-27). **Feedback follows Level** (`feedbackLevel`, off by default) scales the Feedback by
+   the Level's gain at every sample, so an operator loses its edge as it decays or is played softly, as a DX7's does.
+   With it and the ADSR's longer, constant-rate falls (modulation.md, M9) the **FM Electric Piano** patch
+   (`graph/patches.ts`) builds the DX7's "E.PIANO 1" from six oscillators: its operator values, turned into this
+   oscillator's units. Its levels fall in dB, so each envelope is an ADSR falling to 0, through a Curve into the Level.
+   It has been compared with a rendering computed from the DX7's published tables, not with the instrument itself.
 
 ### Phase D: voice handling (on A6)
 

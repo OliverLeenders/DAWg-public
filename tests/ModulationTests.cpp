@@ -527,6 +527,55 @@ TEST_CASE ("the ADSR's handles bend its segments", "[modulation][dsp]")
     CHECK (left[1439] > 0.4f);
 }
 
+TEST_CASE ("the ADSR's constant-rate release takes its share of the time from a lower level", "[modulation][dsp]")
+{
+    // A release of 10 ms (480 samples) from a sustain of 25 %, checked 60 samples in: an eighth of the time by default,
+    // half of it at a constant rate.
+    const auto released = [] (float constantRate)
+    {
+        SourceHarness adsr { nodetype::adsr };
+        setParam (*adsr.node, "attackMs", 0.0f);
+        setParam (*adsr.node, "decayMs", 0.0f);
+        setParam (*adsr.node, "sustain", 25.0f);
+        setParam (*adsr.node, "releaseMs", 10.0f);
+        setParam (*adsr.node, "constantRate", constantRate);
+        adsr.node->prepare (SourceHarness::directSpec);
+
+        EventBuffer events;
+        REQUIRE (events.add ({ 0, NoteEventType::noteOn, 1, nullptr }));
+        REQUIRE (events.add ({ 100, NoteEventType::noteOff, 1, nullptr }));
+
+        std::vector<float> left (1000);
+        std::vector<float> right (1000);
+        processSource (*adsr.node, left, right, transportAt (0.0, 1000), &events, nullptr);
+        return left;
+    };
+
+    const auto fixedTime = released (0.0f);
+    const auto constantRate = released (1.0f);
+    CHECK_THAT (fixedTime[159], WithinAbs (0.25 * 7.0 / 8.0, 1e-3));
+    CHECK_THAT (constantRate[159], WithinAbs (0.125, 1e-3));
+    CHECK (fixedTime[300] > 0.1f);
+    CHECK_THAT (constantRate[300], WithinAbs (0.0, 1e-6));
+}
+
+TEST_CASE ("the ADSR's decay reaches a minute", "[modulation][dsp]")
+{
+    SourceHarness adsr { nodetype::adsr };
+    setParam (*adsr.node, "attackMs", 0.0f);
+    setParam (*adsr.node, "decayMs", 60000.0f);
+    setParam (*adsr.node, "sustain", 0.0f);
+    adsr.node->prepare (SourceHarness::directSpec);
+
+    EventBuffer events;
+    REQUIRE (events.add ({ 0, NoteEventType::noteOn, 1, nullptr }));
+
+    std::vector<float> left (48000);
+    std::vector<float> right (48000);
+    processSource (*adsr.node, left, right, transportAt (0.0, 48000), &events, nullptr);
+    CHECK_THAT (left.back(), WithinAbs (59.0 / 60.0, 1e-3));
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Applying modulation
 

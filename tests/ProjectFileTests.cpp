@@ -1,5 +1,6 @@
 #include "TestUtils.h"
 #include "dawg/NodeRegistry.h"
+#include "dawg/ParamLinks.h"
 #include "dawg/ProjectFile.h"
 #include "dawg/Session.h"
 
@@ -334,6 +335,120 @@ TEST_CASE ("version 9 gain slots on the gain in dB move to the amplitude", "[fil
     REQUIRE (slots.contains (1));
     CHECK (slots.at (1).param == "amplitude");
     CHECK_THAT (slots.at (1).depth, WithinAbs (0.3, 1e-9));
+}
+
+TEST_CASE ("version 18 modulation, lanes and links of an ADSR's Decay and Release keep their times",
+           "[file][modulation]")
+{
+    // The Decay in version 18, which ended at 10 s, and in this one.
+    constexpr ParamInfo old { "decayMs", "Decay", 0.0f, 10000.0f, 100.0f, ParamKind::continuous, "ms", 500.0f };
+    const auto& registry = NodeRegistry::builtin();
+    const auto infoOf = [&registry] (const char* type, const char* param) -> const ParamInfo&
+    {
+        const auto* descriptor = registry.find (type);
+        return descriptor->params[static_cast<size_t> (descriptor->indexOfParam (param))];
+    };
+    const auto& now = infoOf (nodetype::adsr, "decayMs");
+
+    auto project = apply ({}, "addTrack", {});
+    const auto trackId = project.tracks[0]->id;
+    const auto add = [&] (const char* type)
+    {
+        project = apply (project, "addNode", { { "trackId", trackId }, { "type", type } });
+        return project.tracks[0]->graph.nodes.back().id;
+    };
+    const auto address = [&] (ObjectId node, const char* param)
+    { return makeObject ({ { "trackId", trackId }, { "nodeId", node }, { "param", param } }); };
+
+    const auto adsr = add (nodetype::adsr);
+    project = apply (project, "addAutomationLane",
+                     { { "trackId", trackId },
+                       { "target", makeObject ({ { "kind", "node" }, { "nodeId", adsr }, { "param", "decayMs" } }) } });
+
+    // Every kind of link from a Decay to a percentage, back, to another Decay, and to a time that kept its range.
+    const std::array mappings {
+        makeObject ({ { "kind", "identity" } }),
+        makeObject ({ { "kind", "inverted" } }),
+        makeObject ({ { "kind", "offset" }, { "amount", 0.25 } }),
+        makeObject ({ { "kind", "scaled" }, { "amount", 2.0 } }),
+        makeObject ({ { "kind", "scaled" }, { "amount", -0.5 }, { "centre", 0.3 } }),
+        makeObject ({ { "kind", "range" }, { "inMin", 0.2 }, { "inMax", 0.9 }, { "outMin", 1.0 }, { "outMax", 0.1 } }),
+    };
+    const std::array<std::pair<const char*, const char*>, 4> ends {
+        { { "decayMs", "sustain" }, { "sustain", "decayMs" }, { "decayMs", "decayMs" }, { "decayMs", "attackMs" } }
+    };
+
+    for (const auto& [from, to] : ends)
+        for (const auto& mapping : mappings)
+        {
+            const auto source = add (nodetype::adsr);
+            const auto target = add (nodetype::adsr);
+            project = apply (
+                project, "addLink",
+                { { "source", address (source, from) }, { "target", address (target, to) }, { "mapping", mapping } });
+        }
+
+    // As a version 18 file: a slot on the Decay, and a lane with a point halfway up.
+    auto json = toVar (project);
+    const auto track = json["tracks"][juce::Identifier (juce::String (trackId))];
+    track["graph"]["nodes"][juce::Identifier (juce::String (adsr))].getDynamicObject()->setProperty (
+        "modulations",
+        makeObject ({ { "2", makeObject ({ { "param", "decayMs" }, { "depth", -0.5 }, { "active", true } }) },
+                      { "3", makeObject ({ { "param", "sustain" }, { "depth", 0.4 }, { "active", true } }) } }));
+    track["automation"].getDynamicObject()->getProperties().getValueAt (0).getDynamicObject()->setProperty (
+        "points", array ({ array ({ 0, 0.5, 0, 0.0 }), array ({ ticksPerBeat, 1.0, 0, 0.0 }) }));
+
+    const auto migrated = projectfile::migrate (makeObject ({ { "format", projectfile::formatName },
+                                                              { "version", 18 },
+                                                              { "nextId", project.nextId },
+                                                              { "project", json } }));
+    CHECK (static_cast<int> (migrated["version"]) == projectfile::version);
+
+    const auto loaded = projectfile::fromVar (migrated, [] (const juce::String&) { return nullptr; }).project;
+    const auto& slots = loaded.tracks[0]->findNode (adsr)->modulations;
+
+    for (const auto base : { 40.0f, 700.0f, 9000.0f })
+    {
+        INFO ("base " << base);
+        const auto before = modulatedParamValue (old, base, -0.5f);
+        // Within a thousandth of the time; from 40 ms the slot goes down to 0 in both.
+        CHECK_THAT (modulatedParamValue (now, base, static_cast<float> (slots.at (2).depth)),
+                    WithinAbs (before, 1e-3 * static_cast<double> (before) + 1e-6));
+    }
+
+    CHECK_THAT (slots.at (3).depth, WithinAbs (0.4, 1e-9)); // another parameter's stays
+
+    REQUIRE (loaded.tracks[0]->automation.size() == 1);
+    const auto& points = loaded.tracks[0]->automation[0].points;
+    REQUIRE (points.size() == 2);
+    CHECK_THAT (paramFromNormalised (now, points[0].value), WithinAbs (500.0, 0.5));
+    CHECK_THAT (paramFromNormalised (now, points[1].value), WithinAbs (10000.0, 1.0));
+
+    // The links map what they did, over the whole of the old range.
+    REQUIRE (loaded.links.size() == project.links.size());
+    const auto oldInfo = [&] (const juce::String& param) -> const ParamInfo&
+    { return param == "decayMs" ? old : infoOf (nodetype::adsr, param.toRawUTF8()); };
+
+    for (size_t i = 0; i < loaded.links.size(); ++i)
+    {
+        const auto& before = project.links[i];
+        const auto& after = loaded.links[i];
+        const auto& oldSource = oldInfo (before.source.param);
+        const auto& oldTarget = oldInfo (before.target.param);
+
+        for (auto position = 0.0; position <= 1.0; position += 0.125)
+        {
+            const auto value = paramFromNormalised (oldSource, position);
+            INFO ("link " << i << " at " << value);
+            // Between two times a link isn't clamped to the old range any more.
+            const auto expected = mapLinkValue (before.mapping, &oldSource, &oldTarget, value);
+            const auto mapped =
+                std::min (mapLinkValue (after.mapping, &infoOf (nodetype::adsr, after.source.param.toRawUTF8()),
+                                        &infoOf (nodetype::adsr, after.target.param.toRawUTF8()), value),
+                          oldTarget.maxValue);
+            CHECK_THAT (mapped, WithinAbs (expected, 1.0e-3 * static_cast<double> (oldTarget.maxValue)));
+        }
+    }
 }
 
 TEST_CASE ("the file is a zip with project.json and one entry per plugin state", "[file]")

@@ -33,7 +33,7 @@ import { WavetableLandscape } from './WavetableLandscape';
 //
 // The controls in sections by what they do: Pitch a knob, where the note's pitch and other modulation land, then the
 // Transpose and Fine offsets as fields to type or drag; the unison voices with their detune and spread; FM amount and Feedback (C2), which set how far
-// the FM input and the oscillator's own output move its phase (the FM and Sync inputs themselves are cabled in the
+// the FM input and the oscillator's own output move its phase, Follow making the Feedback fall with the Level (the FM and Sync inputs themselves are cabled in the
 // graph, C2, C3); Fold and Phase distortion (C7); the level and the Quality (2x or 4x oversampling, A8); the start
 // phase; the seed of the random phases, the same for a note on every play unless they're new per play
 // (docs/design/voice-instrument-roadmap.md, A3). What doesn't apply (Position on the one drawn cycle, the frame size
@@ -80,6 +80,13 @@ export function OscillatorPanel({ track, node, info }: PanelProps) {
         <Section label="FM · Shape">
           {knob('fmAmount', 'FM')}
           {knob('feedback')}
+          <SlotToggle
+            track={track}
+            node={node}
+            param={param('feedbackLevel')}
+            label="Follow"
+            hint="Feedback follows the Level, as an FM synth’s operator does"
+          />
           {knob('fold')}
           {knob('phaseDistortion', 'Distort')}
         </Section>

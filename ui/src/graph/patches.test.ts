@@ -54,4 +54,25 @@ describe('factory patches', () => {
     expect(types).toContain(NODE_TYPES.voiceInput);
     expect(types).toContain(NODE_TYPES.voiceOutput);
   });
+
+  it('cable every slot of a voice graph, and join only nodes that are there', () => {
+    interface Voice {
+      nodes: Record<string, { id: number; modulations: Record<string, unknown> }>;
+      connections: Record<string, Connection>;
+    }
+    const voices = PATCHES.flatMap((p) => p.nodes.flatMap((n) => (n.voice ? [n.voice as unknown as Voice] : [])));
+    expect(voices.length).toBeGreaterThanOrEqual(3);
+    for (const voice of voices) {
+      const cables = Object.values(voice.connections);
+      for (const c of cables) {
+        expect(voice.nodes[String(c.fromNode)]).toBeDefined();
+        expect(voice.nodes[String(c.toNode)]).toBeDefined();
+      }
+      for (const node of Object.values(voice.nodes)) {
+        for (const port of Object.keys(node.modulations)) {
+          expect(cables.filter((c) => c.toNode === node.id && c.toPort === Number(port)), `${node.id}:${port}`).toHaveLength(1);
+        }
+      }
+    }
+  });
 });
