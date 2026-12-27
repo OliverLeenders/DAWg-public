@@ -752,7 +752,7 @@ TEST_CASE ("a glide between held notes isn't taken over by a separate note after
 TEST_CASE ("a stolen voice keeps its place in the unison while it fades", "[voice][engine][modes]")
 {
     // Three copies in four voices, then three more: the first note's voices are taken by copies panned elsewhere.
-    const auto play = [] (std::vector<juce::var> notes)
+    const auto play = [] (const std::vector<juce::var>& notes)
     {
         VoiceRig rig ({});
 

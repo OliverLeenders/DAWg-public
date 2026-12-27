@@ -350,7 +350,8 @@ using FaustFactory = llvm_dsp_factory;
         std::ranges::transform (values, registers.begin(), [] (int x) { return static_cast<unsigned int> (x); });
     }
   #else
-    std::ignore = __get_cpuid_count (leaf, 0, &registers[0], &registers[1], &registers[2], &registers[3]);
+    auto& [eax, ebx, ecx, edx] = registers;
+    std::ignore = __get_cpuid_count (leaf, 0, &eax, &ebx, &ecx, &edx);
   #endif
     return registers;
 }
