@@ -176,6 +176,9 @@ synchronous, such as parameter text and `getStateInformation`, wait on the messa
 it passes, so a hung plugin can't freeze the UI for long. `prepare` is asynchronous as far as the engine is concerned: the node
 stays in its loading state until the helper answers.
 
+A latency the helper reports is kept in an atomic, and only the listeners hear of it on the pipe thread. JUCE's own latency is a
+plain int, so the message thread alone writes it, through `RemoteInstance::updateLatency`.
+
 ## 5. Editors
 
 **(O7) The editor window belongs to the helper, as a window of its own.** Today's editors are top-level windows already, so the

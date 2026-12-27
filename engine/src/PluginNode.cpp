@@ -3,6 +3,7 @@
 #include "dawg/AllocationGuard.h"
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
+#include "dawg/RemotePlugin.h"
 #include "dawg/VarUtils.h"
 
 #include <algorithm>
@@ -12,6 +13,15 @@ namespace dawg
 
 namespace
 {
+// The processor's latency, for one in a helper process what the helper last reported. Message thread.
+[[nodiscard]] int latencyOf (juce::AudioProcessor& processor)
+{
+    if (auto* remote = dynamic_cast<RemoteInstance*> (&processor))
+        remote->updateLatency();
+
+    return processor.getLatencySamples();
+}
+
 constexpr std::array<PortInfo, 1> eventInput { { { PortType::events, "Notes" } } };
 // An effect's main buses follow its input (docs/design/mono-ports.md, MP4): the input is adaptive, and the output takes
 // the width of the bus the plugin gets (PluginNode::outputWidth()).
@@ -122,7 +132,7 @@ void PluginNode::attach (std::unique_ptr<juce::AudioProcessor> processor)
     if (m_prepared)
         preparePlugin();
 
-    m_latency.store (m_processor->getLatencySamples());
+    m_latency.store (latencyOf (*m_processor));
 
     if (auto* native = dynamic_cast<ClapNativeInput*> (m_processor.get()))
     {
@@ -248,7 +258,8 @@ bool PluginNode::refreshLatency() noexcept
     if (m_processor == nullptr)
         return false;
 
-    return m_latency.exchange (m_processor->getLatencySamples()) != m_processor->getLatencySamples();
+    const auto latency = latencyOf (*m_processor);
+    return m_latency.exchange (latency) != latency;
 }
 
 void PluginNode::prepare (const ProcessSpec& spec)
@@ -413,7 +424,7 @@ void PluginNode::useWidth (int width)
     if (m_prepared)
         preparePlugin();
 
-    m_latency.store (processor.getLatencySamples());
+    m_latency.store (latencyOf (processor));
     processor.suspendProcessing (false);
 }
 
@@ -495,7 +506,7 @@ void PluginNode::configure (const GraphNode& node)
     if (m_prepared)
         preparePlugin();
 
-    m_latency.store (m_processor->getLatencySamples());
+    m_latency.store (latencyOf (*m_processor));
     m_processor->suspendProcessing (false);
 }
 

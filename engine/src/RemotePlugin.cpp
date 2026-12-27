@@ -1213,14 +1213,18 @@ public:
         std::ignore = sendMessageToWorker (encode (message));
     }
 
-    // Waits for the answer: for what JUCE wants right now, within a limit.
-    [[nodiscard]] juce::var request (const juce::var& message, int timeoutMs)
+    // Waits for the answer: for what JUCE wants right now, within a limit. onAnswer gets it first, on the pipe's thread, so
+    // in order with the helper's other messages; it may come after the limit.
+    [[nodiscard]] juce::var request (const juce::var& message, int timeoutMs, Reply onAnswer = nullptr)
     {
         auto done = std::make_shared<juce::WaitableEvent>();
         auto answer = std::make_shared<juce::var>();
         send (message,
-              [done, answer] (const juce::var& reply)
+              [done, answer, onAnswer = std::move (onAnswer)] (const juce::var& reply)
               {
+                  if (onAnswer != nullptr)
+                      onAnswer (reply);
+
                   *answer = reply;
                   done->signal();
               });
@@ -1429,9 +1433,10 @@ public:
           m_helper (std::move (helper)),
           m_id (id),
           m_acceptsMidi (static_cast<bool> (loaded["acceptsMidi"])),
-          m_tail (static_cast<double> (loaded["tail"]))
+          m_tail (static_cast<double> (loaded["tail"])),
+          m_reportedLatency (std::make_shared<std::atomic<int>> (static_cast<int> (loaded["latency"])))
     {
-        setLatencySamples (static_cast<int> (loaded["latency"]));
+        setLatencySamples (m_reportedLatency->load());
         m_nativeNotes = static_cast<bool> (loaded["nativeNotes"]);
         m_overlapping = static_cast<bool> (loaded["overlapping"]);
 
@@ -1461,7 +1466,7 @@ public:
             m_crashReason = reason;
         }
         m_crashed.store (true);
-        setLatencySamples (0);
+        announceLatency();
 
         if (m_crashCallback != nullptr)
             m_crashCallback();
@@ -1594,6 +1599,7 @@ public:
         m_helper->removeInstance (m_id);
         m_helper = std::move (helper);
         m_id = id;
+        m_reportedLatency = std::make_shared<std::atomic<int>> (static_cast<int> (loaded["latency"]));
         m_helper->addInstance (m_id, this);
 
         juce::MemoryBlock state;
@@ -1742,7 +1748,14 @@ public:
 
     void setNoteEndListener (ClapNoteEndListener* listener) noexcept override { m_noteEnds = listener; }
 
-    void latencyChanged (int latency) { setLatencySamples (latency); }
+    // On the helper's pipe thread. JUCE's own latency is a plain int, which only the message thread writes.
+    void latencyChanged (int latency)
+    {
+        if (m_reportedLatency->exchange (latency) != latency)
+            announceLatency();
+    }
+
+    void updateLatency() override { setLatencySamples (m_crashed.load() ? 0 : m_reportedLatency->load()); }
 
     // The plugin's parameters were added to or removed after it was prepared (on the helper's pipe thread).
     void parameterListChanged()
@@ -1784,14 +1797,20 @@ public:
                                                          { "blockSize", m_maxBlock },
                                                          { "inputs", channelsOf (layout.inputBuses) },
                                                          { "outputs", channelsOf (layout.outputBuses) } }),
-                                               requestTimeoutMs);
+                                               requestTimeoutMs,
+                                               [reported = m_reportedLatency] (const juce::var& reply)
+                                               {
+                                                   if (reply.hasProperty ("latency"))
+                                                       reported->store (static_cast<int> (reply["latency"]));
+                                               });
 
         m_helper->endLongRequest();
 
         if (! answer.hasProperty ("latency"))
             return;
 
-        setLatencySamples (static_cast<int> (answer["latency"]));
+        // Not the answer's: the plugin may have reported a newer one since.
+        updateLatency();
         m_busy = false;
         m_sequence = 0;
         m_lateSince.store (0.0);
@@ -2072,6 +2091,12 @@ private:
         return true;
     }
 
+    // Tells the listeners to look, on any thread; updateLatency() then takes it over.
+    void announceLatency()
+    {
+        updateHostDisplay (juce::AudioProcessorListener::ChangeDetails().withLatencyChanged (true));
+    }
+
     void queue (const BlockEvent& event) noexcept
     {
         if (m_queued < maxBlockEvents)
@@ -2140,6 +2165,8 @@ private:
     int m_id;
     bool m_acceptsMidi;
     double m_tail;
+    // The helper's last word on it. Shared with an answer that may come after this has gone.
+    std::shared_ptr<std::atomic<int>> m_reportedLatency;
     std::unique_ptr<SharedBlock> m_block;
     std::atomic<bool> m_ready { false };
     bool m_busy = false;

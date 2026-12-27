@@ -154,6 +154,14 @@ public:
     [[nodiscard]] virtual int lateBlocks() const noexcept = 0;
 
     /**
+        Takes over the latency the helper last reported, or 0 once it has gone. The processor's listeners hear of a new one
+        on another thread, but getLatencySamples() keeps the old one until this is called.
+
+        @note  Message thread.
+    */
+    virtual void updateLatency() = 0;
+
+    /**
         Starts the plugin again in a new helper, with its last known state. Waits for that, up to a limit.
 
         @param error  Receives what went wrong.

@@ -592,6 +592,8 @@ TEST_CASE ("a plugin that crashes is known at once, and costs the audio thread n
     juce::Thread::sleep (50);
     CHECK (rig.crashCalls.load() == 1);
     CHECK (rig.remote->crashReason().isNotEmpty());
+    CHECK (rig.plugin->getLatencySamples() == 64); // the helper's threads leave it to the message thread
+    rig.remote->updateLatency();
     CHECK (rig.plugin->getLatencySamples() == 0);
 
     // Blocks go on, at no cost, and silently.
@@ -646,6 +648,60 @@ TEST_CASE ("a plugin that hangs is closed, and never holds up a block for long",
 
     juce::String error;
     CHECK (rig.remote->reload (error));
+}
+
+TEST_CASE ("a node reports no latency once its plugin has crashed", "[remote][failure]")
+{
+    if (! remotePluginsAvailable())
+        SKIP ("No plugin processes on this platform yet");
+
+    // Counts what the app would hear, on whichever thread.
+    struct Listener final : public juce::AudioProcessorListener
+    {
+        void audioProcessorParameterChanged (juce::AudioProcessor* /*processor*/, int /*index*/,
+                                             float /*value*/) override
+        {
+        }
+
+        void audioProcessorChanged (juce::AudioProcessor* /*processor*/, const ChangeDetails& details) override
+        {
+            if (details.latencyChanged)
+                changes.fetch_add (1);
+        }
+
+        std::atomic<int> changes { 0 };
+    };
+
+    Listener listener;
+    PluginNode node (true);
+    node.prepare ({ sampleRate, blockSize });
+    node.attach (loadRemote ("Test Sine"));
+    auto* plugin = node.processor();
+    auto* remote = dynamic_cast<RemoteInstance*> (plugin);
+    auto* native = dynamic_cast<ClapNativeInput*> (plugin);
+    REQUIRE (remote != nullptr);
+    REQUIRE (native != nullptr);
+    CHECK (node.latencySamples() == 64);
+    CHECK_FALSE (node.refreshLatency());
+
+    plugin->addListener (&listener);
+    native->noteOn (0, 1, crashKey, 0.8);
+    juce::AudioBuffer<float> buffer (2, blockSize);
+    juce::MidiBuffer midi;
+
+    // The flag is set just before the listeners hear of it.
+    for (int i = 0; i < 600 && (! remote->crashed() || listener.changes.load() == 0); ++i)
+    {
+        buffer.clear();
+        plugin->processBlock (buffer, midi);
+        juce::Thread::sleep (10);
+    }
+
+    REQUIRE (remote->crashed());
+    CHECK (listener.changes.load() > 0);
+    CHECK (node.refreshLatency());
+    CHECK (node.latencySamples() == 0);
+    plugin->removeListener (&listener);
 }
 
 TEST_CASE ("a late block loses no notes", "[remote][failure]")
