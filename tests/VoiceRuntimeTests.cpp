@@ -734,6 +734,58 @@ TEST_CASE ("Unison starts several voices per note, spread across the stereo fiel
     CHECK_THAT (frequencyIn (output.left(), 2048, 23048), WithinAbs (440.0, 5.0));
 }
 
+TEST_CASE ("a glide between held notes isn't taken over by a separate note after them", "[voice][engine][modes]")
+{
+    // A3 to A4 with a glide far longer than A4 lasts, then, in the release of both, a separate E4: it starts there.
+    VoiceRig rig ({ noteArgs (0, ticksPerBeat / 2, 57), noteArgs (ticksPerBeat / 4, ticksPerBeat / 4, 69),
+                    noteArgs (ticksPerBeat, ticksPerBeat, 64) });
+    const auto adsr = nodeOfType (rig.voice(), nodetype::adsr).id;
+    rig.edit ("setNodeParam", { { "nodeId", adsr }, { "param", "releaseMs" }, { "value", 4000.0 } });
+    rig.setInstrument ("mode", 1.0);
+    rig.setInstrument ("glideMs", 2000.0);
+    rig.setInstrument ("glideMode", 1.0);
+    rig.start();
+    const auto output = render (rig.engine, 2 * samplesPerBeat).left();
+    CHECK_THAT (frequencyIn (output, samplesPerBeat + 1000, samplesPerBeat + 13000), WithinAbs (329.6, 4.0));
+}
+
+TEST_CASE ("a stolen voice keeps its place in the unison while it fades", "[voice][engine][modes]")
+{
+    // Three copies in four voices, then three more: the first note's voices are taken by copies panned elsewhere.
+    const auto play = [] (std::vector<juce::var> notes)
+    {
+        VoiceRig rig ({});
+
+        for (const auto& note : notes)
+            rig.project = apply (rig.project, "addNotes", { { "clipId", rig.clipId }, { "notes", list ({ note }) } });
+
+        const auto adsr = nodeOfType (rig.voice(), nodetype::adsr).id;
+        rig.edit ("setNodeParam", { { "nodeId", adsr }, { "param", "attackMs" }, { "value", 100.0 } });
+        rig.setInstrument ("voices", 4.0);
+        rig.setInstrument ("unison", 3.0);
+        rig.setInstrument ("unisonSpread", 100.0);
+        rig.setInstrument ("unisonDetune", 50.0);
+        rig.start();
+        return render (rig.engine, samplesPerBeat + 480);
+    };
+
+    const auto first = noteArgs (0, 4 * ticksPerBeat, 69);
+    const auto held = play ({ first });
+    const auto stolen = play ({ first, noteArgs (ticksPerBeat, ticksPerBeat, 45) });
+
+    for (const auto& [a, b] : { std::pair { held.left(), stolen.left() }, std::pair { held.right(), stolen.right() } })
+    {
+        // Over the first quarter of a millisecond the fade has hardly begun, and the new note's attack too.
+        float largest = 0.0f;
+
+        for (size_t i = samplesPerBeat; i < samplesPerBeat + 12; ++i)
+            largest = std::max (largest, std::abs (b[i] - a[i]));
+
+        CHECK (peak (a, samplesPerBeat - 480, samplesPerBeat) > 0.05f);
+        CHECK (largest < 0.02f);
+    }
+}
+
 TEST_CASE ("a linked note goes on in every Unison voice of the note before it", "[voice][engine][modes][links]")
 {
     VoiceRig rig ({ noteArgs (0, ticksPerBeat, 69), noteArgs (ticksPerBeat, ticksPerBeat, 81) });

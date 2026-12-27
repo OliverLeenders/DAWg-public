@@ -263,6 +263,11 @@ private:
         bool freeing = false;  // its voice is freed when the block's slots are done (they may render at once)
         float gainLeft = 1.0f; // its place in the unison: its pan and share of the level (A6)
         float gainRight = 1.0f;
+
+        // The same, and its VoiceSlotInfo, for the note that waits to start: the note fading out keeps its own.
+        float nextGainLeft = 1.0f;
+        float nextGainRight = 1.0f;
+        VoiceSlotInfo nextInfo;
     };
 
     // Inserts an event after those at the same offset or earlier. A full queue drops it.
@@ -380,7 +385,8 @@ private:
                 count > 1 ? 2.0 * static_cast<double> (k) / static_cast<double> (count - 1) - 1.0 : 0.0;
             const auto pan = spread * static_cast<float> (position);
 
-            auto& info = m_infos[index];
+            auto& slot = m_slots[index];
+            auto& info = slot.nextInfo;
             info.controllers = m_controllers;
             info.slotIndex = static_cast<int> (index);
             info.slotCount = static_cast<int> (m_count);
@@ -392,7 +398,6 @@ private:
             info.glideLegatoOnly = legatoOnly;
             info.glideFrom = glides ? m_lastPitch : std::nullopt;
 
-            auto& slot = m_slots[index];
             cancelStart (slot);
 
             if (slot.running)
@@ -401,8 +406,8 @@ private:
             slot.starting = true;
             slot.noteId = event.noteId;
             slot.startAt = slot.fading ? std::max (event.sampleOffset, slot.fadeEnd) : event.sampleOffset;
-            slot.gainLeft = level * std::min (1.0f, 1.0f - pan);
-            slot.gainRight = level * std::min (1.0f, 1.0f + pan);
+            slot.nextGainLeft = level * std::min (1.0f, 1.0f - pan);
+            slot.nextGainRight = level * std::min (1.0f, 1.0f + pan);
 
             // A note starting while the pedal is down is sustained from the start.
             if (m_voices.sustainDown())
@@ -454,8 +459,9 @@ private:
 
         for (const auto index : monoSlots())
         {
-            m_infos[index].noteNumber = m_notesStarted;
-            route (m_slots[index], note);
+            auto& slot = m_slots[index];
+            (slot.starting ? slot.nextInfo : m_infos[index]).noteNumber = m_notesStarted;
+            route (slot, note);
             m_voices.retake (index, event);
         }
 
@@ -775,6 +781,9 @@ private:
     void begin (size_t index, const CompiledVoice& voice) noexcept
     {
         auto& slot = m_slots[index];
+        m_infos[index] = slot.nextInfo;
+        slot.gainLeft = slot.nextGainLeft;
+        slot.gainRight = slot.nextGainRight;
 
         for (auto* node : voice.slots[index].nodes)
         {

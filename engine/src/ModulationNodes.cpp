@@ -858,6 +858,10 @@ private:
                 {
                     startGlide (previousPitch - m_expression.pitch, info->glideSeconds);
                 }
+                else
+                {
+                    m_glide = 0.0; // a separate note doesn't take over what was left of the last one's glide
+                }
             }
 
             m_started = true;
