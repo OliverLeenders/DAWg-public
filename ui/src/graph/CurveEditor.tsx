@@ -18,6 +18,7 @@ import {
   handleTimeFor,
   hitCurve,
   hitLine,
+  liveCurve,
   LINE_SLOP,
   moveLimits,
   movePoints,
@@ -97,13 +98,15 @@ export function CurveEditor({
         start: CurvePoint[];
         target: Extract<CurveTarget, { kind: 'point' }>;
         indices: number[];
-        gesture: string;
+        send: (points: CurvePoint[]) => void;
       }
-    | { kind: 'bend'; target: Extract<CurveTarget, { kind: 'handle' }>; grab: { x: number; y: number }; gesture: string }
+    | { kind: 'bend'; target: Extract<CurveTarget, { kind: 'handle' }>; grab: { x: number; y: number }; send: (points: CurvePoint[]) => void }
     | { kind: 'line'; press: { x: number; y: number }; at: { time: number; value: number } }
     | null
   >(null);
   const preview = useRef(points);
+  /** Where a press landed, until the pointer leaves it. */
+  const pressedAt = useRef<{ x: number; y: number } | null>(null);
   /** Whether the stored curve came back during the drag, so the drag's end shows it (as the command anchored it). */
   const missed = useRef(false);
 
@@ -158,6 +161,12 @@ export function CurveEditor({
     onCommit(next);
   };
 
+  /** Sends a drag's steps, all with its gesture, but not one that leaves the curve as it was. */
+  const sender = () => {
+    const gesture = newGestureId();
+    return liveCurve(points, (next) => onCommit(next, gesture));
+  };
+
   const snapAt = (x: number, y: number, others: CurvePoint[], between?: [number, number]) =>
     snapCurvePoint(mapping.fromX(x), mapping.fromY(y), plot, lines, others, between);
 
@@ -200,6 +209,7 @@ export function CurveEditor({
 
   const press = (e: ReactPointerEvent<SVGSVGElement>) => {
     const at = position(e);
+    pressedAt.current = at;
     const target = hitCurve(points, at.x, at.y, mapping);
     if (!target) {
       if (e.altKey) {
@@ -217,12 +227,12 @@ export function CurveEditor({
     if (target.kind === 'handle') {
       const handle = handlePosition(points, target.segment, mapping);
       missed.current = false;
-      drag.current = { kind: 'bend', target, grab: { x: at.x - handle.x, y: at.y - handle.y }, gesture: newGestureId() };
+      drag.current = { kind: 'bend', target, grab: { x: at.x - handle.x, y: at.y - handle.y }, send: sender() };
     } else {
       const indices = e.shiftKey ? [...selected, target.index] : selected.has(target.index) ? [...selected] : [target.index];
       setSelected(new Set(indices));
       missed.current = false;
-      drag.current = { kind: 'points', start: points, target, indices, gesture: newGestureId() };
+      drag.current = { kind: 'points', start: points, target, indices, send: sender() };
       if (!(anchorStart && target.index === 0)) setCursor('grabbing');
     }
     svg.current?.setPointerCapture(e.pointerId);
@@ -235,6 +245,9 @@ export function CurveEditor({
       setCursor(cursorAt(at.x, at.y));
       return;
     }
+    // A press can bring a move without any: it changes nothing yet.
+    if (pressedAt.current && pressedAt.current.x === at.x && pressedAt.current.y === at.y) return;
+    pressedAt.current = null;
     if (current.kind === 'line') {
       if (Math.hypot(at.x - current.press.x, at.y - current.press.y) <= LINE_SLOP) return;
       // The new point starts on the line, and the drag goes on as that point's.
@@ -244,7 +257,7 @@ export function CurveEditor({
         start: added.points,
         target: { kind: 'point', index: added.index },
         indices: [added.index],
-        gesture: newGestureId(),
+        send: sender(),
       };
       drag.current = current;
       setCursor('grabbing');
@@ -268,7 +281,7 @@ export function CurveEditor({
       setSelected(new Set(moved.indices));
     }
     setPoints(preview.current);
-    onCommit(preview.current, current.gesture);
+    current.send(preview.current);
   };
 
   const doubleClick = (e: ReactMouseEvent<SVGSVGElement>) => {

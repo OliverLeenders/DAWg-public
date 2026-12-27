@@ -310,8 +310,10 @@ export function bendSegmentToPointer(
   return { points: bendSegmentThrough(points, segment, time, value), time };
 }
 
+/** Whether two curves are the same, but for rounding: a drag back to where it began adds and takes away a difference. */
 const sameCurve = (a: CurvePoint[], b: CurvePoint[]) =>
-  a === b || (a.length === b.length && a.every((p, i) => p.length === b[i].length && p.every((v, k) => v === b[i][k])));
+  a === b ||
+  (a.length === b.length && a.every((p, i) => p.length === b[i].length && p.every((v, k) => Math.abs((v ?? 0) - (b[i][k] ?? 0)) < 1e-9)));
 
 /**
  * Sends a drag's curve as it goes. Steps that leave the curve as it was, as on a snapped position or a press that never
