@@ -332,6 +332,10 @@ TEST_CASE ("version 17 oscillators keep their waveforms as tables, and noise bec
     for (size_t i = 0; i < params.size(); ++i)
         node (oscillators[i])->setProperty ("params", params[i]);
 
+    // A sine and the wavetable, both with a file: only the wavetable played it.
+    node (oscillators[1])->setProperty ("fileId", 900);
+    node (oscillators[3])->setProperty ("fileId", 900);
+
     node (oscillators[2])->setProperty ("modulations", makeObject ({ { "2", slot ("pulseWidth", 0.24) } }));
     node (noise)->setProperty ("modulations",
                                makeObject ({ { "2", slot ("level", 0.5) }, { "3", slot ("pitch", 0.25) } }));
@@ -348,6 +352,8 @@ TEST_CASE ("version 17 oscillators keep their waveforms as tables, and noise bec
     CHECK (at (oscillators[2]).params == Params { { "table", 1.0 }, { "position", 50.0 } });
     CHECK (at (oscillators[3]).params == Params { { "table", 2.0 }, { "position", 0.0 } });
     CHECK (at (oscillators[4]).params == Params { { "table", 4.0 } });
+    CHECK (at (oscillators[1]).fileId == 0);
+    CHECK (at (oscillators[3]).fileId == 900);
 
     // A wider pulse was nearer a square, the Position's start: the slot turns round, over twice the range.
     const auto& width = at (oscillators[2]).modulations.at (2);

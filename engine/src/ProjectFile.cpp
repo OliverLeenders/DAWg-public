@@ -1297,6 +1297,11 @@ void migrateVersion17Oscillator (juce::DynamicObject& node, const juce::var& con
         return;
     }
 
+    // Version 17 played a wavetable file only as the Wavetable waveform, and kept it with the others. Version 18 plays
+    // whatever file there is.
+    if (waveform != Version17Waveform::wavetable)
+        node.removeProperty ("fileId");
+
     const auto width = paramOr (params, "pulseWidth", 50.0);
     const auto narrowing = width > 50.0 ? 1.0 : -1.0; // which way a wider pulse moves the Position
 
