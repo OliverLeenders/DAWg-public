@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <span>
 
 // The Random source, the modulation utilities and Voice Info (docs/design/voice-instrument-roadmap.md, B1 to B3, B5).
@@ -438,24 +439,74 @@ public:
         const auto& out = context.audioOutputs[0];
         const auto* shape = m_shape.acquire();
 
+        // No curve is the identity.
+        if (shape == nullptr || shape->empty())
+        {
+            for (int s = 0; s < context.numSamples; ++s)
+                write (out, s, std::clamp (signalAt (context, 0, s), -1.0f, 1.0f));
+
+            return;
+        }
+
+        // An input that holds still (a note's velocity) is looked up once, and one that moves along a straight segment
+        // (an envelope) finds the segment once.
+        std::span<const CurvePoint> segment;
+        std::optional<float> last;
+        auto value = 0.0f;
+
         for (int s = 0; s < context.numSamples; ++s)
         {
             const auto in = std::clamp (signalAt (context, 0, s), -1.0f, 1.0f);
-            write (out, s, remap (shape, in));
+
+            if (! last.has_value() || ! juce::exactlyEqual (in, *last))
+            {
+                last = in;
+                value = remap (*shape, in, segment);
+            }
+
+            write (out, s, value);
         }
     }
 
-    // The input from -1 to 1 across the curve's times, its value the output; no curve is the identity.
-    [[nodiscard]] static float remap (const Curve* shape, float in) noexcept
+private:
+    // The input from -1 to 1 across the curve's times, its value the output. `segment` is the straight segment the
+    // last input lay in, if it did; an input still inside it needs no search.
+    [[nodiscard]] static float remap (const Curve& shape, float in, std::span<const CurvePoint>& segment) noexcept
     {
-        if (shape == nullptr || shape->empty())
-            return in;
-
         const auto time = (static_cast<double> (in) + 1.0) * 0.5 * static_cast<double> (modulationShapeTicks);
-        return static_cast<float> (std::clamp (evaluateCurve (*shape, time, 0.0), -1.0, 1.0));
+
+        if (segment.empty() || time <= static_cast<double> (segment.front().time)
+            || time >= static_cast<double> (segment.back().time))
+            segment = straightSegmentAt (shape, time);
+
+        const auto value = segment.empty() ? evaluateCurve (shape, time, 0.0) : alongSegment (segment, time);
+        return static_cast<float> (std::clamp (value, -1.0, 1.0));
     }
 
-private:
+    // The two points of the straight segment a time lies in, or nothing where the curve is bent or level.
+    [[nodiscard]] static std::span<const CurvePoint> straightSegmentAt (const Curve& shape, double time) noexcept
+    {
+        if (time <= static_cast<double> (shape.front().time))
+            return {};
+
+        const auto next = std::upper_bound (shape.begin(), shape.end(), time, [] (double t, const CurvePoint& p)
+                                            { return t < static_cast<double> (p.time); });
+
+        if (next == shape.end() || std::prev (next)->shape != CurveShape::linear)
+            return {};
+
+        return std::span (shape).subspan (static_cast<size_t> (next - shape.begin()) - 1, 2);
+    }
+
+    // As evaluateCurve() works a straight segment out, to the bit.
+    [[nodiscard]] static double alongSegment (std::span<const CurvePoint> segment, double time) noexcept
+    {
+        const auto& from = segment.front();
+        const auto& to = segment.back();
+        const auto x = (time - static_cast<double> (from.time)) / static_cast<double> (to.time - from.time);
+        return from.value + (to.value - from.value) * x;
+    }
+
     SnapshotExchange<Curve> m_shape;
     std::atomic<bool> m_bypassed { false };
 };

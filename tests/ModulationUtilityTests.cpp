@@ -236,6 +236,51 @@ TEST_CASE ("Curve remaps its input through the drawn curve", "[modulation][utili
     CHECK_THAT (inverted.run (4, { { 3.0f } })[0], WithinAbs (-1.0, 1.0e-6));
 }
 
+TEST_CASE ("Curve gives the drawn curve's value however its input moves", "[modulation][utilities]")
+{
+    // Straight, bent, held and free segments, a jump, and nothing drawn before the first point or after the last.
+    constexpr auto at = [] (double share)
+    { return static_cast<Ticks> (share * static_cast<double> (modulationShapeTicks)); };
+    const Curve shape { { at (0.1), -0.8 },
+                        { at (0.1), -0.6 },
+                        { at (0.3), 0.9, CurveShape::power, 0.5 },
+                        { at (0.4), 0.2, CurveShape::hold },
+                        { at (0.5), 0.5 },
+                        { at (0.6), 0.1 },
+                        { at (0.6), 0.7, CurveShape::free, 0.0, 0.2, 0.8 },
+                        { at (0.7), -0.3, CurveShape::smooth },
+                        { at (0.8), 0.4 },
+                        { at (0.95), -1.0 } };
+    Rig curve (nodetype::modCurve, {}, shape);
+
+    // Rising, falling, held still, and jumping about; past the ends of -1..1 too.
+    std::vector<float> input;
+
+    for (int i = 0; i <= 2200; ++i)
+        input.push_back (-1.1f + 0.001f * static_cast<float> (i));
+
+    for (int i = 0; i <= 500; ++i)
+        input.push_back (1.0f - 0.004f * static_cast<float> (i));
+
+    input.insert (input.end(), 50, 0.25f);
+
+    for (int i = 0; i < 500; ++i)
+        input.push_back (std::sin (static_cast<float> (i * i)));
+
+    const auto out = curve.run (static_cast<int> (input.size()), { input });
+    size_t different = 0;
+
+    for (size_t s = 0; s < input.size(); ++s)
+    {
+        const auto time = (static_cast<double> (std::clamp (input[s], -1.0f, 1.0f)) + 1.0) * 0.5
+                          * static_cast<double> (modulationShapeTicks);
+        const auto expected = static_cast<float> (std::clamp (evaluateCurve (shape, time, 0.0), -1.0, 1.0));
+        different += juce::exactlyEqual (out[s], expected) ? 0U : 1U;
+    }
+
+    CHECK (different == 0);
+}
+
 TEST_CASE ("Quantise moves its input to steps or to a scale's keys", "[modulation][utilities]")
 {
     Rig steps (nodetype::quantise, { { "steps", 4.0f } });

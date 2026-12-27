@@ -447,3 +447,9 @@ What follows:
   distortion, whose first read-point jump is measured slightly differently.
 * **The Ladder costs about twice the Low-pass,** with a tanh and four stages a sample; sweeping its cutoff adds
   nothing measurable.
+* **Signals that hold still are worked out once** (2026-12-27). The FM Electric Piano patch (C9) took 21–25 % of a core
+  at 16 voices, only about 6 of it in its six oscillators. Half went into Pitch on its envelopes' Decay and Release: a
+  time follows its knob's travel, which takes several powers and logarithms, and they were worked out for each at every
+  sample although a note's pitch holds still. They now are only when the amount changes. The Curve node does the same with
+  its input, and finds a straight segment once while the input moves along it. The patch takes about 9 %, and plays the
+  same to the bit.

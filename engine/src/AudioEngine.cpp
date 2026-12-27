@@ -1696,9 +1696,24 @@ void fillModulatedValues (const ModulationTarget& target, float base, std::span<
         }
 
         case ModulationScale::travel:
+        {
+            // Each value takes several powers and logarithms, and the amount often holds still, as a note's pitch on an
+            // envelope's times does: it is worked out again only when the amount changes.
+            auto amount = values[0];
+            auto result = modulatedValue (info, base, amount);
+
             for (size_t s = 0; s < count; ++s)
-                values[s] = modulatedValue (info, base, values[s]);
+            {
+                if (! juce::exactlyEqual (values[s], amount))
+                {
+                    amount = values[s];
+                    result = modulatedValue (info, base, amount);
+                }
+
+                values[s] = result;
+            }
             break;
+        }
     }
 }
 

@@ -172,6 +172,49 @@ TEST_CASE ("a skewed parameter moves along its knob; a linear one and a declared
     CHECK (time.modulationScale() == ModulationScale::linear);
 }
 
+TEST_CASE ("the per-sample values of a skewed parameter follow a source that holds still and moves",
+           "[macros][modulation][engine]")
+{
+    Recorder recorder;
+    recorder.params().set (0, 700.0f);
+
+    // Held still, then stepping, then rising at every sample, then held again.
+    std::vector<float> source (blockSize, 0.25f);
+
+    for (size_t s = blockSize / 4; s < source.size(); ++s)
+        source[s] = s < blockSize / 2 ? -0.5f : std::min (0.8f, 0.01f * static_cast<float> (s - blockSize / 2));
+
+    const auto& attack = paramOf (nodetype::adsr, "attackMs");
+    REQUIRE (attack.modulationScale() == ModulationScale::travel);
+
+    CompiledStep step;
+    step.node = &recorder;
+    step.audioInputs = { AudioInput { source.data(), source.data() } };
+    CompiledModulation modulation;
+    modulation.port = 0;
+    modulation.depth = -0.6f;
+    modulation.node = &recorder;
+    modulation.param = 0;
+    modulation.info = attack;
+    modulation.state = std::make_shared<ModulationState>();
+    modulation.state->depth.store (modulation.depth);
+    step.modulations.push_back (modulation);
+    step.modulationValues = std::make_unique<float[]> (blockSize); // NOLINT(modernize-avoid-c-arrays)
+
+    ProcessContext context;
+    context.numSamples = blockSize;
+    runSteps (std::span (&step, 1), nullptr, context, 0, blockSize);
+
+    size_t different = 0;
+
+    for (size_t s = 0; s < source.size(); ++s)
+        different += juce::exactlyEqual (recorder.recorded[s], modulatedParamValue (attack, 700.0f, source[s] * -0.6f))
+                         ? 0U
+                         : 1U;
+
+    CHECK (different == 0);
+}
+
 TEST_CASE ("the per-sample values follow the same octaves as the block-rate write", "[macros][modulation][engine]")
 {
     Recorder recorder;
