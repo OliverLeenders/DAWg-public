@@ -48,6 +48,21 @@ export function builtinSample(table: number, frame: number, t: number) {
   return 2 * frac(t * (1 + 7 * f)) - 1;
 }
 
+let harmonicsPeak: number | undefined;
+
+/** How the engine scales a built-in table to -1..1: one gain for all its frames, by the highest of them, before any
+    shaping. Only Harmonics goes past 1: each harmonic raises the peak, so its last frame has it. */
+function tableScale(table: number) {
+  if (table !== TABLES.harmonics) return 1;
+  if (harmonicsPeak === undefined) {
+    harmonicsPeak = 0;
+    // The peak lies half a period of the highest harmonic in.
+    for (let i = 0; i < 2048 / BUILTIN_FRAMES; i++)
+      harmonicsPeak = Math.max(harmonicsPeak, builtinSample(TABLES.harmonics, BUILTIN_FRAMES - 1, i / 2048));
+  }
+  return 1 / harmonicsPeak;
+}
+
 /** The Basic table's pure shape at a Position, if it stands on one. */
 export const basicShapeAt = (position: number) => BASIC_SHAPES.find((s) => Math.abs(s.position - position) < 0.01);
 
@@ -99,16 +114,12 @@ export function waveCycle(shape: WaveShape, count: number, frame?: number): numb
   const x = frame ?? (Math.min(100, Math.max(0, shape.position)) / 100) * (BUILTIN_FRAMES - 1);
   const from = Math.min(Math.floor(x), BUILTIN_FRAMES - 2);
   const mix = x - from;
+  const scale = tableScale(shape.table);
   const values: number[] = [];
   for (let i = 0; i < count; i++) {
     const t = distortPhase(i / count, shape.phaseDistortion);
     const sample = (1 - mix) * builtinSample(shape.table, from, t) + (mix > 0 ? mix * builtinSample(shape.table, from + 1, t) : 0);
-    values.push(fold(sample, shape.fold));
-  }
-  // The Harmonics frames sum past 1; the picture fits them in, as the engine normalises the table.
-  if (shape.table === TABLES.harmonics) {
-    const peak = Math.max(1, ...values.map(Math.abs));
-    return values.map((v) => v / peak);
+    values.push(fold(sample * scale, shape.fold));
   }
   return values;
 }

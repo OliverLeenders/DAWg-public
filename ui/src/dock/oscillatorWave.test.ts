@@ -39,4 +39,12 @@ describe('the oscillator picture', () => {
     const harmonics = waveCycle(shape({ table: TABLES.harmonics, position: 100 }), 64);
     expect(Math.max(...harmonics.map(Math.abs))).toBeLessThanOrEqual(1);
   });
+
+  it('scales the Harmonics table as a whole, before the fold', () => {
+    // Its last frame's peak, of 64 harmonics, is the highest.
+    const peak = 1.8273;
+    expect(waveCycle(shape({ table: TABLES.harmonics, position: 0 }), 4)[1]).toBeCloseTo(1 / peak, 4);
+    const folded = waveCycle(shape({ table: TABLES.harmonics, position: 0, fold: 60 }), 4)[1];
+    expect(folded).toBeCloseTo(fold(1 / peak, 60), 4);
+  });
 });

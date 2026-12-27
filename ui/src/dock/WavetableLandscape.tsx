@@ -114,7 +114,8 @@ export function WavetableLandscape({ shape }: { shape: WaveShape }) {
     }
     items.sort((a, b) => b.depth - a.depth).forEach((item) => item.draw());
     context.globalAlpha = 1;
-  }, [rows, shape, size]);
+    // The rows change with the table and its shaping; the shape itself is a new object at every render.
+  }, [rows, shape.position, size]);
 
   return <canvas ref={canvas} className="osc-wave-landscape" />;
 }
