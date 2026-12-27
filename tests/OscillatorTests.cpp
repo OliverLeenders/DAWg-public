@@ -513,6 +513,85 @@ TEST_CASE ("Sync restarts the oscillator at each rising zero crossing", "[oscill
     CHECK (std::abs (unsynced[5000] - unsynced[5100]) > 0.05f);
 }
 
+TEST_CASE ("Sync's correction keeps its aliasing low, however the blocks fall", "[oscillator][dsp][sync]")
+{
+    // A 3 kHz saw synced to 1370 Hz, with the master's period no whole number of samples, so the restarts fall
+    // everywhere between them: played as one block, and as blocks of 32.
+    constexpr int count = 9600;
+    constexpr int blockLength = 32;
+    const std::initializer_list<std::pair<const char*, float>> settings { { "level", 0.0f },
+                                                                          { "pitch", pitchOf (3000.0) } };
+    const auto master = sine (1370.0, count);
+    const Oscillator whole (settings);
+    const auto expected = whole.renderWith (count, {}, master).left();
+
+    const Oscillator split (settings);
+    std::vector<float> output;
+
+    for (int start = 0; start < count; start += blockLength)
+    {
+        const std::vector<float> part (master.begin() + start, master.begin() + start + blockLength);
+        const auto rendered = split.renderWith (blockLength, {}, part).left();
+        output.insert (output.end(), rendered.begin(), rendered.end());
+    }
+
+    float difference = 0.0f;
+
+    for (size_t n = 0; n < output.size(); ++n)
+        difference = std::max (difference, std::abs (output[n] - expected[n]));
+
+    CHECK (difference < 1.0e-4f);
+
+    // 4800 samples hold 137 whole periods of the master.
+    const std::vector<float> steady (expected.begin() + 4800, expected.end());
+    const auto aliasing = aliasingDb (steady, 4800, 137);
+    CAPTURE (aliasing);
+    CHECK (aliasing < -30.0);
+}
+
+TEST_CASE ("Sync changes nothing where the oscillator is back at its start anyway", "[oscillator][dsp][sync]")
+{
+    // A sine synced to its own frequency. At 2x its first subsample lies half a sample before the first sample, and
+    // Sync is followed a sample late, so the master crosses zero one and a half samples early.
+    constexpr int count = 4800;
+    constexpr double frequency = 2900.0;
+    std::vector<float> master (count);
+
+    for (size_t n = 0; n < master.size(); ++n)
+        master[n] = static_cast<float> (
+            std::sin (juce::MathConstants<double>::twoPi * frequency * (static_cast<double> (n) + 1.5) / sampleRate));
+
+    const std::initializer_list<std::pair<const char*, float>> settings {
+        { "level", 0.0f }, { "position", 0.0f }, { "quality", 1.0f }, { "pitch", pitchOf (frequency) }
+    };
+    const auto synced = Oscillator (settings).renderWith (count, {}, master).left();
+    const auto unsynced = Oscillator (settings).render (count).left();
+    float difference = 0.0f;
+
+    // The master's first sample is above the silence before it, which restarts the oscillator once more, until the
+    // master's next period.
+    for (size_t n = 200; n < synced.size(); ++n)
+        difference = std::max (difference, std::abs (synced[n] - unsynced[n]));
+
+    CHECK (difference < 5.0e-3f);
+}
+
+TEST_CASE ("a held oscillator goes on sounding while the table it switches to is built", "[oscillator][wavetable]")
+{
+    const Oscillator oscillator ({ { "level", 0.0f }, { "pitch", 9.0f } });
+    std::ignore = oscillator.render (4800);
+
+    // A drawn cycle, asked for but not waited for: the builder may be done or not when the next block renders.
+    oscillator.set ("table", 4.0f);
+    GraphNode model;
+    model.type = nodetype::oscillator;
+    model.modulationShape = { { 0, -1.0 }, { modulationShapeTicks, 1.0 } };
+    oscillator.node->configure (model);
+    const auto after = oscillator.render (480).left();
+    wavetable::Builder::shared().waitIdle();
+    CHECK (rms (after) > 0.2);
+}
+
 TEST_CASE ("Fold and Phase distortion add harmonics to a sine without moving its pitch", "[oscillator][dsp][shaping]")
 {
     // At 480 Hz a period is exactly 100 samples, so a shaped wave that keeps its pitch repeats every 100 samples.

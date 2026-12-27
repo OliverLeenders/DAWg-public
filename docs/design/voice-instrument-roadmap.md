@@ -244,7 +244,8 @@ and a port, which need no migration: a missing parameter takes its default.
    the reset. The usual sweep is the synced oscillator's pitch under an envelope. **S.** *Built:* the crossing is
    found between samples and placed on the oversampled grid; every copy restarts at its start phase (Phase, the
    unison offsets and random phase as the note began), and the step it makes is measured on the naive waveforms and
-   rounded off by polyBLEP in the subsample before and after. Once FM, Feedback or Sync is in use the oscillator
+   rounded off by polyBLEP in the subsample before and after. Sync is followed one sample late, so that the
+   subsample before is still to come, also at the start of a block. Once FM, Feedback or Sync is in use the oscillator
    renders at least at 2×, from then until the voice resets, so the rate doesn't switch while a note plays.
 4. **(C4) Ring Mod:** a node multiplying two audio inputs, with a **Mix**. It also works in track graphs. **S.**
    *Built* (`dawg.ringMod`): A × B per channel, mixed with A (100 % by default; bypassed, A passes). In a track's

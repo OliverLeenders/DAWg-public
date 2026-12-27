@@ -297,6 +297,7 @@ public:
         m_modulated = false;
         m_lastFm = 0.0f;
         m_lastSync = 0.0f;
+        m_crossing.reset();
         m_feedback = {};
         m_lastValues = {};
 
@@ -354,11 +355,20 @@ public:
         }
 
         // A built-in table, kept for good, or the newest the builder made, which is taken even while a built-in plays
-        // so the one a switch back finds is current. Until the first is built, the oscillator is silent.
+        // so the one a switch back finds is current. Until the first is built, the oscillator goes on with the built-in
+        // it played before the switch, so a held note doesn't stop; a new one is silent.
         Shape shape;
         const auto* built = m_tables->exchange.acquire();
-        const auto* builtin = m_builtin.load();
-        shape.table = builtin != nullptr ? builtin : built;
+
+        if (const auto* builtin = m_builtin.load(); builtin != nullptr)
+        {
+            shape.table = builtin;
+            m_lastBuiltin = builtin;
+        }
+        else
+        {
+            shape.table = built != nullptr ? built : m_lastBuiltin;
+        }
 
         // Oversampled, the copies render at the higher rate, which is then filtered back down (A8).
         const auto shift = chooseShift (context.numSamples);
@@ -507,21 +517,28 @@ private:
         m_modulated = (fmOn && any (fm)) || feedbackOn || any (sync) || shapingOn;
     }
 
-    // A rising zero crossing on Sync between the last base-rate sample and this one: the subsample (0..factor - 1)
-    // that follows it, and how far into the interval before that subsample it lies (0..1). Each base-rate sample
-    // stands for the last of its subsamples, and the input is taken as a straight line between them.
-    [[nodiscard]] std::optional<std::pair<int, double>> syncReset (float value, int factor) noexcept
+    // A rising zero crossing on Sync between the last base-rate sample and this one: how far between them it lies
+    // (0..1), the input taken as a straight line.
+    [[nodiscard]] std::optional<double> syncCrossing (float value) noexcept
     {
         const auto from = m_lastSync;
         m_lastSync = value;
 
-        const auto rises = from <= 0.0f && value > 0.0f;
+        if (from <= 0.0f && value > 0.0f)
+            return static_cast<double> (from / (from - value));
 
-        if (! rises)
+        return std::nullopt;
+    }
+
+    // The subsample (0..factor - 1) that follows a crossing, and how far into the interval before that subsample it
+    // lies (0..1). Each base-rate sample stands for the last of its subsamples.
+    [[nodiscard]] static std::optional<std::pair<int, double>> resetAt (std::optional<double> crossing,
+                                                                        int factor) noexcept
+    {
+        if (! crossing.has_value())
             return std::nullopt;
 
-        const auto crossing = static_cast<double> (from / (from - value)); // 0..1 across the base-rate interval
-        const auto at = -1.0 + crossing * static_cast<double> (factor);    // in subsamples, from the first
+        const auto at = -1.0 + *crossing * static_cast<double> (factor); // in subsamples, from the first
         const auto before = std::floor (at);
 
         // Exactly on this sample: the step lies at the end of the last subsample's interval.
@@ -695,20 +712,50 @@ private:
         float right = 0.0f;
     };
 
+    // The step a restart makes, `fraction` of the way from the last subsample to this one, which reads at `phase`: what
+    // the copy would have read at that instant, against what it reads there from its start.
+    [[nodiscard]] static double restartJump (const wavetable::Frames& frames, double fraction, double phase,
+                                             double start, double step, double offset, double knee) noexcept
+    {
+        const auto at = [&] (double p)
+        { return static_cast<double> (wavetable::read (frames, distort (wrap (p + offset), knee))); };
+        return at (start) - at (phase + (fraction - 1.0) * step);
+    }
+
+    // The first half of the polyBLEP that rounds a restart's step off, which belongs to the subsample before it. Sync is
+    // followed a base-rate sample late, so that a restart is known by then, also across the end of a block.
+    [[nodiscard]] static Stereo beforeRestart (const Copies& copies, const Unison& unison,
+                                               const std::array<double, maxUnison>& starts, double fraction,
+                                               const Depths& depths, double fmOffset) noexcept
+    {
+        Stereo sum;
+        const auto y = 1.0 - fraction; // 1 less the subsamples left until the step
+
+        for (size_t i = 0; i < unison.count; ++i)
+        {
+            const auto jump = restartJump (copies.frames[i], fraction, copies.phases[i], starts[i], copies.steps[i],
+                                           fmOffset + depths.feedback * copies.feedback[i], depths.knee);
+            const auto early = static_cast<float> (jump / 2.0 * y * y);
+            sum.left += early * unison.gains[i][0];
+            sum.right += early * unison.gains[i][1];
+        }
+
+        return sum;
+    }
+
     // Every copy restarted by Sync in this subsample.
     [[nodiscard]] static forcedinline Stereo playRestarted (Copies& copies, const Unison& unison,
                                                             const std::array<double, maxUnison>& starts,
-                                                            std::pair<int, double> reset, const Depths& depths,
-                                                            double fmOffset, size_t index,
-                                                            const std::array<float*, 2>& render) noexcept
+                                                            double fraction, const Depths& depths,
+                                                            double fmOffset) noexcept
     {
         Stereo sum;
 
         for (size_t i = 0; i < unison.count; ++i)
         {
-            const auto value = restart (copies.frames[i], reset, copies.phases[i], starts[i], copies.steps[i],
-                                        fmOffset + depths.feedback * copies.feedback[i], depths.knee, depths.fold,
-                                        index, copies.reads[i], render, unison.gains[i]);
+            const auto value =
+                restart (copies.frames[i], fraction, copies.phases[i], starts[i], copies.steps[i],
+                         fmOffset + depths.feedback * copies.feedback[i], depths.knee, depths.fold, copies.reads[i]);
             copies.feedback[i] = static_cast<float> (0.5 * (value + copies.lastValues[i]));
             copies.lastValues[i] = static_cast<float> (value);
             sum.left += static_cast<float> (value) * unison.gains[i][0];
@@ -816,8 +863,10 @@ private:
             const auto fmTo = valueAt (fm, s, 0.0f);
             lastFm = fmTo;
 
-            // A rising zero crossing on Sync: the subsample after it, and how far into the interval before that it lies.
-            const auto reset = syncReset (valueAt (sync, s, 0.0f), factor);
+            // The rising zero crossing on Sync that this sample follows, one late (beforeRestart), and the next one.
+            const auto reset = resetAt (m_crossing, factor);
+            m_crossing = syncCrossing (valueAt (sync, s, 0.0f));
+            const auto next = resetAt (m_crossing, factor);
 
             for (int j = 0; j < factor; ++j)
             {
@@ -828,11 +877,20 @@ private:
                 Stereo sum;
 
                 if (reset.has_value() && reset->first == j)
-                    sum = playRestarted (copies, unison, starts, *reset, depths, fmOffset, index, render);
+                    sum = playRestarted (copies, unison, starts, reset->second, depths, fmOffset);
                 else if (unison.count == 1)
                     sum = playOne (copies, unison, depths, fmOffset);
                 else
                     sum = playLanes (copies, unison.count, depths, fmOffset);
+
+                const auto& upcoming = j + 1 < factor ? reset : next;
+
+                if (upcoming.has_value() && upcoming->first == (j + 1) % factor)
+                {
+                    const auto early = beforeRestart (copies, unison, starts, upcoming->second, depths, fmOffset);
+                    sum.left += early.left;
+                    sum.right += early.right;
+                }
 
                 render[0][index] = sum.left;
                 render[1][index] = sum.right;
@@ -928,32 +986,18 @@ private:
         return fold (static_cast<double> (wavetable::read (frames, t)), foldAmount);
     }
 
-    // A copy at the subsample Sync restarts it in: it would have read `before` at that instant and reads `after` there
-    // now. Its naive value carries on from the start, and polyBLEP rounds the step off here and in the subsample
-    // before, which is added into `render` at once. Returns the folded value; moves the phase and read point on.
-    [[nodiscard]] static double restart (const wavetable::Frames& frames, std::pair<int, double> reset, double& phase,
-                                         double start, double step, double offset, double knee, double foldAmount,
-                                         size_t index, float& read, const std::array<float*, 2>& render,
-                                         const std::array<float, 2>& gains) noexcept
+    // A copy at the subsample Sync restarts it in: its naive value carries on from the start, and polyBLEP rounds the
+    // step off, here and in the subsample before (beforeRestart). Returns the folded value; moves the phase and read
+    // point on.
+    [[nodiscard]] static double restart (const wavetable::Frames& frames, double fraction, double& phase, double start,
+                                         double step, double offset, double knee, double foldAmount,
+                                         float& read) noexcept
     {
-        const auto fraction = reset.second;
-        const auto at = [&frames] (double t) { return static_cast<double> (wavetable::read (frames, t)); };
-        const auto before = at (distort (wrap (phase + fraction * step + offset), knee));
-        const auto after = at (distort (wrap (start + offset), knee));
-        const auto jump = after - before;
+        const auto jump = restartJump (frames, fraction, phase, start, step, offset, knee);
         phase = wrap (start + (1.0 - fraction) * step);
         const auto t = distort (wrap (phase + offset), knee);
         const auto x = 1.0 - fraction; // samples since the step
-        const auto value = at (t) + jump / 2.0 * (x + x - x * x - 1.0);
-
-        if (index > 0)
-        {
-            const auto y = -fraction; // the step, seen from the subsample before
-            const auto earlier = static_cast<float> (jump / 2.0 * (y * y + y + y + 1.0));
-            render[0][index - 1] += earlier * gains[0];
-            render[1][index - 1] += earlier * gains[1];
-        }
-
+        const auto value = static_cast<double> (wavetable::read (frames, t)) + jump / 2.0 * (x + x - x * x - 1.0);
         read = static_cast<float> (t);
         phase = wrap (phase + step);
         return fold (value, foldAmount);
@@ -1092,6 +1136,7 @@ private:
     std::vector<double> m_frequencies; // the plain copies' frequency at each sample of a block
     float m_lastFm = 0.0f;             // the FM input's last base-rate sample
     float m_lastSync = 0.0f;           // and the Sync input's
+    std::optional<double> m_crossing;  // where Sync crossed zero before that sample, if it did (syncCrossing)
     bool m_modulated = false;          // FM, Feedback, Sync or shaping has been in use since the last reset
     float m_level = 0.0f;
     float m_levelGain = 0.0f; // the level's gain, worked out in process()
@@ -1107,8 +1152,10 @@ private:
     HalfBand m_quartering { 0.12f, -65.0f };
     int m_shift = 0; // the oversampling the last block ran at, as a power of two
 
-    // The tables (A7). The audio thread only reads m_builtin and m_tables->exchange; the rest is the message thread's.
+    // The tables (A7). The audio thread reads m_builtin and m_tables->exchange and has m_lastBuiltin; the rest is the
+    // message thread's.
     std::atomic<const wavetable::Table*> m_builtin { nullptr }; // a built-in table, which lives as long as the program
+    const wavetable::Table* m_lastBuiltin = nullptr;            // the last one played; the audio thread's
     std::shared_ptr<wavetable::Inbox> m_tables = std::make_shared<wavetable::Inbox>();
     std::optional<wavetable::Recipe> m_requested;
     std::shared_ptr<const AudioSource> m_source;
