@@ -142,11 +142,13 @@ template <typename Level>
 
     for (int order = 0; order < orders; ++order)
     {
-        for (auto from = std::max (1.0, static_cast<double> (order)); from < highestZero;
-             from += step) // none lie below
+        const auto first = std::max (1.0, static_cast<double> (order)); // none lie below
+        const auto steps = static_cast<int> (std::ceil ((highestZero - first) / step));
+
+        for (int part = 0; part < steps; ++part)
         {
-            auto low = from;
-            auto high = from + step;
+            auto low = first + part * step;
+            auto high = low + step;
 
             if (bessel (order, low) * bessel (order, high) >= 0.0)
                 continue;
@@ -396,7 +398,13 @@ struct Character
     float tone = 0.0f;
     float width = 0.0f;
 
-    [[nodiscard]] bool operator== (const Character&) const = default;
+    [[nodiscard]] bool operator== (const Character& other) const noexcept
+    {
+        return model == other.model && partials == other.partials && juce::exactlyEqual (stretch, other.stretch)
+               && juce::exactlyEqual (decayMs, other.decayMs) && juce::exactlyEqual (damping, other.damping)
+               && juce::exactlyEqual (position, other.position) && juce::exactlyEqual (tone, other.tone)
+               && juce::exactlyEqual (width, other.width);
+    }
 };
 
 // A bank's partials: how far each lies from the note, how fast it dies and how loud it is on each side.

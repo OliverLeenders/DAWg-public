@@ -175,9 +175,9 @@ enum StagesParam : size_t
     stagesLevelParam = 0,
     stagesTimeParam = numStages,
     stagesSpeedParam = 2 * numStages,
-    stagesCurveParam,
-    stagesConstantRateParam,
-    stagesLoopParam,
+    stagesCurveParam = stagesSpeedParam + 1,
+    stagesConstantRateParam = stagesSpeedParam + 2,
+    stagesLoopParam = stagesSpeedParam + 3,
 };
 
 const NodeDescriptor stagesDescriptor { nodetype::stages, "Stages", adsrInputs,           modulationOutput,
@@ -877,45 +877,32 @@ public:
         now.constantRate = params().get (stagesConstantRateParam) >= toggleThreshold;
         now.loop = params().get (stagesLoopParam) >= toggleThreshold;
 
-        std::array<const float*, numStages> levels {};
-        std::array<const float*, numStages> times {};
-        const auto* speeds = context.modulatedValues (stagesSpeedParam);
+        now.speed = params().get (stagesSpeedParam);
+
+        Modulated modulated;
+        modulated.speeds = context.modulatedValues (stagesSpeedParam);
 
         for (size_t i = 0; i < numStages; ++i)
         {
-            levels[i] = context.modulatedValues (stagesLevelParam + i);
-            times[i] = context.modulatedValues (stagesTimeParam + i);
+            modulated.levels[i] = context.modulatedValues (stagesLevelParam + i);
+            modulated.times[i] = context.modulatedValues (stagesTimeParam + i);
             now.levels[i] = levelFrom (params().get (stagesLevelParam + i));
             now.times[i] = params().get (stagesTimeParam + i);
         }
-
-        now.speed = params().get (stagesSpeedParam);
 
         const auto* triggerInput = context.audioInputs.size() > 1 ? &context.audioInputs[1] : nullptr;
         const auto events = context.eventsIn != nullptr ? context.eventsIn->events() : std::span<const NoteEvent>();
         size_t nextEvent = 0;
 
         // Without modulation or a trigger only a note can change anything, so it runs from one to the next.
-        const auto isNull = [] (const float* values) { return values == nullptr; };
-        const auto steady = std::ranges::all_of (levels, isNull) && std::ranges::all_of (times, isNull)
-                            && speeds == nullptr
-                            && (triggerInput == nullptr || neverTriggers (*triggerInput, context.numSamples));
+        const auto steady =
+            modulated.isNothing() && (triggerInput == nullptr || neverTriggers (*triggerInput, context.numSamples));
 
         for (int s = 0; s < context.numSamples;)
         {
             // Modulated settings apply from the sample they change at, so a velocity that arrives with a note sets that
             // note's first stage (M8).
-            for (size_t i = 0; i < numStages; ++i)
-            {
-                if (levels[i] != nullptr)
-                    now.levels[i] = levelFrom (levels[i][s]);
-
-                if (times[i] != nullptr)
-                    now.times[i] = times[i][s];
-            }
-
-            if (speeds != nullptr)
-                now.speed = speeds[s];
+            modulated.applyTo (now, s);
 
             if (m_fresh)
                 m_level = now.levels[releaseIndex];
@@ -979,6 +966,35 @@ private:
         bool decibels = false;
         bool constantRate = false;
         bool loop = false;
+    };
+
+    // The settings that are modulated in this block, with a value for every sample; null where one isn't.
+    struct Modulated
+    {
+        std::array<const float*, numStages> levels {};
+        std::array<const float*, numStages> times {};
+        const float* speeds = nullptr;
+
+        [[nodiscard]] bool isNothing() const noexcept
+        {
+            const auto isNull = [] (const float* values) { return values == nullptr; };
+            return std::ranges::all_of (levels, isNull) && std::ranges::all_of (times, isNull) && speeds == nullptr;
+        }
+
+        void applyTo (Settings& settings, int sample) const noexcept
+        {
+            for (size_t i = 0; i < numStages; ++i)
+            {
+                if (levels[i] != nullptr)
+                    settings.levels[i] = levelFrom (levels[i][sample]);
+
+                if (times[i] != nullptr)
+                    settings.times[i] = times[i][sample];
+            }
+
+            if (speeds != nullptr)
+                settings.speed = speeds[sample];
+        }
     };
 
     // A stage's share per sample of its time, for the time and speed it was worked out for.

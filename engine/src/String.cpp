@@ -98,7 +98,14 @@ struct Settings
     float coupling = 0.0f;
     int strings = 1;
 
-    [[nodiscard]] bool operator== (const Settings&) const = default;
+    [[nodiscard]] bool operator== (const Settings& other) const noexcept
+    {
+        return juce::exactlyEqual (pitch, other.pitch) && juce::exactlyEqual (fine, other.fine)
+               && juce::exactlyEqual (decayMs, other.decayMs) && juce::exactlyEqual (damping, other.damping)
+               && juce::exactlyEqual (stiffness, other.stiffness) && juce::exactlyEqual (position, other.position)
+               && juce::exactlyEqual (detune, other.detune) && juce::exactlyEqual (coupling, other.coupling)
+               && strings == other.strings;
+    }
 };
 
 // The loop's filters for a note.
