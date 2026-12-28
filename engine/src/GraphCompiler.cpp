@@ -387,6 +387,9 @@ void applyParams (Node& instance, const GraphNode& node)
     return reached;
 }
 
+// Ends the key of a compensation delay that carries a control signal.
+constexpr auto controlDelaySuffix = " control";
+
 // What runs together: one node, or all the nodes of a loop (docs/design/feedback-routing.md, R2).
 struct PlanGroup
 {
@@ -1296,7 +1299,8 @@ private:
             }
             else
             {
-                sources.push_back (planAudioSource (c, graphNode.id, port, latency, sourceReleases));
+                const auto control = descriptor.inputs[port].type == PortType::modulation;
+                sources.push_back (planAudioSource (c, graphNode.id, port, latency, control, sourceReleases));
             }
         }
 
@@ -1360,9 +1364,10 @@ private:
     }
 
     // Returns the slot holding a connection's audio and its width, inserting a compensation delay if its path is
-    // faster.
+    // faster. A delayed control signal holds its first value until it arrives: zeros would start every note at the
+    // parameter's own value, a string at C4 say, and glide from there.
     [[nodiscard]] std::pair<int, int> planAudioSource (const Connection& c, ObjectId nodeId, size_t port, int latency,
-                                                       PendingReleases& releases)
+                                                       bool control, PendingReleases& releases)
     {
         const PortRef from { c.fromNode, c.fromPort };
         const auto sourceSlot = m_audioSlots.contains (from) ? m_audioSlots[from] : silenceSlot;
@@ -1376,8 +1381,8 @@ private:
             return { sourceSlot, width };
         }
 
-        const auto delayKey =
-            juce::String (c.fromNode) + ":" + juce::String (c.fromPort) + ">" + juce::String (static_cast<int> (port));
+        const auto delayKey = juce::String (c.fromNode) + ":" + juce::String (c.fromPort) + ">"
+                              + juce::String (static_cast<int> (port)) + (control ? controlDelaySuffix : "");
         const auto delayNode = m_instance (nodeId, delayKey, delay, nullptr);
 
         PlannedStep delayStep;
@@ -2502,8 +2507,10 @@ std::shared_ptr<Node> GraphCompiler::instance (const InstanceKey& key, const Gra
     }
     else
     {
-        result = key.delay > 0 ? std::shared_ptr<Node> (makeDelayCompensationNode (key.delay))
-                               : std::shared_ptr<Node> (m_registry.create (key.type));
+        result =
+            key.delay > 0
+                ? std::shared_ptr<Node> (makeDelayCompensationNode (key.delay, key.type.endsWith (controlDelaySuffix)))
+                : std::shared_ptr<Node> (m_registry.create (key.type));
 
         if (result == nullptr)
             return nullptr;

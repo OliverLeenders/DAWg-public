@@ -697,7 +697,7 @@ struct StringRig
         edit ("setNodeParam", { { "nodeId", envelope }, { "param", "sustain" }, { "value", 0.0 } });
 
         edit ("addNode", { { "type", nodetype::mix } });
-        const auto mixId = voice().nodes.back().id;
+        mix = voice().nodes.back().id;
         edit ("addNode", { { "type", nodetype::feedback } });
         loop = voice().nodes.back().id;
 
@@ -711,8 +711,8 @@ struct StringRig
         };
 
         edit ("disconnect", { { "fromNode", gain }, { "fromPort", 0 }, { "toNode", out }, { "toPort", 0 } });
-        connect (gain, 0, mixId, 0);
-        connect (mixId, 0, loop, 0);
+        connect (gain, 0, mix, 0);
+        connect (mix, 0, loop, 0);
 
         if (withFilter)
         {
@@ -722,17 +722,32 @@ struct StringRig
             edit ("setNodeParam", { { "nodeId", filter }, { "param", "resonance" }, { "value", 0.0 } });
             edit ("setNodeParam", { { "nodeId", loop }, { "param", "trim" }, { "value", 0.9 } });
             connect (loop, 0, filter, 0);
-            connect (filter, 0, mixId, 1);
+            connect (filter, 0, mix, 1);
             connect (filter, 0, out, 0);
         }
         else
         {
-            connect (loop, 0, mixId, 1);
+            connect (loop, 0, mix, 1);
             connect (loop, 0, out, 0);
         }
 
         connect (expression, 0, loop, 1);
         edit ("setModulation", { { "nodeId", loop }, { "port", 1 }, { "param", "pitch" }, { "depth", 1.0 } });
+    }
+
+    // Puts a Filter between the burst and the loop.
+    void filterPluck()
+    {
+        const auto into = std::ranges::find_if (voice().connections, [this] (const Connection& c)
+                                                { return c.toNode == mix && c.toPort == 0; });
+        REQUIRE (into != voice().connections.end());
+        const auto from = into->fromNode;
+        edit ("addNode", { { "type", nodetype::filter } });
+        const auto filter = voice().nodes.back().id;
+        edit ("disconnect", { { "fromNode", from }, { "fromPort", 0 }, { "toNode", mix }, { "toPort", 0 } });
+        edit ("connect", { { "fromNode", from }, { "fromPort", 0 }, { "toNode", filter }, { "toPort", 0 } });
+        edit ("connect", { { "fromNode", filter }, { "fromPort", 0 }, { "toNode", mix }, { "toPort", 0 } });
+        edit ("setNodeParam", { { "nodeId", filter }, { "param", "cutoff" }, { "value", 7000.0 } });
     }
 
     [[nodiscard]] const TrackGraph& voice() const
@@ -760,6 +775,7 @@ struct StringRig
     ObjectId trackId = 0;
     ObjectId voiceId = 0;
     ObjectId loop = 0;
+    ObjectId mix = 0;
     GraphCompiler compiler;
     AudioEngine engine;
 };
@@ -837,6 +853,20 @@ TEST_CASE ("a plucked string plays in a voice, in tune", "[feedback][length]")
         INFO ("note " << pitch << " at " << frequency << " Hz");
         CHECK (std::abs (centsBetween (frequency, frequencyOfNote (pitch))) < 5.0);
         CHECK (peakOf (left, 1000, 4000) > 0.01f); // at 99 % a trip, high strings die sooner
+    }
+}
+
+TEST_CASE ("a string plucked through a latent node starts at its own pitch", "[feedback][length]")
+{
+    // A Filter outside a loop oversamples, so the pitch waits for its latency on the way to the loop.
+    for (const auto pitch : { 45.0, 72.0 })
+    {
+        StringRig rig (pitch);
+        rig.filterPluck();
+        const auto left = rig.play (12000);
+        const auto start = frequencyOfString (left, 480, 1200);
+        INFO ("note " << pitch << " starts at " << start << " Hz");
+        CHECK (std::abs (centsBetween (start, frequencyOfNote (pitch))) < 8.0);
     }
 }
 

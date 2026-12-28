@@ -653,9 +653,10 @@ const NodeDescriptor delayDescriptor { "dawg.internal.delay", "Delay compensatio
 class DelayCompensationNode final : public Node
 {
 public:
-    explicit DelayCompensationNode (int delaySamples)
+    DelayCompensationNode (int delaySamples, bool holdsFirst)
         : Node (delayDescriptor),
-          m_delay (delaySamples)
+          m_delay (delaySamples),
+          m_holdsFirst (holdsFirst)
     {
         jassert (delaySamples > 0);
     }
@@ -666,12 +667,15 @@ public:
             line.assign (static_cast<size_t> (m_delay), 0.0f);
 
         m_position = 0;
+        m_fresh = true;
     }
 
     void reset() noexcept override
     {
         for (auto& line : m_lines)
             std::ranges::fill (line, 0.0f);
+
+        m_fresh = true;
     }
 
     void process (const ProcessContext& context) noexcept override
@@ -679,6 +683,12 @@ public:
         const auto& in = context.audioInputs[0];
         const auto& out = context.audioOutputs[0];
         const auto length = static_cast<size_t> (m_delay);
+
+        if (m_fresh && m_holdsFirst && context.numSamples > 0)
+            for (size_t ch = 0; ch < static_cast<size_t> (context.channels); ++ch)
+                std::ranges::fill (m_lines[ch], in[ch][0]);
+
+        m_fresh = false;
 
         // Mono paths delay only their one channel (docs/design/mono-ports.md, MP6).
         for (size_t ch = 0; ch < static_cast<size_t> (context.channels); ++ch)
@@ -701,6 +711,8 @@ public:
 
 private:
     int m_delay;
+    bool m_holdsFirst;
+    bool m_fresh = true; // nothing has come in since the last reset
     std::array<std::vector<float>, 2> m_lines;
     size_t m_position = 0;
 };
@@ -736,9 +748,9 @@ private:
 };
 } // namespace
 
-std::unique_ptr<Node> makeDelayCompensationNode (int delaySamples)
+std::unique_ptr<Node> makeDelayCompensationNode (int delaySamples, bool holdsFirst)
 {
-    return std::make_unique<DelayCompensationNode> (delaySamples);
+    return std::make_unique<DelayCompensationNode> (delaySamples, holdsFirst);
 }
 
 void registerBuiltinNodes (NodeRegistry& registry)

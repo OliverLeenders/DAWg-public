@@ -303,7 +303,8 @@ Given the `Project` and the current `ProcessSpec`, the compiler:
    has run. Each track gets its own arena of slots (starting with its own silence and scratch slots), so
    independent tracks can run at the same time without sharing scratch memory.
 4. **Compensates latency.** Where paths of different latency merge, it inserts delay lines on the shorter
-   ones, and reports the track's total latency for master alignment.
+   ones, and reports the track's total latency for master alignment. A delay line on a control signal starts by holding
+   the signal's first value, not with zeros: a note's pitch would otherwise start at C4 and jump or glide to its own.
 5. **Flattens clips.** For each track it builds a sorted array of note instances with absolute tick
    positions, and converts curves into a flat `CompiledExpression` pool (contiguous points, no per-note
    allocation, ready for binary search).

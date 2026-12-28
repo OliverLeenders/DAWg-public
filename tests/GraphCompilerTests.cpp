@@ -215,6 +215,28 @@ TEST_CASE ("parallel paths with different latency are aligned", "[compiler][late
         CHECK_THAT (buffer.left()[static_cast<size_t> (i)], WithinAbs (i == testLatency ? 2.0 : 0.0, 1.0e-6));
 }
 
+TEST_CASE ("a control signal delayed for latency starts at its first value, not at 0",
+           "[compiler][latency][modulation]")
+{
+    // The level waits for the impulse's latency. Zeros until then would start every note away from where it belongs.
+    TrackGraph graph;
+    graph.nodes = { node (1, "test.level"), node (2, "test.impulse"), node (3, "test.latency"),
+                    node (4, "test.signalReader"), node (5, nodetype::trackOutput) };
+    graph.connections = { { 1, 0, 4, 0 }, { 2, 0, 3, 0 }, { 3, 0, 4, 1 }, { 4, 0, 5, 0 } };
+
+    const auto registry = testRegistry();
+    GraphCompiler compiler (registry);
+    const auto compiled = compiler.compile (projectWithGraph (graph), spec);
+    CHECK (compiled->tracks[0].latencySamples == testLatency);
+
+    AudioEngine engine;
+    engine.setEngine (compiled);
+    const auto buffer = render (engine, blockSize);
+
+    for (const auto i : { 0, testLatency - 1, testLatency, blockSize - 1 })
+        CHECK_THAT (buffer.left()[static_cast<size_t> (i)], WithinAbs (0.25, 1.0e-6));
+}
+
 TEST_CASE ("a signal port reads its sources' sum per sample, and is never a slot", "[compiler][modulation]")
 {
     // Two sources sum on the signal port (A1); a slot left on it compiles to nothing, while one on the pool compiles.

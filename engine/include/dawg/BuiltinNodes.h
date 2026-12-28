@@ -17,9 +17,11 @@ class NodeRegistry;
     it where paths of different latency meet.
 
     @param delaySamples  The delay in samples. At least 1.
+    @param holdsFirst    What comes out until the input does: its first value for a control signal, which has no silence to
+                         start from (a note's pitch would start at C4), or silence for audio.
     @return              The node (one stereo input, one stereo output).
 */
-[[nodiscard]] std::unique_ptr<Node> makeDelayCompensationNode (int delaySamples);
+[[nodiscard]] std::unique_ptr<Node> makeDelayCompensationNode (int delaySamples, bool holdsFirst = false);
 
 /**
     Registers DAWg's built-in node types (sequencer, MPE synth, gain, track output).
