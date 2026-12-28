@@ -7,6 +7,7 @@ import { NODE_TYPES, type NodeTypeInfo } from '../bridge/protocol';
 
 /** The folders, in the order the menu lists them. */
 export const FOLDERS = [
+  { key: 'sounds', name: 'Sounds' },
   { key: 'builtin', name: 'Built in' },
   { key: 'synth', name: 'Synths' },
   { key: 'sampler', name: 'Samplers' },
@@ -146,10 +147,11 @@ const BUILTIN_FOLDERS: Record<string, FolderKey[]> = {
   [NODE_TYPES.faust]: ['faust'],
 };
 
-/** A built-in node's folders: Built in, and what it is. A type not filed here goes by its category. */
+/** A built-in node's folders: Built in, and what it is. A type not filed here goes by its category. The Voice Instrument is
+    also where one starts to make a sound. */
 export function builtinFolders(info: Pick<NodeTypeInfo, 'type' | 'category'>): FolderKey[] {
   const what = BUILTIN_FOLDERS[info.type] ?? (info.category === 'instrument' ? ['instrument'] : info.category === 'midiEffect' ? ['midiEffect'] : ['other']);
-  return ['builtin', ...what];
+  return ['builtin', ...what, ...(info.type === NODE_TYPES.voiceInstrument ? (['sounds'] as const) : [])];
 }
 
 /** The factory patches' folders (graph/patches.ts): they are DAWg's own too. */
@@ -157,12 +159,29 @@ export const PATCH_FOLDERS: Record<string, FolderKey[]> = {
   'dub-delay': ['builtin', 'delay'],
   resonator: ['builtin', 'filter'],
   flanger: ['builtin', 'modulation'],
-  'plucked-string': ['builtin', 'synth'],
-  'two-operator-fm': ['builtin', 'synth'],
-  'fm-electric-piano': ['builtin', 'synth'],
   'multiband-compressor': ['builtin', 'dynamics'],
   'mid-side': ['builtin', 'utility', 'spatial'],
 };
+
+/** The Sounds folder's own folders (docs/design/sound-library.md, SL5), in the menu's order: the stock sounds'
+    categories, then the user's instruments. */
+export const START_HERE = 'Start here';
+export const YOURS = 'Yours';
+const SHELVES = ['Bass', 'Keys', 'Pads', 'Leads', 'Brass', 'Plucks', 'Bells', START_HERE, YOURS];
+
+/** Which of two shelves comes first; one that isn't known goes just before the user's own. */
+const shelfPlace = (shelf: string) => (SHELVES.includes(shelf) ? SHELVES.indexOf(shelf) : SHELVES.length - 1.5);
+
+const byShelfAndName = (a: { name: string; shelf: string }, b: { name: string; shelf: string }) =>
+  shelfPlace(a.shelf) - shelfPlace(b.shelf) || a.shelf.localeCompare(b.shelf) || a.name.localeCompare(b.name);
+
+/** What's in the Sounds folder, by shelf: the shelves in order, each sorted by name. */
+export function intoShelves<T extends { name: string; shelf?: string }>(items: T[]): Array<{ name: string; items: T[] }> {
+  const shelves = new Map<string, T[]>();
+  const placed = items.map((item) => ({ item, name: item.name, shelf: item.shelf ?? YOURS })).sort(byShelfAndName);
+  for (const { item, shelf } of placed) shelves.set(shelf, [...(shelves.get(shelf) ?? []), item]);
+  return [...shelves].map(([name, on]) => ({ name, items: on }));
+}
 
 /** A folder of the menu and what is in it, sorted by name. */
 export interface Folder<T> {

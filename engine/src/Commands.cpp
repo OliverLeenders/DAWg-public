@@ -1130,8 +1130,7 @@ void collectDanglingMidiEffects (const TrackGraph& graph, Chain& chain)
             return true;
         }
 
-        // A component taking notes first counts as an instrument (docs/design/component-nodes.md, N3).
-        if (isInstrument (*descriptor) || (node.component != nullptr && portsOf (node).isInput (0, PortType::events)))
+        if (isInstrument (*descriptor) || (node.component != nullptr && isInstrument (*node.component)))
         {
             chain.instrument = from;
             return walkMidiEffects (graph, chain, soleInput (graph, from));
@@ -4740,6 +4739,16 @@ void requireInsertable (const juce::String& type, const NodeDescriptor& descript
         throw CommandError ("A Sample Voice only runs in a voice graph");
 }
 
+// A component goes in a chain as its instrument, or as an effect when its first ports are audio.
+void requireInsertable (const ComponentGraph& component)
+{
+    const auto audioFirst = [] (const std::vector<ComponentPort>& ports)
+    { return ! ports.empty() && ports.front().type == PortType::audio; };
+
+    if (! isInstrument (component) && ! (audioFirst (component.inputs) && audioFirst (component.outputs)))
+        throw CommandError ("That component has no place in a chain: add it in the graph view");
+}
+
 void insertMidiEffect (Chain& chain, GraphNode& node, const Track& track, const Project& project, const juce::var& args)
 {
     // A step sequencer comes first, so the other MIDI effects process what it plays (SS1); one per track.
@@ -4769,23 +4778,34 @@ void insertMidiEffect (Chain& chain, GraphNode& node, const Track& track, const 
     if (nodetype::isPlugin (type))
         plugin = parsePluginRef (args["plugin"]);
 
-    const auto instrument = isInstrument (descriptor);
     const auto midiEffect = nodetype::isMidiEffect (type);
 
-    return updateTrackOrMaster (
+    ObjectId replaced = 0;
+
+    auto edited = updateTrackOrMaster (
         project, requireId (args, "trackId"),
         [&] (Track& track, Project& result)
         {
             if (midiEffect && track.kind != TrackKind::instrument)
                 throw CommandError ("Only instrument tracks take MIDI effects");
 
+            auto node = makeNode (result, descriptor.type, 0.0f, 0.0f);
+            node.plugin = plugin;
+
+            if (type == nodetype::component)
+            {
+                fillComponent (node, result, args);
+                requireInsertable (*node.component);
+            }
+
+            const auto instrument =
+                node.component != nullptr ? isInstrument (*node.component) : isInstrument (descriptor);
+
             if (instrument && track.kind != TrackKind::instrument)
                 throw CommandError (track.kind == TrackKind::master ? "The master track has no instrument"
                                                                     : "Audio tracks have no instrument");
 
             auto chain = requireChain (track.graph);
-            auto node = makeNode (result, descriptor.type, 0.0f, 0.0f);
-            node.plugin = plugin;
 
             if (type == nodetype::faust)
                 node.code = args["code"].isString() ? args["code"].toString() : juce::String (defaultFaustCode);
@@ -4793,18 +4813,19 @@ void insertMidiEffect (Chain& chain, GraphNode& node, const Track& track, const 
             if (type == nodetype::voiceInstrument)
                 node.voiceGraph = makeDefaultVoiceGraph (result);
 
-            if (type == nodetype::component)
-                fillComponent (node, result, args);
-
             if (midiEffect)
             {
                 insertMidiEffect (chain, node, track, result, args);
             }
             else if (instrument)
             {
-                // A track has one instrument: the new one replaces it.
+                // A track has one instrument: the new one replaces it, and what was tied to the old one goes too.
                 if (chain.instrument != 0)
-                    removeNodeAndConnections (track.graph, chain.instrument);
+                {
+                    replaced = chain.instrument;
+                    forgetNode (requireNode (track.graph, replaced), track, result);
+                    removeNodeAndConnections (track.graph, replaced);
+                }
 
                 chain.instrument = node.id;
             }
@@ -4823,6 +4844,11 @@ void insertMidiEffect (Chain& chain, GraphNode& node, const Track& track, const 
             track.graph.nodes.push_back (std::move (node));
             rewire (track.graph, chain);
         });
+
+    if (replaced != 0)
+        removeKeySendsTo (edited, requireId (args, "trackId"), { replaced });
+
+    return edited;
 }
 
 [[nodiscard]] Project reorderNode (const Project& project, const juce::var& args)

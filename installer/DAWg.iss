@@ -1,6 +1,6 @@
 ; The Windows installer (Inno Setup 6). Build it with tools/build_installer.py, which passes:
 ;   AppVersion  the project version from CMakeLists.txt
-;   AppDir      the Release app folder (DAWg.exe with onnxruntime.dll, ui/, faust/, midi-files/, models/ and licenses/ next to it)
+;   AppDir      the Release app folder (DAWg.exe with onnxruntime.dll, ui/, faust/, midi-files/, sounds/, models/ and licenses/ next to it)
 ;   RedistDir   the MSVC runtime DLLs (VC\Redist\MSVC\<version>\x64\Microsoft.VC143.CRT), installed next to the app
 ;   OutputDir   where the setup program goes
 ; The WebView2 runtime that the UI needs ships with Windows 11 and current Windows 10.
@@ -38,6 +38,7 @@ Source: "{#AppDir}\DAWg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppDir}\ui\*"; DestDir: "{app}\ui"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#AppDir}\faust\*"; DestDir: "{app}\faust"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#AppDir}\midi-files\*"; DestDir: "{app}\midi-files"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#AppDir}\sounds\*"; DestDir: "{app}\sounds"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#AppDir}\models\*"; DestDir: "{app}\models"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#AppDir}\onnxruntime.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -48,6 +49,7 @@ Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\ui"
+Type: filesandordirs; Name: "{app}\sounds"
 
 [Icons]
 Name: "{group}\DAWg"; Filename: "{app}\DAWg.exe"

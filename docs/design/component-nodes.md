@@ -75,7 +75,8 @@ Output, Voice Input, Voice Output. Components can hold components, up to 8 level
 a voice graph, and a track-scope component holding a Voice Instrument can't then be moved into a voice graph.
 
 A component with an event input and an audio output counts as an instrument, and one with one audio input and output as an effect, so that the
-inspector's chain (G6) shows it as a slot.
+inspector's chain (G6) shows it as a slot. Adding one to a track follows the same rule: an instrument replaces the track's instrument
+(sound-library.md, SL4).
 
 ## 4. How it runs
 
@@ -171,7 +172,7 @@ Feedback first (PLAN.md): it's smaller and stands alone, and components then hav
    only knows their ranges from the plugin. A component's slot now opens its dock panel, which has an Open button, as a device's does.
 7. **Save and reuse (N9),** and factory components, including feedback's patches, done. A saved component is one file in `Components` in the app's data folder, not the settings file,
    as plugin state can be megabytes, with that state inline. The list leaves out what's in them, which is read when one is dropped in. Dub Delay, Resonator and Flanger are components with
-   their main controls on them; Plucked String stays a Voice Instrument. Those with one audio input and output are offered as chain inserts too.
+   their main controls on them; Plucked String was a Voice Instrument, and is a stock sound since 2026-12-28 (sound-library.md). Those with one audio input and output are offered as chain inserts too.
 
 Tests: nulling grouped against ungrouped across latency, sends, key inputs, modulation and a loop crossing the edge; nesting to the limit; a track-scope
 component refused in a voice graph, at any depth; copying gets new ids at every depth; plugin state saved from inside a component; file round trip;

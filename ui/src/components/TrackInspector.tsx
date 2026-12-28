@@ -10,6 +10,7 @@ import { PluginPicker, pickedComponent, type PickedNode } from './PluginPicker';
 import { openDevice } from './openDevice';
 import { DeviceMenu, isRemovable, removeDevice } from './DeviceMenu';
 import { InspectorMacros, InstrumentSection } from './InstrumentSection';
+import { SoundStepper, useIsSound } from './SoundStepper';
 import { Button, IconButton, Power } from '../ui/controls';
 
 // The selected track's instrument and insert effects, Cubase-inspector style
@@ -34,12 +35,15 @@ function Slot({
   index,
   onMenu,
   drag,
+  name,
 }: {
   track: Track;
   node: GraphNode;
   index?: number;
   onMenu: (e: React.MouseEvent) => void;
   drag?: SlotDrag;
+  /** In the name's place, for a device that is chosen there. */
+  name?: React.ReactNode;
 }) {
   const status = useDawg((s) => s.nodes[`${track.id}:${node.id}`]);
   const selected = useUi((s) => s.selectedNode?.trackId === track.id && s.selectedNode.nodeId === node.id);
@@ -77,15 +81,17 @@ function Slot({
       )}
       {failed && <AlertTriangle size={13} className="slot-warning" />}
       {loading && <LoaderCircle size={13} className="slot-loading" />}
-      <button
-        className="slot-name"
-        title={title}
-        // Shows the node's panel in the device dock; a plugin also opens or closes its own editor. Replacing a node
-        // is in the context menu.
-        onClick={() => openDevice(track, node)}
-      >
-        {nodeName(node, types)}
-      </button>
+      {name ?? (
+        <button
+          className="slot-name"
+          title={title}
+          // Shows the node's panel in the device dock; a plugin also opens or closes its own editor. Replacing a node
+          // is in the context menu.
+          onClick={() => openDevice(track, node)}
+        >
+          {nodeName(node, types)}
+        </button>
+      )}
       {crashed && (
         <IconButton title="Reload the plugin" onClick={() => actions.reloadPlugin(track.id, node.id)}>
           <RotateCw size={12} />
@@ -187,6 +193,7 @@ export function TrackInspector({ track }: { track: Track }) {
   const [dragId, setDragId] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
   const chain = trackChain(track);
+  const sound = useIsSound(chain?.instrument ?? null);
   const modulation = Object.values(track.graph.nodes).filter(isModulationSource);
   // A track with output tracks is only their header: effects go on its output tracks (multi-output-instruments.md, MO12).
   const header = useDawg((s) => isOutputsHeader(s.project, track.id));
@@ -259,6 +266,7 @@ export function TrackInspector({ track }: { track: Track }) {
           <Slot
             track={track}
             node={chain.instrument}
+            name={sound ? <SoundStepper key={track.id} track={track} instrument={chain.instrument} /> : undefined}
             onMenu={(e) => setMenu({ node: chain.instrument!, x: e.clientX, y: e.clientY })}
           />
           <InstrumentSection track={track} node={chain.instrument} />

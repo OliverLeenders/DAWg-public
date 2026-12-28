@@ -54,6 +54,9 @@
 }
 .slot.bypassed .slot-name, .slot.failed .slot-name { color: var(--text-dim); }
 .slot-name.key-send { color: var(--signal-key); }
+/* The arrows stand close to the name, which needs the room. */
+.slot:has(.sound-name) { gap: var(--space-1); padding-left: var(--space-1); }
+.slot-name.sound-name { text-align: center; }
 .slot-warning { color: var(--warn); flex-shrink: 0; }
 .slot-loading { color: var(--text-dim); flex-shrink: 0; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

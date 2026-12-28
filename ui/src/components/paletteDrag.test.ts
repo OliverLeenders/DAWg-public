@@ -21,7 +21,8 @@ const types: Record<string, NodeTypeInfo> = Object.fromEntries(
 
 const saved: SavedComponent[] = [
   { file: 'box', name: 'Box', inputs: [{ type: 'audio' }], outputs: [{ type: 'audio' }] } as unknown as SavedComponent,
-  { file: 'synth', name: 'Synth', inputs: [{ type: 'notes' }], outputs: [{ type: 'audio' }] } as unknown as SavedComponent,
+  { file: 'synth', name: 'Synth', inputs: [{ type: 'events' }], outputs: [{ type: 'audio' }] } as unknown as SavedComponent,
+  { file: 'notes', name: 'Notes', inputs: [{ type: 'events' }], outputs: [{ type: 'events' }] } as unknown as SavedComponent,
 ];
 
 describe('chainRole', () => {
@@ -45,14 +46,14 @@ describe('chainRole', () => {
     // Two audio inputs, yet a split: it only goes in a graph.
     expect(role({ type: NODE_TYPES.stereoMerge })).toBeNull();
     expect(role({ type: 'dawg.trackOutput' })).toBeNull();
-    // A factory patch that is no component (Plucked String) is wired in the graph.
-    expect(role({ type: '', patch: 'plucked-string' })).toBeNull();
     expect(role({ type: NODE_TYPES.component, patch: 'dub-delay' })).toBe('effect');
   });
 
-  it('takes saved components with one audio input and output as effects', () => {
+  it('takes saved components with one audio input and output as effects, and those that take notes as instruments', () => {
     expect(role({ type: NODE_TYPES.component, saved: 'box' })).toBe('effect');
-    expect(role({ type: NODE_TYPES.component, saved: 'synth' })).toBeNull();
+    expect(role({ type: NODE_TYPES.component, saved: 'synth' })).toBe('instrument');
+    // Notes in and notes out has no place in a chain.
+    expect(role({ type: NODE_TYPES.component, saved: 'notes' })).toBeNull();
   });
 });
 

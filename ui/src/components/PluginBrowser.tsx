@@ -6,7 +6,7 @@ import { useUi } from '../store/uiStore';
 import { ConfirmDialog } from './ConfirmDiscard';
 import { call } from '../bridge/bridge';
 import { actions, refreshSavedComponents, reportError, useDawg } from '../store/store';
-import { builtinItems, componentItems, scriptItems, type PickedNode } from './PluginPicker';
+import { builtinItems, componentItems, matches, scriptItems, type PickedNode } from './PluginPicker';
 import { Button } from '../ui/controls';
 
 /** Lets a row be dragged onto the graph canvas, a track or empty arrangement space (paletteDrag.ts), and a double-click
@@ -39,8 +39,7 @@ export function PluginBrowser() {
   // A saved component asked to be deleted: its file is gone for good, so this asks first.
   const [deleting, setDeleting] = useState<{ file: string; name: string } | null>(null);
   const components = useMemo(() => {
-    const f = filter.trim().toLowerCase();
-    return componentItems(savedComponents, 'any').filter((c) => !f || `${c.name} ${c.vendor}`.toLowerCase().includes(f));
+    return componentItems(savedComponents, 'any').filter((c) => matches(c, filter));
   }, [savedComponents, filter]);
   const builtins = useMemo(() => {
     const f = filter.trim().toLowerCase();
@@ -105,10 +104,10 @@ export function PluginBrowser() {
       <div className="panel-body">
         {components.map((c) => (
           <div className="plugin-row" key={c.key} title={`${c.vendor} · drag onto a track or the graph, double-click to add it to the selected track`} {...dragNode({ type: c.type, patch: c.patch, saved: c.saved })}>
-            <span className={`badge ${c.format === 'Patch' ? 'instrument' : 'effect'}`}>{c.format === 'Patch' ? 'INS' : 'BOX'}</span>
+            <span className={`badge ${c.instrument ? 'instrument' : 'effect'}`}>{c.instrument ? 'INS' : 'BOX'}</span>
             <span className="plugin-name">{c.name}</span>
             <span className="plugin-vendor">{c.vendor}</span>
-            {c.saved ? (
+            {c.saved && !c.stock ? (
               <button
                 className="plugin-format component-delete"
                 title="Delete this saved component"

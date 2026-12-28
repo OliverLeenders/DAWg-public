@@ -349,8 +349,12 @@ export interface ComponentGraph {
 
 /** A component saved for reuse, as listed: what's in it is read when it's dropped in (N9). */
 export interface SavedComponent {
+  /** Names it for components.load: a stock sound's has its category in front ("Keys/FM Electric Piano.dawgcomponent"). */
   file: string;
   name: string;
+  /** A stock sound that comes with DAWg (docs/design/sound-library.md, SL2), or one the user saved. */
+  source: 'factory' | 'user';
+  sound?: { category: string; description: string; effects: boolean };
   inputs: ComponentPort[];
   outputs: ComponentPort[];
 }

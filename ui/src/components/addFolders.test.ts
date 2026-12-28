@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES } from '../bridge/protocol';
-import { builtinFolders, FOLDERS, intoFolders, PATCH_FOLDERS, pluginFolders, type FolderKey } from './addFolders';
+import { builtinFolders, FOLDERS, intoFolders, intoShelves, PATCH_FOLDERS, pluginFolders, type FolderKey } from './addFolders';
 import { PATCHES } from '../graph/patches';
 
 describe('pluginFolders', () => {
@@ -55,7 +55,17 @@ describe('intoFolders', () => {
     expect(folders.find((f) => f.key === 'distortion')?.items.map((i) => i.name)).toEqual(['Amp', 'Saturator']);
   });
 
-  it('starts with Built in', () => {
-    expect(FOLDERS[0]).toEqual({ key: 'builtin', name: 'Built in' });
+  it('starts with the sounds, then Built in', () => {
+    expect(FOLDERS.slice(0, 2).map((f) => f.name)).toEqual(['Sounds', 'Built in']);
+  });
+});
+
+describe('intoShelves', () => {
+  it("puts the categories in order, with the user's own last", () => {
+    const item = (name: string, shelf?: string) => ({ name, shelf });
+    const shelves = intoShelves([item('Mine'), item('Zither', 'Plucks'), item('Tine', 'Keys'), item('Drone', 'Textures'), item('Harp', 'Plucks'), item('Voice', 'Start here')]);
+    // A category this version doesn't know still shows, before the user's own.
+    expect(shelves.map((s) => s.name)).toEqual(['Keys', 'Plucks', 'Start here', 'Textures', 'Yours']);
+    expect(shelves[1].items.map((i) => i.name)).toEqual(['Harp', 'Zither']);
   });
 });

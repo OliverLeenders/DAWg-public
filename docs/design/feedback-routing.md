@@ -255,7 +255,7 @@ A graph with a loop isn't a simple chain, so it shows as custom routing in the i
    clearing it, which would take a megabyte's writes per note.
 4. **Length,** done: Sync and Note modes, interpolation, and R4's latency.
 5. **UI,** done: the node, dashed cables, inserting a Feedback node on a closing cable, the limiting light, Clear.
-6. **Factory patches** from section 2: dub delay, plucked string, resonator and flanger, the three effects as components (component-nodes.md) are in the graph's add menu (`ui/src/graph/patches.ts`), measured, and waiting for the owner's ears.
+6. **Factory patches** from section 2: dub delay, plucked string, resonator and flanger, the three effects as components (component-nodes.md) are in the graph's add menu (`ui/src/graph/patches.ts`; plucked string is a stock sound since 2026-12-28, sound-library.md), measured, and waiting for the owner's ears.
 
 ## 8. Tests
 

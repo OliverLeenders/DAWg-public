@@ -1,4 +1,4 @@
-import { NODE_TYPES, type GraphNode, type NodeTypeInfo, type PluginNodeStatus, type Track } from '../bridge/protocol';
+import { NODE_TYPES, type ComponentGraph, type GraphNode, type NodeTypeInfo, type PluginNodeStatus, type Track } from '../bridge/protocol';
 import { isSplit } from '../graph/splits';
 
 // Chain view of a track graph, mirroring findChain() in engine/src/Commands.cpp
@@ -101,8 +101,18 @@ export function trackChain(track: Track): Chain | null {
   return chain;
 }
 
+/** Where a component goes in a track's chain: one that takes notes first is an instrument, one with a single audio input
+    and output an effect (docs/design/component-nodes.md, N3), as the engine's isInstrument() has it. Null: only in a graph. */
+export function componentChainRole(component: Pick<ComponentGraph, 'inputs' | 'outputs'>): 'instrument' | 'effect' | null {
+  const { inputs, outputs } = component;
+  if (outputs[0]?.type !== 'audio') return null;
+  if (inputs[0]?.type === 'events') return 'instrument';
+  return inputs.length === 1 && inputs[0].type === 'audio' && outputs.length === 1 ? 'effect' : null;
+}
+
 export function isInstrument(node: GraphNode) {
   return (
+    (node.component !== undefined && componentChainRole(node.component) === 'instrument') ||
     node.type === NODE_TYPES.mpeSynth ||
     node.type === NODE_TYPES.sampler ||
     node.type === NODE_TYPES.drumSynth ||

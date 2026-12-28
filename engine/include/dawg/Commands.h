@@ -196,10 +196,12 @@ public:
 
     Chain editing (phase 4: Sequencer -> [instrument] -> [effects...] -> Gain -> Track Output). removeNode
     joins the neighbours of a removed instrument or effect up again:
-    - insertNode       { trackId, type, plugin?, index? }   (an instrument replaces the current one; an effect
+    - insertNode       { trackId, type, plugin?, component?, index? }
+                                                            (an instrument replaces the current one; an effect
                                                              is inserted at index, default last. plugin is
                                                              { identifier, name, manufacturer, format } and
-                                                             required for plugin types)
+                                                             required for plugin types. A component that takes
+                                                             notes first is an instrument)
     - reorderNode      { trackId, nodeId, index }            (effects only)
     - setPluginMidi    { trackId, nodeId, mpe?, bendRange? } (instrument plugins only)
 

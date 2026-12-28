@@ -8,6 +8,7 @@ target_sources(dawg_tests PRIVATE
     FeedbackBenchTests.cpp
     ProjectBenchTests.cpp
     ComponentTests.cpp
+    SoundLibraryTests.cpp
     FeedbackTests.cpp
     FaustTests.cpp
     GateExpanderTests.cpp
@@ -104,7 +105,8 @@ endif()
 
 target_compile_definitions(dawg_tests PRIVATE
     JUCE_USE_CURL=0
-    "DAWG_FAUST_EXAMPLES_DIR=\"${CMAKE_SOURCE_DIR}/app/faust/examples\"")
+    "DAWG_FAUST_EXAMPLES_DIR=\"${CMAKE_SOURCE_DIR}/app/faust/examples\""
+    "DAWG_SOUNDS_DIR=\"${CMAKE_SOURCE_DIR}/app/sounds\"")
 
 # Private nodes' tests include TestUtils.h from here.
 target_include_directories(dawg_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

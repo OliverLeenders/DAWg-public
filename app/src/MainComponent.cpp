@@ -33,11 +33,17 @@ const juce::Colour backgroundColour { 0xff111318 };
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("DAWg");
 }
 
-// An instrument drives a track's notes: inserting one replaces the instrument the track already has.
-[[nodiscard]] bool isInstrumentType (const juce::String& type)
+// An instrument drives a track's notes: inserting one replaces the instrument the track already has. A component that
+// takes notes is one too (docs/design/component-nodes.md, N3).
+[[nodiscard]] bool insertsInstrument (const juce::var& args)
 {
-    const auto* descriptor = NodeRegistry::builtin().find (type);
-    return descriptor != nullptr && isInstrument (*descriptor);
+    const auto* descriptor = NodeRegistry::builtin().find (args["type"].toString());
+
+    if (descriptor == nullptr)
+        return false;
+
+    const auto& inputs = args["component"]["inputs"];
+    return isInstrument (*descriptor) || (inputs.size() > 0 && inputs[0]["type"].toString() == "events");
 }
 
 // Files dropped from the OS are staged in the temp folder under an id the UI makes. The id becomes a directory name,
@@ -651,7 +657,7 @@ void MainComponent::stampBeforeCommand (const juce::String& command, const juce:
     {
         stampTrack (static_cast<ObjectId> (args["id"]));
     }
-    else if (command == "insertNode" && isInstrumentType (args["type"].toString()))
+    else if (command == "insertNode" && insertsInstrument (args))
     {
         // The new instrument takes the place of the one the track has (Commands: insertNode).
         stampTrack (static_cast<ObjectId> (args["trackId"]));

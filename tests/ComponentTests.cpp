@@ -3,6 +3,7 @@
 #include "dawg/CompiledEngine.h"
 #include "dawg/GraphCompiler.h"
 #include "dawg/ProjectFile.h"
+#include "dawg/Session.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -1665,6 +1666,162 @@ TEST_CASE ("a saved component comes back as it was, with new ids and its plugins
         nodes.add (
             makeObject ({ { "type", nodetype::component }, { "component", makeObject ({ { "name", "Broken" } }) } }));
         CHECK_THROWS_AS (drop ("addNodes", makeObject ({ { "nodes", nodes } })), CommandError);
+    }
+}
+
+namespace
+{
+// A saved component holding one node, wired straight through: its first input and output are the node's.
+[[nodiscard]] juce::var savedAround (const char* type, PortType takes, PortType gives = PortType::audio)
+{
+    ComponentGraph inside;
+    inside.name = "Boxed";
+    inside.inputs = { { takes, "In" } };
+    inside.outputs = { { gives, "Out" } };
+    inside.graph.nodes = { graphNode (1, nodetype::componentInput), graphNode (2, type),
+                           graphNode (3, nodetype::componentOutput) };
+    inside.graph.connections = { { 1, 0, 2, 0 }, { 2, 0, 3, 0 } };
+
+    auto node = graphNode (4, nodetype::component);
+    node.component = std::make_shared<const ComponentGraph> (std::move (inside));
+    return juce::JSON::parse (juce::JSON::toString (projectfile::savedComponentVar (node)));
+}
+
+[[nodiscard]] Project insertedInto (const Project& project, ObjectId trackId, const juce::var& component)
+{
+    return applyCommand (
+        project, "insertNode",
+        makeObject ({ { "trackId", trackId }, { "type", nodetype::component }, { "component", component } }));
+}
+
+[[nodiscard]] int countOf (const Track& track, const char* type)
+{
+    return static_cast<int> (
+        std::ranges::count_if (track.graph.nodes, [type] (const GraphNode& node) { return node.type == type; }));
+}
+
+[[nodiscard]] float loudnessOf (const Project& project)
+{
+    const auto registry = testRegistry();
+    GraphCompiler compiler (registry);
+    AudioEngine engine;
+    engine.setEngine (compiler.compile (project, spec));
+    engine.play();
+    return loudest (render (engine, 9600).left());
+}
+} // namespace
+
+TEST_CASE ("a component that takes notes is a track's instrument", "[component][commands][saved]")
+{
+    auto setup = projectWithClip();
+    juce::Array<juce::var> notes;
+    notes.add (noteArgs (0, 4 * ticksPerBeat, 60.0));
+    setup.project = apply (setup.project, "addNotes", { { "clipId", setup.clipId }, { "notes", notes } });
+    const auto synth = savedAround (nodetype::mpeSynth, PortType::events);
+    REQUIRE (countOf (*setup.project.tracks[0], nodetype::mpeSynth) == 1);
+
+    SECTION ("it takes the instrument's place, and plays")
+    {
+        const auto project = insertedInto (setup.project, setup.trackId, synth);
+        const auto& track = *project.tracks[0];
+        CHECK (countOf (track, nodetype::mpeSynth) == 0);
+        CHECK (countOf (track, nodetype::component) == 1);
+        CHECK (loudnessOf (project) > 0.01f);
+
+        // The next instrument replaces it in turn.
+        const auto again = insertedInto (project, setup.trackId, synth);
+        CHECK (countOf (*again.tracks[0], nodetype::component) == 1);
+        const auto back =
+            apply (project, "insertNode", { { "trackId", setup.trackId }, { "type", nodetype::sampler } });
+        CHECK (countOf (*back.tracks[0], nodetype::component) == 0);
+        CHECK (countOf (*back.tracks[0], nodetype::sampler) == 1);
+    }
+
+    SECTION ("the one it replaces takes its automation and mappings along")
+    {
+        auto project = insertedInto (setup.project, setup.trackId, synth);
+        const auto& nodes = project.tracks[0]->graph.nodes;
+        const auto box = std::ranges::find_if (nodes, [] (const GraphNode& node) { return node.component != nullptr; });
+        REQUIRE (box != nodes.end());
+        const auto& inside = box->component->graph.nodes;
+        const auto inner =
+            std::ranges::find_if (inside, [] (const GraphNode& node) { return node.type == nodetype::mpeSynth; });
+        REQUIRE (inner != inside.end());
+        const auto innerId = inner->id;
+        const auto attack =
+            makeObject ({ { "kind", "node" }, { "nodeId", innerId }, { "param", "attack" }, { "name", "" } });
+        const auto pan = makeObject ({ { "kind", "pan" }, { "nodeId", 0 }, { "param", "pan" }, { "name", "" } });
+        project = apply (project, "addAutomationLane", { { "trackId", setup.trackId }, { "target", attack } });
+        project = apply (project, "addAutomationLane", { { "trackId", setup.trackId }, { "target", pan } });
+        project = apply (project, "setMidiMapping",
+                         { { "channel", 1 },
+                           { "controller", 7 },
+                           { "trackId", setup.trackId },
+                           { "nodeId", innerId },
+                           { "param", "attack" } });
+        REQUIRE (project.tracks[0]->automation.size() == 2);
+        REQUIRE (project.midiMappings.size() == 1);
+
+        project = insertedInto (project, setup.trackId, synth);
+        REQUIRE (project.tracks[0]->automation.size() == 1);
+        CHECK (project.tracks[0]->automation[0].target.kind == AutomationTargetKind::pan);
+        CHECK (project.midiMappings.empty());
+    }
+
+    SECTION ("trying several is one step to undo")
+    {
+        Session session (setup.project);
+        const auto args =
+            makeObject ({ { "trackId", setup.trackId }, { "type", nodetype::component }, { "component", synth } });
+
+        for (int i = 0; i < 3; ++i)
+            REQUIRE (session.apply ("insertNode", args, "visit").ok);
+
+        CHECK (countOf (*session.project()->tracks[0], nodetype::component) == 1);
+        REQUIRE (session.undo().ok);
+        CHECK (countOf (*session.project()->tracks[0], nodetype::mpeSynth) == 1);
+        CHECK (! session.canUndo());
+    }
+
+    SECTION ("effects go after it")
+    {
+        auto project = insertedInto (setup.project, setup.trackId, synth);
+        project = apply (project, "insertNode",
+                         { { "trackId", setup.trackId }, { "type", nodetype::delay }, { "index", 0 } });
+        const auto& graph = project.tracks[0]->graph;
+        const auto idOf = [&graph] (const char* type)
+        { return std::ranges::find_if (graph.nodes, [type] (const auto& node) { return node.type == type; })->id; };
+        const Connection cable { idOf (nodetype::component), 0, idOf (nodetype::delay), 0 };
+        CHECK (std::ranges::find (graph.connections, cable) != graph.connections.end());
+
+        // An effect boxed in a component is still an effect.
+        project = insertedInto (project, setup.trackId, savedAround (nodetype::gain, PortType::audio));
+        CHECK (countOf (*project.tracks[0], nodetype::component) == 2);
+        CHECK (loudnessOf (project) > 0.01f);
+    }
+
+    SECTION ("a new track is made for it")
+    {
+        const auto project = applyCommand (
+            setup.project, "addTrack",
+            makeObject ({ { "device", makeObject ({ { "type", nodetype::component }, { "component", synth } }) } }));
+        REQUIRE (project.tracks.size() == 2);
+        CHECK (project.tracks[1]->kind == TrackKind::instrument);
+        CHECK (countOf (*project.tracks[1], nodetype::component) == 1);
+        CHECK (countOf (*project.tracks[1], nodetype::mpeSynth) == 0);
+    }
+
+    SECTION ("only instrument tracks have one")
+    {
+        const auto project = withMaster (apply (setup.project, "addTrack", { { "kind", "audio" } }));
+        CHECK_THROWS_AS (insertedInto (project, project.tracks[1]->id, synth), CommandError);
+        CHECK_THROWS_AS (insertedInto (project, project.master->id, synth), CommandError);
+    }
+
+    SECTION ("one that fits nowhere in a chain is refused")
+    {
+        const auto notesOnly = savedAround (nodetype::arpeggiator, PortType::events, PortType::events);
+        CHECK_THROWS_AS (insertedInto (setup.project, setup.trackId, notesOnly), CommandError);
     }
 }
 

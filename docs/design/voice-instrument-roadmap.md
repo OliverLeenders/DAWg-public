@@ -281,9 +281,12 @@ and a port, which need no migration: a missing parameter takes its default.
    which leaves Unison 8 with Fold at 4× about 25 % dearer (section 7).
 9. **(C9) FM operators** (2026-12-27). **Feedback follows Level** (`feedbackLevel`, off by default) scales the Feedback by
    the Level's gain at every sample, so an operator loses its edge as it decays or is played softly, as a DX7's does.
-   With it and the ADSR's longer, constant-rate falls (modulation.md, M9) the **FM Electric Piano** patch
-   (`graph/patches.ts`) builds the DX7's "E.PIANO 1" from six oscillators: its operator values, turned into this
+   With it and the ADSR's longer, constant-rate falls (modulation.md, M9) the **FM Electric Piano**
+   (`app/sounds/Keys`, sound-library.md) builds the DX7's "E.PIANO 1" from six oscillators: its operator values, turned into this
    oscillator's units. Its levels fall in dB, so each envelope is an ADSR falling to 0, through a Curve into the Level.
+   Three pairs, each a modulator into a carrier: operator 2 at fourteen times the pitch makes the tine, 4 and 6 at the
+   pitch the body, with 5 and 6 a little out of tune so it beats. The first Curve after an envelope bends where its quicker
+   first decay ends; the others are velocity in dB, less of operator 6 up the keyboard, and the detuning by key.
    It has been compared with a rendering computed from the DX7's published tables, not with the instrument itself.
 
 ### Phase D: voice handling (on A6)

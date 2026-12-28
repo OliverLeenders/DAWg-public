@@ -98,6 +98,17 @@ describe('trackChain', () => {
     expect(chain?.gain?.id).toBe(3);
   });
 
+  it('takes a component that plays the notes as the instrument', () => {
+    const box = (input: 'events' | 'audio'): GraphNode => ({
+      ...node(2, NODE_TYPES.component),
+      component: { name: 'Box', graph: { nodes: {}, connections: {} }, inputs: [port(input)], outputs: [port('audio')], exposed: [] } as unknown as GraphNode['component'],
+    });
+    const chain = (input: 'events' | 'audio') => trackChain(track([...base, box(input)], [[1, 2], [2, 3], [3, 4]]));
+    expect(chain('events')?.instrument?.id).toBe(2);
+    expect(chain('events')?.effects).toEqual([]);
+    expect(chain('audio')?.instrument ?? null).toBeNull();
+  });
+
   it('handles a track without instrument', () => {
     const chain = trackChain(track([...base, node(5, NODE_TYPES.pluginEffect, 'A')], [[5, 3], [3, 4]]));
     expect(chain?.instrument).toBeNull();

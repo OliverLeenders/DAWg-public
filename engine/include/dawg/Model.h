@@ -1309,6 +1309,19 @@ struct ComponentGraph
 };
 
 /**
+    Returns true if a component plays a track's notes as its instrument: its first input takes notes and its first output
+    gives audio (docs/design/component-nodes.md, N3).
+
+    @param component  What's in the component.
+    @return           True for an instrument.
+*/
+[[nodiscard]] inline bool isInstrument (const ComponentGraph& component) noexcept
+{
+    return ! component.inputs.empty() && component.inputs.front().type == PortType::events
+           && ! component.outputs.empty() && component.outputs.front().type == PortType::audio;
+}
+
+/**
     Calls `visit (node, inVoice)` for every node of a graph, at any depth: those in Voice Instruments' voice graphs and in components too
     (docs/design/component-nodes.md, N10). What walks a track's nodes walks them with this.
 

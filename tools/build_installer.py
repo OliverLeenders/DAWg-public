@@ -153,7 +153,7 @@ Categories=AudioVideo;Audio;Midi;Music;
 StartupWMClass=DAWg
 """
 
-# Started through a script rather than a link, so the app finds ui/, faust/ and midi-files/ next to its real path.
+# Started through a script rather than a link, so the app finds ui/, faust/, midi-files/ and sounds/ next to its real path.
 LINUX_LAUNCHER = """#!/bin/sh
 exec /opt/dawg/DAWg "$@"
 """
@@ -251,7 +251,7 @@ def copy_app(app_dir, dest):
     # ONNX Runtime, which the app finds next to itself through its $ORIGIN rpath.
     for library in glob.glob(os.path.join(app_dir, 'lib*.so*')):
         shutil.copy2(library, os.path.join(dest, os.path.basename(library)))
-    for folder in ('ui', 'faust', 'midi-files', 'models', 'licenses'):
+    for folder in ('ui', 'faust', 'midi-files', 'sounds', 'models', 'licenses'):
         shutil.copytree(os.path.join(app_dir, folder), os.path.join(dest, folder))
     shutil.copy2(os.path.join(ROOT, 'LICENSE'), os.path.join(dest, 'LICENSE'))
 
@@ -327,7 +327,7 @@ def build_tarball(app_dir, out_dir, version):
     shutil.copy2(os.path.join(ROOT, 'branding', 'dawg-icon-256.png'), os.path.join(stage, 'dawg-daw.png'))
     write(os.path.join(stage, 'README.txt'), """DAWg %s for Linux
 
-Run ./DAWg from this folder; it finds ui/, faust/ and midi-files/ next to itself.
+Run ./DAWg from this folder; it finds ui/, faust/, midi-files/ and sounds/ next to itself.
 
 It needs WebKitGTK 4.1, GTK 3, ALSA, FreeType and fontconfig, and libcurl for update checks. On Debian or Ubuntu:
 

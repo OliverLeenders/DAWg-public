@@ -1,7 +1,7 @@
 import { NODE_TYPES, type NodeTypeInfo, type Project, type SavedComponent, type Track } from '../bridge/protocol';
 import { isOutputsHeader } from '../arrangement/groups';
 import { dispatch, reportError, useDawg } from '../store/store';
-import { builtinChainRole, trackChain } from './chain';
+import { builtinChainRole, componentChainRole, trackChain } from './chain';
 import { pickedComponent, type PickedNode } from './PluginPicker';
 
 // Devices dragged from the browser (the Plugins tab): onto the graph canvas, a track's chain in the device strip, a
@@ -21,7 +21,7 @@ export const draggedPaletteNode = () => dragged;
 export const isPaletteDrag = (data: DataTransfer) => data.types.includes(NODE_DRAG_TYPE);
 
 /** Where a browser item goes in a track's chain: the instrument slot, the inserts, or only the graph (a modulation
-    source, a patch that needs wiring, a node with several audio inputs). */
+    source, a component that is neither, a node with several audio inputs). */
 export function chainRole(
   picked: PickedNode,
   types: Record<string, NodeTypeInfo> = useDawg.getState().nodeTypes,
@@ -29,11 +29,10 @@ export function chainRole(
 ): 'instrument' | 'midiEffect' | 'effect' | null {
   if (picked.type === NODE_TYPES.pluginInstrument) return 'instrument';
   if (picked.type === NODE_TYPES.pluginEffect || picked.type === NODE_TYPES.faust) return 'effect';
-  if (picked.patch) return picked.type === NODE_TYPES.component ? 'effect' : null;
+  if (picked.patch) return 'effect';
   if (picked.saved) {
     const component = saved.find((c) => c.file === picked.saved);
-    const audio = (ports: { type: string }[] = []) => ports.length === 1 && ports[0].type === 'audio';
-    return component && audio(component.inputs) && audio(component.outputs) ? 'effect' : null;
+    return component ? componentChainRole(component) : null;
   }
   return builtinChainRole(types[picked.type]);
 }

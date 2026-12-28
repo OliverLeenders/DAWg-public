@@ -178,6 +178,21 @@ add_custom_command(TARGET DAWg POST_BUILD
     VERBATIM)
 
 # ---------------------------------------------------------------------------
+# The stock sounds (docs/design/sound-library.md, SL2), next to the app like the UI.
+# ---------------------------------------------------------------------------
+if(APPLE)
+    set(DAWG_SOUNDS_DEST "$<TARGET_BUNDLE_CONTENT_DIR:DAWg>/Resources/sounds")
+else()
+    set(DAWG_SOUNDS_DEST "$<TARGET_FILE_DIR:DAWg>/sounds")
+endif()
+
+add_custom_command(TARGET DAWg POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${DAWG_SOUNDS_DEST}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/sounds" "${DAWG_SOUNDS_DEST}"
+    COMMENT "Copying the stock sounds next to the app"
+    VERBATIM)
+
+# ---------------------------------------------------------------------------
 # The pitch model the audio editor's Pitch view runs (docs/design/pitch-correction.md, section 3.2), in
 # models/pitch next to the executable, where pitchModelsFolder() looks first.
 # ---------------------------------------------------------------------------

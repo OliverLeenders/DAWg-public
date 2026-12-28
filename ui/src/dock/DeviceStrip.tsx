@@ -101,10 +101,10 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
   const shown = useMemo(() => (inner ? { ...track, graph: inner } : track), [track, inner]);
   // Sources are in the modulation column at every level (docs/design/macros-and-modulation-column.md, MC12, MC17); at the
   // track's level instruments are in the inspector and their own window (MC14), inside a component or Voice Instrument
-  // they stay here.
+  // they stay here. A component that is the instrument keeps its card: its window shows the graph inside, not its knobs.
   const { devices, simple } = useMemo(() => {
     const all = stripDevices(shown, types);
-    return scope === undefined ? { ...all, devices: all.devices.filter((n) => !isInstrument(n)) } : all;
+    return scope === undefined ? { ...all, devices: all.devices.filter((n) => !isInstrument(n) || n.component) } : all;
   }, [shown, types, scope]);
   const links = useMemo(() => (simple ? [] : stripLinks(shown, devices, types)), [simple, shown, devices, types]);
   // Numbered as the graph view numbers them, so a card and its node have the same name.
@@ -455,6 +455,7 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
                     <span>Instrument</span>
                   </button>
                 )}
+                {chain.instrument?.component && card(chain.instrument)}
                 {effects.map((effect, i) => [gap(i), card(effect, dragOf(effect, i))])}
                 {header ? (
                   <p className="strip-header-note">This track only feeds its output tracks: add effects to those.</p>

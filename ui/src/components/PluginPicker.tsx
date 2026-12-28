@@ -4,9 +4,9 @@ import { PATCHES, patchComponent } from '../graph/patches';
 import { call } from '../bridge/bridge';
 import { useDawg } from '../store/store';
 import { allowedInVoiceGraph } from '../graph/voice';
-import { builtinChainRole } from './chain';
+import { builtinChainRole, componentChainRole } from './chain';
 import { Menu, Submenu } from '../ui/overlays';
-import { builtinFolders, intoFolders, PATCH_FOLDERS, pluginFolders, type FolderKey } from './addFolders';
+import { builtinFolders, intoFolders, intoShelves, PATCH_FOLDERS, pluginFolders, START_HERE, YOURS, type FolderKey } from './addFolders';
 
 /** What the picker returns: a node type and, for plugins, which plugin; for Faust scripts, the script. */
 export interface PickedNode {
@@ -28,6 +28,17 @@ export interface Item extends PickedNode {
   format: string;
   /** The add menu's folders it sits in (addFolders.ts). */
   folders: FolderKey[];
+  /** Its place in the Sounds folder: a stock sound's category, or the user's own (docs/design/sound-library.md, SL5). */
+  shelf?: string;
+  /** A saved component that plays a track's notes. */
+  instrument?: boolean;
+  /** A sound that comes with DAWg, which can't be deleted. */
+  stock?: boolean;
+}
+
+/** Whether an item answers a search, in its name, its maker or description, its format or its category. */
+export function matches(item: Item, search: string): boolean {
+  return `${item.name} ${item.vendor} ${item.format} ${item.shelf ?? ''} ${item.stock ? 'sound' : ''}`.toLowerCase().includes(search.trim().toLowerCase());
 }
 
 /** What a picker offers: instruments, effects (chain inserts), or any node (graph view, with or without
@@ -59,6 +70,7 @@ export function builtinItems(types: Record<string, NodeTypeInfo>, kind: PickerKi
           { ...item, key: `${item.key}:leftRight`, name: `Left/right ${what}`, mode: 'leftRight' },
         ];
       }
+      if (t.type === NODE_TYPES.voiceInstrument) return [{ ...item, shelf: START_HERE }];
       return [t.type === NODE_TYPES.bandSplit ? { ...item, name: 'Band split' } : item];
     })
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -71,28 +83,58 @@ export async function pickedComponent(picked: PickedNode): Promise<ComponentGrap
   return patch && patchComponent(patch);
 }
 
-/** Factory patches and saved components. As a chain's effect, only those with one audio input and output. */
+/** Factory patches, stock sounds and saved components. In a chain, only those that go there: as its instrument, the ones
+    that take notes; as an effect, those with one audio input and output. */
 export function componentItems(saved: SavedComponent[], kind: PickerKind, instruments = true): Item[] {
-  if (kind === 'instrument' || kind === 'midiEffect') return [];
-  const isEffect = (c: { inputs: { type: string }[]; outputs: { type: string }[] }) =>
-    c.inputs.length === 1 && c.inputs[0].type === 'audio' && c.outputs.length === 1 && c.outputs[0].type === 'audio';
+  if (kind === 'midiEffect') return [];
 
-  return [
-    ...PATCHES.filter((p) => (kind === 'any' ? p.box !== undefined || instruments : p.box !== undefined)).map(
-      (p): Item => ({
-        key: `patch:${p.key}`,
-        patch: p.key,
-        type: p.box ? NODE_TYPES.component : '',
-        name: p.name,
-        vendor: p.hint,
-        format: p.box ? 'Component' : 'Patch',
-        folders: PATCH_FOLDERS[p.key] ?? ['builtin'],
-      }),
-    ),
-    ...saved
-      .filter((c) => kind === 'any' || isEffect(c))
-      .map((c): Item => ({ key: `saved:${c.file}`, saved: c.file, type: NODE_TYPES.component, name: c.name, vendor: 'Your components', format: 'Component', folders: ['components'] })),
-  ];
+  const stock = saved
+    // A stock sound holds a Voice Instrument, so it goes where instruments do.
+    .filter((c) => c.source === 'factory' && (kind === 'any' ? instruments : componentChainRole(c) === kind))
+    .map((c): Item => {
+      const category = c.sound?.category ?? 'Other';
+      return {
+        key: `sound:${c.file}`,
+        saved: c.file,
+        type: NODE_TYPES.component,
+        name: c.name,
+        vendor: c.sound?.description ?? 'DAWg',
+        format: category,
+        folders: ['sounds'],
+        shelf: category,
+        instrument: true,
+        stock: true,
+      };
+    });
+  const patches = kind === 'instrument' ? [] : PATCHES.map(
+    (p): Item => ({
+      key: `patch:${p.key}`,
+      patch: p.key,
+      type: NODE_TYPES.component,
+      name: p.name,
+      vendor: p.hint,
+      format: 'Component',
+      folders: PATCH_FOLDERS[p.key] ?? ['builtin'],
+    }),
+  );
+  const own = saved
+    .filter((c) => c.source !== 'factory' && (kind === 'any' || componentChainRole(c) === kind))
+    .map((c): Item => {
+      const instrument = componentChainRole(c) === 'instrument';
+      return {
+        key: `saved:${c.file}`,
+        saved: c.file,
+        type: NODE_TYPES.component,
+        name: c.name,
+        vendor: 'Your components',
+        format: 'Component',
+        // In a chain an instrument is only a sound; a graph's menu also has it with the other components.
+        folders: [...(instrument && instruments ? (['sounds'] as const) : []), ...(instrument && kind === 'instrument' ? [] : (['components'] as const))],
+        ...(instrument ? { shelf: YOURS } : {}),
+        instrument,
+      };
+    });
+  return [...intoShelves(stock).flatMap((shelf) => shelf.items), ...patches, ...own];
 }
 
 /** Faust examples and library scripts as effects (docs/design/phase11-faust-panels.md, F6). */
@@ -111,8 +153,8 @@ export function scriptItems(scripts: FaustScript[], kind: PickerKind): Item[] {
 
 /**
  * The menu that adds an instrument, an effect or any node (docs/design/phase4-plugin-hosting.md, section 10;
- * phase8-node-graph.md, section 5): folders by what things are (addFolders.ts), Built in first, each a submenu; typing
- * searches them all instead. Arrow keys move (right opens a folder, left goes back), Enter picks, Escape closes.
+ * phase8-node-graph.md, section 5): folders by what things are (addFolders.ts), each a submenu, the Sounds first with a
+ * folder for each category (docs/design/sound-library.md, SL5); typing searches them all instead. Arrow keys move (right opens a folder, left goes back), Enter picks, Escape closes.
  */
 export function PluginPicker({
   kind,
@@ -159,15 +201,14 @@ export function PluginPicker({
         folders: pluginFolders(p.category, p.isInstrument),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    const patches = componentItems(saved, kind, instruments && !voice).filter((i) => !voice || i.patch !== 'plucked-string');
+    const patches = componentItems(saved, kind, instruments && !voice);
     return [...patches, ...builtinItems(nodeTypes, kind, instruments && !voice, voice), ...scriptItems(scripts, kind), ...fromScan];
   }, [plugins, nodeTypes, scripts, saved, kind, instruments, voice]);
   const folders = useMemo(() => intoFolders(all), [all]);
   const searching = filter.trim() !== '';
   const items = useMemo(() => {
-    const f = filter.trim().toLowerCase();
-    return f ? all.filter((i) => `${i.name} ${i.vendor} ${i.format}`.toLowerCase().includes(f)) : [];
-  }, [all, filter]);
+    return searching ? all.filter((i) => matches(i, filter)) : [];
+  }, [all, filter, searching]);
 
   useEffect(() => setActive(0), [filter]);
   useEffect(() => {
@@ -177,6 +218,13 @@ export function PluginPicker({
   // Keep the popup on screen (the Menu moves it up where its folders would hang out).
   const left = Math.min(x, window.innerWidth - 340);
   const top = Math.min(y, window.innerHeight - 380);
+
+  const entry = (item: Item, beside?: string) => (
+    <button key={item.key} className="menu-item picker-entry" title={`${item.vendor} · ${item.format}`} onClick={() => onPick(item)}>
+      <span className="plugin-name">{item.name}</span>
+      {beside !== undefined && <span className="plugin-vendor">{beside}</span>}
+    </button>
+  );
 
   return (
     <Menu onClose={onClose} at={{ x: left, y: top }} className="plugin-picker">
@@ -221,26 +269,24 @@ export function PluginPicker({
         </div>
       ) : (
         <div className="picker-folders">
-          {/* The few built-in instruments are right there, not a folder away. */}
-          {kind === 'instrument' &&
-            folders
-              .filter((folder) => folder.key === 'builtin')
-              .flatMap((folder) => folder.items)
-              .map((item) => (
-                <button key={item.key} className="menu-item picker-entry" title={`${item.vendor} · ${item.format}`} onClick={() => onPick(item)}>
-                  <span className="plugin-name">{item.name}</span>
-                </button>
-              ))}
-          {folders.filter((folder) => kind !== 'instrument' || folder.key !== 'builtin').map((folder) => (
+          {folders.filter((folder) => folder.key === 'sounds').map((folder) => (
             <Submenu key={folder.key} label={folder.name} detail={folder.items.length}>
-              {folder.items.map((item) => (
-                <button key={item.key} className="menu-item picker-entry" title={`${item.vendor} · ${item.format}`} onClick={() => onPick(item)}>
-                  <span className="plugin-name">{item.name}</span>
-                  <span className="plugin-vendor">{item.format === 'Built-in' ? '' : item.vendor}</span>
-                </button>
+              {intoShelves(folder.items).map((shelf) => (
+                <Submenu key={shelf.name} label={shelf.name} detail={shelf.items.length}>
+                  {shelf.items.map((item) => entry(item))}
+                </Submenu>
               ))}
             </Submenu>
           ))}
+          {/* The few built-in instruments are right there, not a folder away. */}
+          {kind === 'instrument' && folders.filter((folder) => folder.key === 'builtin').flatMap((folder) => folder.items.map((item) => entry(item)))}
+          {folders
+            .filter((folder) => folder.key !== 'sounds' && (kind !== 'instrument' || folder.key !== 'builtin'))
+            .map((folder) => (
+              <Submenu key={folder.key} label={folder.name} detail={folder.items.length}>
+                {folder.items.map((item) => entry(item, item.format === 'Built-in' ? '' : item.vendor))}
+              </Submenu>
+            ))}
           {plugins.length === 0 && !voice && kind !== 'midiEffect' && <p className="empty">No plugins scanned yet: use Scan in the plugin panel.</p>}
         </div>
       )}
