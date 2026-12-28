@@ -116,6 +116,20 @@ void registerOscilloscope (NodeRegistry& registry);
 void registerCombAndFormant (NodeRegistry& registry);
 
 /**
+    Registers Resonators (docs/design/sound-nodes.md, ND4). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerResonators (NodeRegistry& registry);
+
+/**
+    Registers String (docs/design/sound-nodes.md, ND6). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerString (NodeRegistry& registry);
+
+/**
     Registers the voice scope's nodes: the Voice Instrument, Voice Input and Voice Output
     (docs/design/phase12-voice-scope.md, V1). Called by registerBuiltinNodes().
 
@@ -181,18 +195,63 @@ void registerPrivateNodes (NodeRegistry& registry);
 inline constexpr int responsePoints = 256;
 
 /**
+    One partial of a Resonators or a String node (docs/design/sound-nodes.md, ND4, ND6).
+*/
+struct ResonatorPartial
+{
+    /**
+        Its frequency in Hz.
+    */
+    double frequency = 0.0;
+
+    /**
+        Its level in dB. Resonators: the power of all partials together is 0 dB. String: a partial struck where it moves
+        most is at 0 dB.
+    */
+    double levelDb = 0.0;
+
+    /**
+        How long it takes to fall 60 dB, in seconds.
+    */
+    double decaySeconds = 0.0;
+};
+
+/**
+    The partials a Resonators node has at the given parameter values, from the table and the sums the node itself uses, for
+    its panel and its tests.
+
+    @param params      Parameter values by id; missing ones use their defaults.
+    @param sampleRate  The sample rate the node runs at.
+    @return            The partials that sound, from the lowest up.
+*/
+[[nodiscard]] std::vector<ResonatorPartial> resonatorPartials (const std::map<juce::String, double>& params,
+                                                               double sampleRate);
+
+/**
+    The partials a String node has at the given parameter values, from the loop the node itself uses, for its panel and its
+    tests.
+
+    @param params      Parameter values by id; missing ones use their defaults.
+    @param sampleRate  The sample rate the node runs at.
+    @return            Up to 64 partials, from the lowest up, of one string without its Detune.
+*/
+[[nodiscard]] std::vector<ResonatorPartial> stringPartials (const std::map<juce::String, double>& params,
+                                                            double sampleRate);
+
+/**
     Computes what a device panel draws for a built-in effect at the given parameter values, from the coefficients
     and curves the node itself uses (docs/design/phase11-faust-panels.md, P1).
 
     @param type        The node type: nodetype::eq, nodetype::filter, nodetype::compressor, nodetype::saturator,
-                       nodetype::clipper or nodetype::waveshaper.
+                       nodetype::clipper, nodetype::waveshaper, nodetype::resonators or nodetype::string.
     @param params      Parameter values by id; missing ones use their defaults.
     @param sampleRate  The sample rate the node runs at.
     @return            EQ and filter: { x: frequencies (Hz, responsePoints log-spaced from 20 Hz to 20 kHz), y: gain
                        (dB) }, and for the EQ also bands: [[dB...] per band]. Compressor: { x: input level (dB), y:
                        output level (dB, with makeup) }. Saturator: { x: input (-1..1), y: output, the static curve
                        with mix and output gain }. Clipper: the same, with the final clamp at
-                       the ceiling. Waveshaper: the same, with the drawn curve as the identity. A void var for other types.
+                       the ceiling. Waveshaper: the same, with the drawn curve as the identity. Resonators and String:
+                       { x: the partials' frequencies (Hz), y: their levels (dB), decays: seconds }. A void var for other types.
 */
 [[nodiscard]] juce::var effectResponse (const juce::String& type, const std::map<juce::String, double>& params,
                                         double sampleRate);

@@ -4,7 +4,7 @@ import { evaluateCurve } from '../pianoroll/geometry';
 import { MAX_FREQ, MIN_FREQ } from '../dock/panelDraw';
 
 // The shapes of the modulation sources as pure geometry (docs/design/node-displays.md): what an LFO, Curve, ADSR,
-// Random or Slew does, as points in a unit box, x from 0 to 1 across and y from 0 (bottom) to 1 (top). The dock's
+// Stages, Random or Slew does, as points in a unit box, x from 0 to 1 across and y from 0 (bottom) to 1 (top). The dock's
 // editors and the graph nodes' small displays draw from these, so a node and its panel always show the same shape.
 
 /** A point of a shape: x from 0 to 1 across, y from 0 at the bottom to 1 at the top. */
@@ -113,6 +113,55 @@ export function adsrLine(stages: AdsrStages, sustain: number, handles: Record<Ad
   sample('decay');
   line.push([stages.hold, sustain]);
   sample('release');
+  return line;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Stages
+
+/** Share of the width for the plateau at Level 3, and for each of the four stages at its longest. */
+export const STAGES_PLATEAU = 0.16;
+export const STAGE_SLOT = (1 - STAGES_PLATEAU) / 4;
+
+/** Where the four stages start and end across the width (0 to 1), and where the hold at Level 3 ends. */
+export interface StagesPoints {
+  starts: number[];
+  ends: number[];
+  hold: number;
+}
+
+/** The stages' places from their Time knobs' positions (0 to 1): each fills its slot along its knob's travel. */
+export function stagesPoints(positions: number[]): StagesPoints {
+  const first = STAGE_SLOT * positions[0];
+  const second = first + STAGE_SLOT * positions[1];
+  const third = second + STAGE_SLOT * positions[2];
+  const hold = third + STAGES_PLATEAU;
+  return { starts: [0, first, second, hold], ends: [first, second, third, hold + STAGE_SLOT * positions[3]], hold };
+}
+
+// A rise in Decibels, as the engine's (StagesNode in ModulationNodes.cpp): from 50 dB down or above, towards 12 dB over the top.
+const RISE_CEILING = 1.125;
+const RISE_FLOOR = 0.48;
+
+/** A stage's level part of the way along it (0 to 1): straight, or bent when it rises in Decibels. */
+export function stageLevel(from: number, to: number, decibels: boolean, progress: number) {
+  if (!decibels || to <= from) return from + (to - from) * progress;
+  const start = Math.min(Math.max(from, RISE_FLOOR), to);
+  return RISE_CEILING - (RISE_CEILING - start) * Math.pow((RISE_CEILING - to) / (RISE_CEILING - start), progress);
+}
+
+/** The envelope as a line through its four levels, the last being where it starts. */
+export function stagesLine(points: StagesPoints, levels: number[], decibels: boolean, samples = 24): ShapePoint[] {
+  const line: ShapePoint[] = [[0, levels[3]]];
+  const from = [levels[3], levels[0], levels[1], levels[2]];
+  for (let stage = 0; stage < 4; stage++) {
+    if (stage === 3) line.push([points.hold, levels[2]]);
+    const [x0, x1] = [points.starts[stage], points.ends[stage]];
+    const steps = decibels && levels[stage] > from[stage] ? samples : 1;
+    // A bent rise starts with a step up to 50 dB down.
+    if (steps > 1) line.push([x0, stageLevel(from[stage], levels[stage], true, 0)]);
+    for (let i = 1; i <= steps; i++) line.push([x0 + ((x1 - x0) * i) / steps, stageLevel(from[stage], levels[stage], decibels, i / steps)]);
+  }
   return line;
 }
 

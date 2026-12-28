@@ -1103,8 +1103,7 @@ private:
             if (feed->fromPort <= 4)
                 compiled.noteSource = feed->fromPort;
         }
-        else if ((source.type == nodetype::lfo || source.type == nodetype::adsr) && source.modulations.empty()
-                 && m_noteSources != nullptr)
+        else if (nodetype::isEnvelopeOrLfo (source.type) && source.modulations.empty() && m_noteSources != nullptr)
         {
             compiled.noteNodes = m_noteSources (source);
             compiled.notePort = feed->fromPort;
@@ -2374,7 +2373,7 @@ void GraphCompiler::applyGraphParams (ObjectId trackId, const TrackGraph& graph)
             applyGraphParams (trackId, node.component->graph);
 
         // The instances a plugin runs per note (docs/design/clap-hosting.md, C10).
-        if (node.type == nodetype::lfo || node.type == nodetype::adsr)
+        if (nodetype::isEnvelopeOrLfo (node.type))
             for (int slot = 0; slot < maxNoteSourceVoices; ++slot)
                 if (auto* instance = findVoiceInstance (trackId, node.id, slot))
                     applyParams (*instance, node);

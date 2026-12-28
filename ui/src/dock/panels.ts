@@ -1,6 +1,9 @@
 import type { ComponentType } from 'react';
 import { NODE_TYPES, type GraphNode, type NodeTypeInfo, type Track } from '../bridge/protocol';
 import { AdsrPanel } from './AdsrPanel';
+import { ResonatorsPanel } from './ResonatorsPanel';
+import { StagesPanel } from './StagesPanel';
+import { StringPanel } from './StringPanel';
 import { BitCrusherPanel } from './BitCrusherPanel';
 import { ClipperPanel } from './ClipperPanel';
 import { CombPanel, FormantPanel } from './VoiceFilterPanels';
@@ -67,6 +70,7 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.phaser]: PhaserPanel,
   [NODE_TYPES.lfo]: LfoPanel,
   [NODE_TYPES.adsr]: AdsrPanel,
+  [NODE_TYPES.stages]: StagesPanel,
   [NODE_TYPES.component]: ComponentPanel,
   [NODE_TYPES.arpeggiator]: ArpeggiatorPanel,
   [NODE_TYPES.chord]: ChordPanel,
@@ -77,6 +81,8 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.noise]: NoisePanel,
   [NODE_TYPES.ringMod]: RingModPanel,
   [NODE_TYPES.comb]: CombPanel,
+  [NODE_TYPES.resonators]: ResonatorsPanel,
+  [NODE_TYPES.string]: StringPanel,
   [NODE_TYPES.formant]: FormantPanel,
   [NODE_TYPES.voiceInstrument]: VoiceInstrumentPanel,
   [NODE_TYPES.controller]: ControllerPanel,

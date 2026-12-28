@@ -1,9 +1,12 @@
 #include "dawg/BuiltinNodes.h"
 #include "dawg/EnvelopeHandle.h"
+#include "dawg/FastMath.h"
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
 #include "dawg/Realtime.h"
 #include "dawg/VoiceAllocator.h"
+
+#include <juce_audio_basics/juce_audio_basics.h>
 
 #include <algorithm>
 #include <array>
@@ -14,7 +17,7 @@
 #include <span>
 #include <vector>
 
-// Modulation sources (docs/design/modulation.md): a MIDI/audio-triggered ADSR, a free or tempo-synced LFO with an
+// Modulation sources (docs/design/modulation.md): a MIDI/audio-triggered ADSR and Stages, a free or tempo-synced LFO with an
 // editable one-cycle shape, and Note Expression (docs/design/phase12-voice-scope.md, V2). All are monophonic per
 // track; the voice scope runs them per note.
 
@@ -130,6 +133,56 @@ constexpr auto adsrInputs = withModulationInputs (modulationSourceInputs);
 const NodeDescriptor adsrDescriptor { nodetype::adsr, "ADSR", adsrInputs,           modulationOutput,
                                       adsrParams,     true,   NodeCategory::utility };
 
+// Stages (docs/design/sound-nodes.md, ND1, ND2): four levels and four times, as an FM synth's operator has. A note starts
+// at Level 4, goes to Levels 1, 2 and 3, holds the third while the gate is held, and goes back to Level 4 in the fourth
+// time. Speed makes them all faster or slower; its modulation span lets a full depth of Note Expression's Pitch double the
+// speed with every octave, as the oscillator's Pitch follows it.
+constexpr std::array<const char*, 2> stagesCurveChoices { "Linear", "Decibels" };
+
+constexpr float stagesSpeedSpan = 20.0f; // octaves for a full-scale signal: 12 of the pitch's 240 semitones give one
+
+constexpr std::array<ParamInfo, 12> stagesParams { {
+    { "level1", "Level 1", 0.0f, 100.0f, 100.0f, ParamKind::continuous, "%" },
+    { "level2", "Level 2", 0.0f, 100.0f, 70.0f, ParamKind::continuous, "%" },
+    { "level3", "Level 3", 0.0f, 100.0f, 50.0f, ParamKind::continuous, "%" },
+    { "level4", "Level 4", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
+    { "time1Ms", "Time 1", 0.0f, 60000.0f, 5.0f, ParamKind::continuous, "ms", 1263.5f },
+    { "time2Ms", "Time 2", 0.0f, 60000.0f, 300.0f, ParamKind::continuous, "ms", 1263.5f },
+    { "time3Ms", "Time 3", 0.0f, 60000.0f, 1000.0f, ParamKind::continuous, "ms", 1263.5f },
+    { "time4Ms", "Time 4", 0.0f, 60000.0f, 300.0f, ParamKind::continuous, "ms", 1263.5f },
+    { "speed",
+      "Speed",
+      -4.0f,
+      4.0f,
+      0.0f,
+      ParamKind::continuous,
+      "oct",
+      0.0f,
+      {},
+      ModulationPolarity::bipolar,
+      true,
+      false,
+      stagesSpeedSpan },
+    { "curve", "Curve", 0.0f, 1.0f, 0.0f, ParamKind::choice, "", 0.0f, stagesCurveChoices },
+    { "constantRate", "Constant rate", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
+    { "loop", "Loop", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
+} };
+
+constexpr size_t numStages = 4;
+
+enum StagesParam : size_t
+{
+    stagesLevelParam = 0,
+    stagesTimeParam = numStages,
+    stagesSpeedParam = 2 * numStages,
+    stagesCurveParam,
+    stagesConstantRateParam,
+    stagesLoopParam,
+};
+
+const NodeDescriptor stagesDescriptor { nodetype::stages, "Stages", adsrInputs,           modulationOutput,
+                                        stagesParams,     true,     NodeCategory::utility };
+
 constexpr std::array<PortInfo, 1> noteExpressionInputs { { { PortType::events, "Notes" } } };
 
 constexpr std::array<PortInfo, 6> noteExpressionOutputs { {
@@ -151,6 +204,20 @@ const NodeDescriptor noteExpressionDescriptor {
     const auto left = input[0] != nullptr ? std::abs (input[0][sample]) : 0.0f;
     const auto right = input[1] != nullptr ? std::abs (input[1][sample]) : 0.0f;
     return std::max (left, right);
+}
+
+// Whether a trigger stays below its threshold for a whole block, as an unconnected one does.
+[[nodiscard]] bool neverTriggers (const AudioInput& input, int numSamples) noexcept
+{
+    return std::ranges::all_of (input,
+                                [numSamples] (const float* channel)
+                                {
+                                    if (channel == nullptr)
+                                        return true;
+
+                                    const auto range = juce::FloatVectorOperations::findMinAndMax (channel, numSamples);
+                                    return range.getStart() >= -triggerThreshold && range.getEnd() <= triggerThreshold;
+                                });
 }
 
 // The LFO's output for a position in its cycle: the shape (the Sine preset when it has none), mapped by the zero
@@ -750,6 +817,368 @@ private:
     NoteGate m_gate;
     std::atomic<bool> m_bypassed { false };
 };
+// A level on a scale of 96 dB as an amplitude, 0 being silence.
+[[nodiscard]] float stagesAmplitude (float level) noexcept
+{
+    constexpr float octaves = 96.0f / 6.0205999f; // 96 dB, at 6.02 dB for a factor of 2
+    return level > 0.0f ? fastExp2 ((level - 1.0f) * octaves) : 0.0f;
+}
+
+// Four stages (docs/design/sound-nodes.md, ND1, ND2). In Decibels the level it works with is on a scale of 96 dB: it falls in a
+// straight line there and rises as a DX7's operator does. A rise starts at 50 dB below the top or above, and closes in on a
+// point 12 dB over the top, so it is quick at first and slows down.
+class StagesNode final : public Node
+{
+public:
+    StagesNode()
+        : Node (stagesDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& spec) override
+    {
+        m_sampleRate = spec.sampleRate;
+        reset();
+    }
+
+    void reset() noexcept override
+    {
+        m_stage = Stage::idle;
+        m_fresh = true;
+        m_level = 0.0;
+        m_from = 0.0;
+        m_progress = 0.0;
+        m_times = {};
+        m_rise = {};
+        m_gate.reset();
+        m_gateOn = false;
+        m_triggered = false;
+    }
+
+    // Between notes only, as the ADSR.
+    [[nodiscard]] bool canPause() const noexcept override { return m_stage == Stage::idle && ! m_gateOn; }
+
+    void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        const auto& out = context.audioOutputs[0];
+
+        if (m_bypassed.load() || context.transport == nullptr)
+        {
+            for (size_t ch = 0; ch < 2; ++ch)
+                std::fill_n (out[ch], context.numSamples, 0.0f);
+
+            return;
+        }
+
+        Settings now;
+        now.decibels = params().get (stagesCurveParam) >= toggleThreshold;
+        now.constantRate = params().get (stagesConstantRateParam) >= toggleThreshold;
+        now.loop = params().get (stagesLoopParam) >= toggleThreshold;
+
+        std::array<const float*, numStages> levels {};
+        std::array<const float*, numStages> times {};
+        const auto* speeds = context.modulatedValues (stagesSpeedParam);
+
+        for (size_t i = 0; i < numStages; ++i)
+        {
+            levels[i] = context.modulatedValues (stagesLevelParam + i);
+            times[i] = context.modulatedValues (stagesTimeParam + i);
+            now.levels[i] = levelFrom (params().get (stagesLevelParam + i));
+            now.times[i] = params().get (stagesTimeParam + i);
+        }
+
+        now.speed = params().get (stagesSpeedParam);
+
+        const auto* triggerInput = context.audioInputs.size() > 1 ? &context.audioInputs[1] : nullptr;
+        const auto events = context.eventsIn != nullptr ? context.eventsIn->events() : std::span<const NoteEvent>();
+        size_t nextEvent = 0;
+
+        // Without modulation or a trigger only a note can change anything, so it runs from one to the next.
+        const auto isNull = [] (const float* values) { return values == nullptr; };
+        const auto steady = std::ranges::all_of (levels, isNull) && std::ranges::all_of (times, isNull)
+                            && speeds == nullptr
+                            && (triggerInput == nullptr || neverTriggers (*triggerInput, context.numSamples));
+
+        for (int s = 0; s < context.numSamples;)
+        {
+            // Modulated settings apply from the sample they change at, so a velocity that arrives with a note sets that
+            // note's first stage (M8).
+            for (size_t i = 0; i < numStages; ++i)
+            {
+                if (levels[i] != nullptr)
+                    now.levels[i] = levelFrom (levels[i][s]);
+
+                if (times[i] != nullptr)
+                    now.times[i] = times[i][s];
+            }
+
+            if (speeds != nullptr)
+                now.speed = speeds[s];
+
+            if (m_fresh)
+                m_level = now.levels[releaseIndex];
+
+            m_fresh = false;
+
+            while (nextEvent < events.size() && events[nextEvent].sampleOffset <= s)
+            {
+                const auto& event = events[nextEvent++];
+                m_gate.handle (event);
+
+                // Mono (A6): a note played while one is held starts again, from where the level is.
+                if (event.type == NoteEventType::noteOn && event.onset == NoteOnset::retrigger && m_gateOn)
+                    begin (Stage::first);
+            }
+
+            const auto trigger = triggerInput != nullptr ? triggerLevel (*triggerInput, s) : 0.0f;
+            const auto audioGate = trigger > triggerThreshold;
+
+            if (audioGate && ! m_triggered && m_stage == Stage::idle)
+                begin (Stage::first);
+
+            m_triggered = audioGate;
+            const auto gate = m_gate.held() || audioGate;
+
+            if (gate != m_gateOn)
+                begin (gate ? Stage::first : Stage::release);
+
+            m_gateOn = gate;
+            auto end = s + 1;
+
+            if (steady)
+                end = nextEvent < events.size() ? std::min (events[nextEvent].sampleOffset, context.numSamples)
+                                                : context.numSamples;
+
+            while (s < end)
+                s = run (out[0], s, end, now);
+        }
+
+        std::copy_n (out[0], context.numSamples, out[1]);
+    }
+
+private:
+    static constexpr size_t releaseIndex = numStages - 1;
+
+    enum class Stage
+    {
+        first,
+        second,
+        third,
+        release,
+        hold,
+        idle,
+    };
+
+    struct Settings
+    {
+        std::array<double, numStages> levels {};
+        std::array<float, numStages> times {};
+        float speed = 0.0f;
+        bool decibels = false;
+        bool constantRate = false;
+        bool loop = false;
+    };
+
+    // A stage's share per sample of its time, for the time and speed it was worked out for.
+    struct Pace
+    {
+        float time = -1.0f; // none yet
+        float speed = 0.0f;
+        double step = 1.0;
+    };
+
+    // A rise in Decibels: its ends, its length (riseBetween()), and how it goes at the current pace.
+    struct Rise
+    {
+        double from = -1.0; // none yet
+        double to = -1.0;
+        double length = 0.0;
+        double step = 0.0;
+        double factor = 1.0;
+        double left = 1.0;
+    };
+
+    [[nodiscard]] static double levelFrom (float percent) noexcept
+    {
+        return std::clamp (static_cast<double> (percent) / 100.0, 0.0, 1.0);
+    }
+
+    void begin (Stage stage) noexcept
+    {
+        m_stage = stage;
+        m_from = m_level;
+        m_progress = 0.0;
+        m_rise = {};
+    }
+
+    // Both change seldom, and a power of two for each at every sample would cost more than all the rest.
+    [[nodiscard]] double stepOf (size_t index, const Settings& now) noexcept
+    {
+        auto& pace = m_times[index];
+
+        if (! juce::exactlyEqual (pace.time, now.times[index]) || ! juce::exactlyEqual (pace.speed, now.speed))
+        {
+            pace.time = now.times[index];
+            pace.speed = now.speed;
+            const auto samples = std::max (0.0, static_cast<double> (pace.time)) / msPerSecond * m_sampleRate;
+            pace.step = samples > 0.0 ? std::exp2 (static_cast<double> (pace.speed)) / samples : 1.0;
+        }
+
+        return pace.step;
+    }
+
+    // Where a rise in Decibels ends up if it isn't stopped, and where it starts from at the lowest: 12 dB over the top and 50 dB
+    // under it, on a scale of 96.
+    static constexpr double riseCeiling = 1.125;
+    static constexpr double riseFloor = 0.48;
+    static constexpr double wholeRise = 1.6409366; // riseBetween (riseFloor, 1)
+
+    // How far along its rise a level is, in natural logarithms.
+    [[nodiscard]] static double riseBetween (double from, double to) noexcept
+    {
+        return std::log ((riseCeiling - from) / (riseCeiling - to));
+    }
+
+    // riseBetween(), worked out again only when an end of the rise moves.
+    [[nodiscard]] double riseFor (double from, double to) noexcept
+    {
+        if (! juce::exactlyEqual (from, m_rise.from) || ! juce::exactlyEqual (to, m_rise.to))
+            m_rise = { from, to, riseBetween (from, to), 0.0, 1.0, 1.0 };
+
+        return m_rise.length;
+    }
+
+    // What is left of the way to the ceiling at the current progress. It shrinks by the same factor at every sample as long as
+    // the pace is the same.
+    [[nodiscard]] double riseLeft (double from, double to, double step) noexcept
+    {
+        const auto length = riseFor (from, to);
+
+        if (! juce::exactlyEqual (step, m_rise.step))
+        {
+            m_rise.step = step;
+            m_rise.factor = std::exp (-length * step);
+            m_rise.left = std::exp (-length * m_progress);
+        }
+        else
+        {
+            m_rise.left *= m_rise.factor;
+        }
+
+        return m_rise.left;
+    }
+
+    // One stage under the current settings: from where to where, and its share per sample.
+    struct Travel
+    {
+        double from = 0.0;
+        double target = 0.0;
+        double step = 1.0;
+        bool rises = false; // in Decibels, where a rise bends
+    };
+
+    [[nodiscard]] Travel travelTo (size_t index, const Settings& now) noexcept
+    {
+        const auto target = now.levels[index];
+        const auto rises = now.decibels && target > m_from;
+        const auto from = rises ? std::min (std::max (m_from, riseFloor), target) : m_from;
+        auto step = stepOf (index, now);
+
+        // At a constant rate the time is that of the whole way from 0 to 100 %, so a shorter one takes its share.
+        if (now.constantRate)
+        {
+            const auto share = rises ? riseFor (from, target) / wholeRise : std::abs (target - from);
+            step = share > step ? step / share : 1.0;
+        }
+
+        return { from, target, step, rises };
+    }
+
+    // One sample along it. Returns true when it has arrived.
+    [[nodiscard]] bool move (const Travel& travel) noexcept
+    {
+        m_progress += travel.step;
+
+        if (m_progress >= 1.0)
+        {
+            m_level = travel.target;
+            return true;
+        }
+
+        if (travel.rises)
+            m_level = riseCeiling - (riseCeiling - travel.from) * riseLeft (travel.from, travel.target, travel.step);
+        else
+            m_level = travel.from + (travel.target - travel.from) * m_progress;
+
+        return false;
+    }
+
+    // What follows a stage that has arrived.
+    [[nodiscard]] Stage after (Stage stage, const Settings& now) const noexcept
+    {
+        switch (stage)
+        {
+            case Stage::first:
+                return Stage::second;
+            case Stage::second:
+                return Stage::third;
+            case Stage::third:
+                return now.loop ? Stage::first : Stage::hold;
+            case Stage::release:
+            case Stage::hold:
+            case Stage::idle:
+                break;
+        }
+
+        return stage == Stage::hold ? Stage::hold : Stage::idle;
+    }
+
+    // Writes samples from `s` up to `end` under the same settings, or up to the end of the stage. Returns where it stopped.
+    [[nodiscard]] int run (float* out, int s, int end, const Settings& now) noexcept
+    {
+        const auto shown = [&now] (double level)
+        { return now.decibels ? stagesAmplitude (static_cast<float> (level)) : static_cast<float> (level); };
+
+        if (m_stage == Stage::hold || m_stage == Stage::idle)
+        {
+            m_level = now.levels[m_stage == Stage::hold ? static_cast<size_t> (Stage::third) : releaseIndex];
+            std::fill (out + s, out + end, shown (m_level));
+            return end;
+        }
+
+        const auto travel = travelTo (static_cast<size_t> (m_stage), now);
+
+        while (s < end)
+        {
+            const auto arrived = move (travel);
+            out[s++] = shown (m_level);
+
+            if (arrived)
+            {
+                begin (after (m_stage, now));
+                break;
+            }
+        }
+
+        return s;
+    }
+
+    double m_sampleRate = 48000.0;
+    Stage m_stage = Stage::idle;
+    bool m_fresh = true;     // the first sample starts at Level 4, which isn't known before
+    double m_level = 0.0;    // in Decibels, on the scale of 96 dB
+    double m_from = 0.0;     // where the current stage started
+    double m_progress = 0.0; // through it, 0..1
+    std::array<Pace, numStages> m_times {};
+    Rise m_rise;
+    bool m_gateOn = false;
+    bool m_triggered = false;
+    NoteGate m_gate;
+    std::atomic<bool> m_bypassed { false };
+};
+
 // The expression of the most recent held note as modulation signals (docs/design/phase12-voice-scope.md, V2). Notes
 // are tracked by a VoiceAllocator, so sustain, live expression and edits work as in the synth; when the newest note
 // ends, an older held one takes over, and when none is held the values stay where they were with the gate at 0.
@@ -960,7 +1389,7 @@ private:
 
 // A controller as a modulation signal (docs/design/voice-instrument-roadmap.md, A4): a CC (0..1), pitch bend (-1..1)
 // or channel pressure (0..1), from the controller events on its note input, smoothed so that the steps of a 7-bit CC
-// don't zipper. In a Voice Instrument's slot it starts each note from the controller's value when the note started.
+// don't zipper. CC 64 is the sustain pedal, 0 or 1. In a Voice Instrument's slot it starts each note from the controller's value when the note started.
 constexpr std::array<const char*, 3> controllerKindChoices { "CC", "Pitch bend", "Channel pressure" };
 
 constexpr std::array<ParamInfo, 3> controllerParams { {
@@ -1044,8 +1473,14 @@ public:
         for (int s = 0; s < context.numSamples; ++s)
         {
             for (; next < events.size() && events[next].sampleOffset <= s; ++next)
-                if (events[next].type == NoteEventType::controller && events[next].lane == lane)
-                    m_target = events[next].value;
+            {
+                const auto& event = events[next];
+
+                // The sustain pedal is CC 64, which travels as an event of its own.
+                if ((event.type == NoteEventType::controller && event.lane == lane)
+                    || (event.type == NoteEventType::sustain && lane == sustainController))
+                    m_target = event.value;
+            }
 
             m_value += (m_target - m_value) * coefficient;
             out[0][s] = m_value;
@@ -1054,6 +1489,8 @@ public:
     }
 
 private:
+    static constexpr int sustainController = 64;
+
     [[nodiscard]] int lane() const noexcept
     {
         switch (std::lround (params().get (kindParam)))
@@ -1206,6 +1643,7 @@ void registerModulationNodes (NodeRegistry& registry)
 {
     registry.add (lfoDescriptor, [] { return std::make_unique<LfoNode>(); });
     registry.add (adsrDescriptor, [] { return std::make_unique<AdsrNode>(); });
+    registry.add (stagesDescriptor, [] { return std::make_unique<StagesNode>(); });
     registry.add (noteExpressionDescriptor, [] { return std::make_unique<NoteExpressionNode>(); });
     registry.add (controllerDescriptor, [] { return std::make_unique<ControllerNode>(); });
     registry.add (macrosDescriptor, [] { return std::make_unique<MacrosNode>(); });

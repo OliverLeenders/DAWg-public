@@ -57,7 +57,8 @@ gated while any note is held (or the sustain pedal is down) or while the trigger
 release only when the last one ends. One envelope per track (see the non-goals). Since B6
 (voice-instrument-roadmap.md) a **Delay** holds the level before the attack, a **Hold** stays at the top before the
 decay, and **Loop** starts the attack again from the sustain level each time the decay ends, while the gate is held;
-the dock's graph draws the delay and hold flat, in narrower slots.
+the dock's graph draws the delay and hold flat, in narrower slots. An envelope with four levels and
+four times is a node of its own, Stages (sound-nodes.md, ND1).
 
 **(M4) The LFO.** A modulation source with the same two inputs. It runs free at a rate in ms, or tempo-synced with a
 cycle picked as a note length: straight, dotted and triplet values from a 64th note to four whole notes. With sync on

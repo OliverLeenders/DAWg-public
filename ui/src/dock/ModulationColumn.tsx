@@ -29,6 +29,7 @@ import { ui } from '../store/uiStore';
 const ADDABLE = [
   { type: NODE_TYPES.lfo, label: 'LFO' },
   { type: NODE_TYPES.adsr, label: 'ADSR' },
+  { type: NODE_TYPES.stages, label: 'Stages' },
   { type: NODE_TYPES.noteExpression, label: 'Note Expression' },
   { type: NODE_TYPES.controller, label: 'Controller' },
   { type: NODE_TYPES.random, label: 'Random' },
@@ -44,6 +45,7 @@ const ADDABLE = [
 const CHIP_NAMES: Record<string, string> = {
   [NODE_TYPES.lfo]: 'LFO',
   [NODE_TYPES.adsr]: 'ADSR',
+  [NODE_TYPES.stages]: 'Stages',
   [NODE_TYPES.noteExpression]: 'Expr',
   [NODE_TYPES.controller]: 'Ctrl',
   [NODE_TYPES.random]: 'Rnd',

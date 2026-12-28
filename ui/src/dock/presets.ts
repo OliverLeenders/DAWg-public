@@ -6,7 +6,7 @@ import { ASYMMETRIC_PRESETS } from './waveshaper';
 
 // Presets for DAWg built-in nodes (reverb, convolution reverb, delay, limiter, eq, filter, compressor, gate, expander, saturator,
 // clipper, waveshaper, bit crusher,
-// chorus, flanger, phaser, utility, lfo, adsr).
+// chorus, flanger, phaser, utility, lfo, adsr, stages).
 // Provides factory presets, user-defined custom preset persistence, and application dispatching.
 
 export interface NodePreset {
@@ -771,6 +771,135 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
       name: 'Smooth Wander 1/4',
       type: NODE_TYPES.random,
       params: { mode: 2, sync: 1, cycle: 13, steps: 0, smoothMs: 0, zero: 1 },
+    },
+  ],
+
+  [NODE_TYPES.resonators]: [
+    {
+      id: 'resonators-strings',
+      name: 'Sympathetic Strings',
+      type: NODE_TYPES.resonators,
+      params: { model: 0, partials: 32, pitch: 0, fine: 0, stretch: 0, decayMs: 6000, damping: 60, position: 12, tone: 0, width: 70, level: -12, mix: 30 },
+    },
+    {
+      id: 'resonators-marimba',
+      name: 'Wooden Bar',
+      type: NODE_TYPES.resonators,
+      params: { model: 1, partials: 8, pitch: 0, fine: 0, stretch: 0, decayMs: 450, damping: 85, position: 35, tone: -20, width: 20, level: 0, mix: 100 },
+    },
+    {
+      id: 'resonators-glass',
+      name: 'Glass',
+      type: NODE_TYPES.resonators,
+      params: { model: 1, partials: 12, pitch: 0, fine: 0, stretch: 0, decayMs: 3500, damping: 30, position: 4, tone: 15, width: 50, level: 0, mix: 100 },
+    },
+    {
+      id: 'resonators-pipe',
+      name: 'Blown Pipe',
+      type: NODE_TYPES.resonators,
+      params: { model: 2, partials: 16, pitch: 0, fine: 0, stretch: 0, decayMs: 900, damping: 40, position: 0, tone: -25, width: 15, level: 6, mix: 100 },
+    },
+    {
+      id: 'resonators-bell',
+      name: 'Church Bell',
+      type: NODE_TYPES.resonators,
+      params: { model: 3, partials: 44, pitch: 0, fine: 0, stretch: 0, decayMs: 9500, damping: 40, position: 4, tone: 5, width: 45, level: 0, mix: 100 },
+    },
+    {
+      id: 'resonators-drum',
+      name: 'Timpani',
+      type: NODE_TYPES.resonators,
+      params: { model: 4, partials: 20, pitch: -19, fine: 0, stretch: 0, decayMs: 1400, damping: 55, position: 14, tone: -15, width: 25, level: 0, mix: 100 },
+    },
+    {
+      id: 'resonators-gong',
+      name: 'Gong',
+      type: NODE_TYPES.resonators,
+      params: { model: 5, partials: 48, pitch: -24, fine: 0, stretch: 0, decayMs: 9000, damping: 30, position: 21, tone: 0, width: 70, level: 0, mix: 100 },
+    },
+    {
+      id: 'resonators-pedal',
+      name: 'Held Pedal',
+      type: NODE_TYPES.resonators,
+      params: { model: 6, partials: 60, pitch: -36, fine: 0, stretch: 0, decayMs: 5000, damping: 25, position: 20, tone: 0, width: 80, level: -9, mix: 35 },
+    },
+  ],
+
+  [NODE_TYPES.string]: [
+    {
+      id: 'string-steel',
+      name: 'Steel Guitar',
+      type: NODE_TYPES.string,
+      params: { pitch: 0, fine: 0, decayMs: 7000, damping: 29, stiffness: 34, position: 13, strings: 1, detune: 1, coupling: 0 },
+    },
+    {
+      id: 'string-nylon',
+      name: 'Nylon Guitar',
+      type: NODE_TYPES.string,
+      params: { pitch: 0, fine: 0, decayMs: 3000, damping: 44, stiffness: 8, position: 20, strings: 1, detune: 1, coupling: 0 },
+    },
+    {
+      id: 'string-harp',
+      name: 'Harp',
+      type: NODE_TYPES.string,
+      params: { pitch: 0, fine: 0, decayMs: 9000, damping: 36, stiffness: 16, position: 42, strings: 1, detune: 1, coupling: 0 },
+    },
+    {
+      id: 'string-bass',
+      name: 'Bass Guitar',
+      type: NODE_TYPES.string,
+      params: { pitch: 0, fine: 0, decayMs: 6000, damping: 42, stiffness: 38, position: 20, strings: 1, detune: 1, coupling: 0 },
+    },
+    {
+      id: 'string-piano',
+      name: 'Piano Wire',
+      type: NODE_TYPES.string,
+      params: { pitch: 0, fine: 0, decayMs: 12000, damping: 30, stiffness: 50, position: 12, strings: 3, detune: 0.8, coupling: 35 },
+    },
+    {
+      id: 'string-honky',
+      name: 'Honky-tonk',
+      type: NODE_TYPES.string,
+      params: { pitch: 0, fine: 0, decayMs: 8000, damping: 24, stiffness: 55, position: 12, strings: 3, detune: 9, coupling: 15 },
+    },
+    {
+      id: 'string-mute',
+      name: 'Palm Mute',
+      type: NODE_TYPES.string,
+      params: { pitch: 0, fine: 0, decayMs: 350, damping: 62, stiffness: 25, position: 8, strings: 1, detune: 1, coupling: 0 },
+    },
+    {
+      id: 'string-rod',
+      name: 'Bent Rod',
+      type: NODE_TYPES.string,
+      params: { pitch: 0, fine: 0, decayMs: 5000, damping: 20, stiffness: 100, position: 9, strings: 1, detune: 1, coupling: 0 },
+    },
+  ],
+
+  [NODE_TYPES.stages]: [
+    {
+      id: 'stages-fm-brass',
+      name: 'FM Brass Swell',
+      type: NODE_TYPES.stages,
+      params: { level1: 100, level2: 88, level3: 94, level4: 0, time1Ms: 60, time2Ms: 180, time3Ms: 700, time4Ms: 120, speed: 0, curve: 1, constantRate: 0, loop: 0 },
+    },
+    {
+      id: 'stages-fm-key',
+      name: 'FM Key, Knock then Ring',
+      type: NODE_TYPES.stages,
+      params: { level1: 100, level2: 80, level3: 0, level4: 0, time1Ms: 1, time2Ms: 120, time3Ms: 6000, time4Ms: 250, speed: 0, curve: 1, constantRate: 0, loop: 0 },
+    },
+    {
+      id: 'stages-double-pluck',
+      name: 'Knock, Dip, Bloom',
+      type: NODE_TYPES.stages,
+      params: { level1: 100, level2: 25, level3: 60, level4: 0, time1Ms: 2, time2Ms: 90, time3Ms: 900, time4Ms: 400, speed: 0, curve: 0, constantRate: 0, loop: 0 },
+    },
+    {
+      id: 'stages-pulse',
+      name: 'Pulsing While Held',
+      type: NODE_TYPES.stages,
+      params: { level1: 100, level2: 40, level3: 20, level4: 0, time1Ms: 20, time2Ms: 120, time3Ms: 120, time4Ms: 300, speed: 0, curve: 0, constantRate: 0, loop: 1 },
     },
   ],
 

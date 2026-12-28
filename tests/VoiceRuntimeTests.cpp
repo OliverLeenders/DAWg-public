@@ -842,6 +842,39 @@ TEST_CASE ("a Controller source follows a controller in each voice, from its val
     CHECK_THAT (frequencyIn (second, 2048, 23048), WithinAbs (440.0, 5.0));
 }
 
+TEST_CASE ("a Controller source on CC 64 follows the sustain pedal", "[voice][engine][controller]")
+{
+    // An octave up while the pedal is down, both for a note that plays and for one that starts under it.
+    VoiceRig rig ({ noteArgs (0, 2 * ticksPerBeat, 69), noteArgs (3 * ticksPerBeat, 2 * ticksPerBeat, 69) });
+    rig.edit ("addNode", { { "type", nodetype::controller } });
+    const auto controller = rig.voice().nodes.back().id;
+    const auto input = nodeOfType (rig.voice(), nodetype::voiceInput).id;
+    rig.edit ("setNodeParam", { { "nodeId", controller }, { "param", "cc" }, { "value", 64.0 } });
+    rig.edit ("setNodeParam", { { "nodeId", controller }, { "param", "smoothMs" }, { "value", 0.0 } });
+    rig.edit ("connect", { { "fromNode", input }, { "fromPort", 0 }, { "toNode", controller }, { "toPort", 0 } });
+    rig.edit ("connect",
+              { { "fromNode", controller }, { "fromPort", 0 }, { "toNode", rig.oscillatorId }, { "toPort", 4 } });
+    rig.edit ("setModulation",
+              { { "nodeId", rig.oscillatorId }, { "port", 4 }, { "param", "pitch" }, { "depth", 0.05 } });
+    rig.start();
+
+    CHECK_THAT (frequencyIn (render (rig.engine, 24000).left(), 2048, 23048), WithinAbs (440.0, 5.0));
+
+    LiveInput pedal;
+    pedal.trackId = rig.trackId;
+    pedal.type = NoteEventType::sustain;
+    pedal.value = 1.0f;
+    REQUIRE (rig.engine.sendLiveInput (pedal));
+    CHECK_THAT (frequencyIn (render (rig.engine, 24000).left(), 2048, 23048), WithinAbs (880.0, 5.0));
+
+    std::ignore = render (rig.engine, 3 * samplesPerBeat - 48000);
+    CHECK_THAT (frequencyIn (render (rig.engine, 24000).left(), 2048, 23048), WithinAbs (880.0, 5.0));
+
+    pedal.value = 0.0f;
+    REQUIRE (rig.engine.sendLiveInput (pedal));
+    CHECK_THAT (frequencyIn (render (rig.engine, 12000).left(), 2048, 11048), WithinAbs (440.0, 5.0));
+}
+
 TEST_CASE ("Note Expression's Release velocity is the released note's", "[voice][engine][controller]")
 {
     // Release velocity 0.5 at depth 0.1 lifts the pitch by an octave (0.05 of 240 semitones) once the note is released.

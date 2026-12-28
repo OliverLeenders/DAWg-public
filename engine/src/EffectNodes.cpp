@@ -1,6 +1,7 @@
 #include "dawg/BuiltinNodes.h"
 #include "dawg/CompiledEngine.h"
 #include "dawg/Convolver.h"
+#include "dawg/FastMath.h"
 #include "dawg/HalfBand.h"
 #include "dawg/Modulation.h"
 #include "dawg/ModulationEffects.h"
@@ -1617,13 +1618,6 @@ private:
             context.audioOutputs[0][0][0] = std::numeric_limits<float>::quiet_NaN();
             m_invalid = false;
         }
-    }
-
-    // Exact up to full scale, then bends towards +6 dBFS, and never gets there.
-    [[nodiscard]] static float softLimit (float x) noexcept
-    {
-        const auto size = std::abs (x);
-        return size <= 1.0f ? x : std::copysign (1.0f + std::tanh (size - 1.0f), x);
     }
 
     [[nodiscard]] float param (size_t index) const noexcept { return params().get (index); }
@@ -5863,6 +5857,23 @@ juce::var FilterNode::panelMeters() const
 
     return makeObject ({ { "x", toArray (input) }, { "y", toArray (output, 10000.0) } });
 }
+
+[[nodiscard]] juce::var partialsResponse (const std::vector<ResonatorPartial>& partials)
+{
+    std::vector<double> frequencies;
+    std::vector<double> levels;
+    std::vector<double> decays;
+
+    for (const auto& partial : partials)
+    {
+        frequencies.push_back (partial.frequency);
+        levels.push_back (partial.levelDb);
+        decays.push_back (partial.decaySeconds);
+    }
+
+    return makeObject (
+        { { "x", toArray (frequencies) }, { "y", toArray (levels) }, { "decays", toArray (decays, 10000.0) } });
+}
 } // namespace
 
 juce::var effectResponse (const juce::String& type, const std::map<juce::String, double>& params, double sampleRate)
@@ -5884,6 +5895,12 @@ juce::var effectResponse (const juce::String& type, const std::map<juce::String,
 
     if (type == nodetype::waveshaper)
         return waveshaperResponse (params);
+
+    if (type == nodetype::resonators)
+        return partialsResponse (resonatorPartials (params, sampleRate));
+
+    if (type == nodetype::string)
+        return partialsResponse (stringPartials (params, sampleRate));
 
     return {};
 }

@@ -435,6 +435,148 @@ TEST_CASE ("the ADSR's delay, hold and loop", "[modulation][adsr]")
     CHECK (juce::exactlyEqual (released.back(), 0.0f));
 }
 
+// A Stages that takes 100, 200, 300 and 400 samples at the rig's rate, to 80, 20 and 60 % and back to 10 %.
+[[nodiscard]] Rig stagesRig (std::initializer_list<std::pair<const char*, float>> more = {})
+{
+    constexpr float msFor100Samples = 100.0f / 48.0f;
+    Rig rig (nodetype::stages, { { "level1", 80.0f },
+                                 { "level2", 20.0f },
+                                 { "level3", 60.0f },
+                                 { "level4", 10.0f },
+                                 { "time1Ms", msFor100Samples },
+                                 { "time2Ms", 2.0f * msFor100Samples },
+                                 { "time3Ms", 3.0f * msFor100Samples },
+                                 { "time4Ms", 4.0f * msFor100Samples } });
+
+    for (const auto& [id, value] : more)
+        rig.set (id, value);
+
+    return rig;
+}
+
+TEST_CASE ("Stages goes to each level in its time, holds the third and ends at the fourth", "[modulation][stages]")
+{
+    const auto rig = stagesRig();
+    CHECK_THAT (rig.play (50, {})[0].back(), WithinAbs (0.1, 1.0e-6)); // at rest at Level 4
+
+    const auto held = rig.play (1000, { noteEvent (NoteEventType::noteOn, 0) })[0];
+    CHECK_THAT (held[49], WithinAbs (0.45, 1.0e-4)); // halfway from 10 to 80 %
+    CHECK_THAT (held[100], WithinAbs (0.8, 0.005));
+    CHECK_THAT (held[200], WithinAbs (0.5, 0.005));
+    CHECK_THAT (held[300], WithinAbs (0.2, 0.005));
+    CHECK_THAT (held[450], WithinAbs (0.4, 0.005));
+    CHECK_THAT (held[620], WithinAbs (0.6, 1.0e-6));
+    CHECK_THAT (held[999], WithinAbs (0.6, 1.0e-6));
+    CHECK (largestStep (held) < 0.0075f);
+
+    const auto released = rig.play (1000, { noteEvent (NoteEventType::noteOff, 0) })[0];
+    CHECK_THAT (released[199], WithinAbs (0.35, 1.0e-4));
+    CHECK_THAT (released[420], WithinAbs (0.1, 1.0e-6));
+    CHECK_THAT (released[999], WithinAbs (0.1, 1.0e-6));
+}
+
+TEST_CASE ("Stages leaves any stage for the fourth when the note ends, without a jump", "[modulation][stages]")
+{
+    for (const auto off : { 50, 200, 450, 800 })
+    {
+        const auto rig = stagesRig();
+        const auto out =
+            rig.play (2000, { noteEvent (NoteEventType::noteOn, 0), noteEvent (NoteEventType::noteOff, off) })[0];
+        const auto at = static_cast<size_t> (off);
+        CAPTURE (off, out[at - 1]);
+        CHECK (largestStep (out) < 0.0075f);
+        CHECK_THAT (out[at + 199], WithinAbs ((static_cast<double> (out[at - 1]) + 0.1) / 2.0, 1.0e-3));
+        CHECK_THAT (out[at + 420], WithinAbs (0.1, 1.0e-6));
+    }
+}
+
+TEST_CASE ("Stages at a constant rate, sped up and looping", "[modulation][stages]")
+{
+    // From 10 to 80 % is 70 % of the way, so it takes 70 of the 100 samples.
+    const auto constantRate = stagesRig ({ { "constantRate", 1.0f } });
+    const auto rated = constantRate.play (300, { noteEvent (NoteEventType::noteOn, 0) })[0];
+    CHECK_THAT (rated[34], WithinAbs (0.45, 1.0e-3));
+    CHECK (std::abs (std::distance (rated.begin(), std::ranges::max_element (rated)) - 70) <= 1);
+
+    // An octave faster, each stage takes half its time.
+    const auto fast = stagesRig ({ { "speed", 1.0f } });
+    const auto sped = fast.play (400, { noteEvent (NoteEventType::noteOn, 0) })[0];
+    CHECK_THAT (sped[24], WithinAbs (0.45, 1.0e-4));
+    CHECK_THAT (sped[150], WithinAbs (0.2, 0.005));
+    CHECK_THAT (sped[320], WithinAbs (0.6, 1.0e-6));
+
+    // Looping, it goes from Level 3 to Level 1 again while the note is held, and leaves the loop at its end.
+    const auto looping = stagesRig ({ { "loop", 1.0f } });
+    const auto loop = looping.play (4800, { noteEvent (NoteEventType::noteOn, 0) })[0];
+    const std::vector late (loop.begin() + 2400, loop.end());
+    CHECK (std::ranges::max (late) > 0.79f);
+    CHECK (std::ranges::min (late) < 0.21f);
+    CHECK (largestStep (loop) < 0.0075f);
+    CHECK_THAT (looping.play (4800, { noteEvent (NoteEventType::noteOff, 0) })[0].back(), WithinAbs (0.1, 1.0e-6));
+}
+
+TEST_CASE ("Stages in Decibels falls in a straight line in dB and rises as a DX7 does", "[modulation][stages]")
+{
+    const Rig rig (nodetype::stages, { { "level1", 100.0f },
+                                       { "level2", 50.0f },
+                                       { "level3", 50.0f },
+                                       { "level4", 0.0f },
+                                       { "time1Ms", 100.0f },
+                                       { "time2Ms", 100.0f },
+                                       { "time3Ms", 0.0f },
+                                       { "time4Ms", 100.0f },
+                                       { "curve", 1.0f } });
+    CHECK (juce::exactlyEqual (rig.play (10, {})[0].back(), 0.0f)); // 0 % is silence, not 96 dB down
+
+    const auto dB = [] (float amplitude) { return 20.0 * std::log10 (static_cast<double> (amplitude)); };
+    const auto out = rig.play (12000, { noteEvent (NoteEventType::noteOn, 0) })[0];
+
+    // A rise goes from 50 dB down towards 12 dB over the top, and is at the top at the end of the stage.
+    for (const auto part : { 0.1, 0.25, 0.5, 0.9 })
+        CHECK_THAT (dB (out[static_cast<size_t> (part * 4800.0) - 1]),
+                    WithinAbs (96.0 * (0.125 - 0.645 * std::pow (0.125 / 0.645, part)), 0.01));
+
+    CHECK_THAT (dB (out[4799]), WithinAbs (0.0, 0.02));
+    CHECK_THAT (dB (out[4799 + 1200]), WithinAbs (-12.0, 0.02));
+    CHECK_THAT (dB (out[4799 + 2400]), WithinAbs (-24.0, 0.02));
+    CHECK_THAT (dB (out[11999]), WithinAbs (-48.0, 0.001));
+
+    const auto released = rig.play (6000, { noteEvent (NoteEventType::noteOff, 0) })[0];
+    CHECK_THAT (dB (released[2399]), WithinAbs (-72.0, 0.02));
+    CHECK (juce::exactlyEqual (released.back(), 0.0f));
+}
+
+TEST_CASE ("Stages plays the same at any block size, and its times reach a minute", "[modulation][stages]")
+{
+    for (const auto curve : { 0.0f, 1.0f })
+    {
+        const auto whole = stagesRig ({ { "curve", curve } });
+        const auto pieces = stagesRig ({ { "curve", curve } });
+        const auto expected =
+            whole.play (1700, { noteEvent (NoteEventType::noteOn, 0), noteEvent (NoteEventType::noteOff, 1000) })[0];
+        std::vector<float> joined;
+
+        for (int at = 0; at < 1700; at += 100)
+        {
+            std::vector<NoteEvent> events;
+
+            if (at == 0)
+                events.push_back (noteEvent (NoteEventType::noteOn, 0));
+
+            if (at == 1000)
+                events.push_back (noteEvent (NoteEventType::noteOff, 0));
+
+            const auto piece = pieces.play (100, events)[0];
+            joined.insert (joined.end(), piece.begin(), piece.end());
+        }
+
+        CHECK (joined == expected);
+    }
+
+    const Rig slow (nodetype::stages, { { "time1Ms", 60000.0f } });
+    CHECK_THAT (slow.play (48000, { noteEvent (NoteEventType::noteOn, 0) })[0].back(), WithinAbs (1.0 / 60.0, 1.0e-6));
+}
+
 TEST_CASE ("the LFO's Envelope mode plays its shape once and holds at the sustain point", "[modulation][lfo]")
 {
     // A ramp from -1 to 1 over 100 ms, held at 50 % (the middle, 0) until the note ends.

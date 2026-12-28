@@ -327,6 +327,22 @@ const std::vector<Patch>& patches()
     static const std::vector<Patch> all {
         { "Default (sine, ADSR, gain)", [] (PatchRig& rig) { rig.set (rig.oscillator, "position", 0.0); } },
 
+        { "Default, and four Stages in Decibels",
+          [] (PatchRig& rig)
+          {
+              rig.set (rig.oscillator, "position", 0.0);
+              const auto input = nodeOfType (rig.voice(), nodetype::voiceInput).id;
+
+              for (int port = 2; port < 6; ++port) // after the ADSR
+              {
+                  const auto stages = rig.add (nodetype::stages);
+                  rig.set (stages, "curve", 1.0);
+                  rig.set (stages, "time3Ms", 60000.0);
+                  rig.connect (input, 0, stages, 0);
+                  rig.modulate (stages, 0, rig.gain, port, "amplitude", 0.01);
+              }
+          } },
+
         { "Saw, Unison 8, Ladder + ADSR on cutoff",
           [] (PatchRig& rig)
           {
@@ -462,6 +478,13 @@ TEST_CASE ("Voice effects: cost per sample of the filters", "[.voice-bench]")
         { "Filter, Ladder, stereo", nodetype::filter, { { "mode", 4.0f }, { "resonance", 50.0f } }, nullptr, true },
         { "Comb, Feedback", nodetype::comb, { { "mode", 1.0f } } },
         { "Comb, Feedback, pitch swept", nodetype::comb, { { "mode", 1.0f } }, "pitch" },
+        { "Resonators, 16", nodetype::resonators, {} },
+        { "Resonators, 64", nodetype::resonators, { { "partials", 64.0f }, { "pitch", -24.0f } } },
+        { "String", nodetype::string, {} },
+        { "String, stiff", nodetype::string, { { "stiffness", 50.0f } } },
+        { "String, stiff, 3 strings", nodetype::string, { { "stiffness", 50.0f }, { "strings", 3.0f } } },
+        { "String, stiff, 3, pitch swept", nodetype::string, { { "stiffness", 50.0f }, { "strings", 3.0f } }, "pitch" },
+        { "Resonators, 64, pitch swept", nodetype::resonators, { { "partials", 64.0f } }, "pitch" },
         { "Formant", nodetype::formant, {} },
         { "Formant, vowel swept", nodetype::formant, {}, "vowel" },
     };

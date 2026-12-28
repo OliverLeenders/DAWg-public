@@ -16,7 +16,7 @@ import { ui, useUi } from '../store/uiStore';
 import { useWatchNodes } from './analysis';
 import { clampDeviceWidth, deviceWidth, widthKey, type DeviceWidth } from './deviceWidths';
 import { FaustControls } from './FaustControls';
-import { KeySelector } from './KeySelector';
+import { isTriggered, KeySelector } from './KeySelector';
 import { ParamSlot } from './Knob';
 import { panelFor } from './panels';
 import { PanelMinWidth, useMeasuredMinWidth } from './panelMinWidth';
@@ -654,7 +654,7 @@ function DeviceCard({
         </span>
         {isFaust && status?.status === 'failed' && <span className="badge failed">Error</span>}
         {info && hasPresetsFor(node.type) && <PresetSelector key={`${track.id}:${node.id}`} track={track} node={node} info={info} compact />}
-        {(node.type === NODE_TYPES.lfo || node.type === NODE_TYPES.adsr || node.type === NODE_TYPES.random) && (
+        {isTriggered(node.type) && (
           <KeySelector track={track} node={node} label="Trigger" />
         )}
         {node.type === NODE_TYPES.envelopeFollower && <KeySelector track={track} node={node} label="Sidechain" />}

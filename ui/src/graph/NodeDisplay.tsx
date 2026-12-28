@@ -11,6 +11,8 @@ import { IDENTITY, SINE } from './LfoShapeEditor';
 import {
   adsrLine,
   adsrStages,
+  stagesLine,
+  stagesPoints,
   frequencyAcross,
   randomLine,
   responseLine,
@@ -64,6 +66,7 @@ export const hasDisplay = (type: string) =>
   type === NODE_TYPES.stepSequencer ||
   type === NODE_TYPES.lfo ||
   type === NODE_TYPES.adsr ||
+  type === NODE_TYPES.stages ||
   type === NODE_TYPES.modCurve ||
   type === NODE_TYPES.random ||
   type === NODE_TYPES.slew ||
@@ -279,6 +282,16 @@ export function displayFor(node: GraphNode, info: NodeTypeInfo | undefined): Dis
       },
       fill: true,
       label: 'The envelope: attack, decay, sustain and release',
+    };
+  }
+  if (node.type === NODE_TYPES.stages) {
+    const points = stagesPoints([1, 2, 3, 4].map((stage) => position(`time${stage}Ms`)));
+    const levels = [1, 2, 3, 4].map((stage) => Math.max(0, Math.min(1, value(`level${stage}`) / 100)));
+    const end = Math.max(1e-6, points.ends[3]);
+    return {
+      shape: { line: stagesLine(points, levels, value('curve') >= 0.5).map(([x, y]): ShapePoint => [x / end, y]), zero: 0, marks: [] },
+      fill: true,
+      label: 'The envelope: three stages, the hold and the end',
     };
   }
   if (node.type === NODE_TYPES.random) {

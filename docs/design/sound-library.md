@@ -2,7 +2,7 @@
 
 Status: **built** (2026-12-28), steps 1 to 6: instrument components (SL4), sound files (SL2), the menu (SL5), stepping
 through sounds (SL6) and thirty-one sounds. A second round has begun, with seven struck bars and metals, six
-plucked strings and two bowed sounds (section 6). Not tried yet in the running app or from the installer. The decisions are numbered SL1–SL13
+plucked strings, two bowed sounds, two FM sounds with multi-stage envelopes, two cast metals, a steel-string guitar and an acoustic piano (section 6). Not tried yet in the running app or from the installer. The decisions are numbered SL1–SL13
 and summarised in section 9; the questions for the owner are in section 10.
 
 ## 1. Goals and non-goals
@@ -340,7 +340,7 @@ died away too fast. Each is a loop one period long with a low-pass in it (feedba
 
 | Sound | Category | Plucked at | Its own control | LUFS | Loud chord, dBFS | Core, 16 voices |
 |---|---|---|---|---|---|---|
-| Harp | Plucks | 0.42 of the string, softly | Finger | −18.0 | −4.6 | 8–10 % |
+| Harp (replaced, see below) | Plucks | 0.42 of the string, softly | Finger | −18.0 | −4.6 | 8–10 % |
 | Zither (koto-like) | Plucks | 0.13, hard | Twang | −18.0 | −4.5 | 10–12 % |
 | Pizzicato | Plucks | 0.24 | Body | −18.0 | −3.3 | 9–10 % |
 | Palm Mute | Plucks | 0.17, then a Saturator | Hand, Drive | −17.9 | −1.4 | 9–10 % |
@@ -384,6 +384,49 @@ Made 2026-12-28. The owner heard rough versions, asked for both to be finished, 
 * **One voice:** notes that overlap are slurred. It speaks in about 0.05 s.
 * **Bowed Glass** isn't a model of the friction. The wheel presses harder.
 
+### The second round: FM with Stages
+
+Made 2026-12-28, listened to and both kept: **FM Strings** (Pads) and **Hard FM Bass** (Bass). They are made with the Stages node, and
+sound-nodes.md, section 3, says how. FM Strings are at the 10 % of SL10; Hard FM Bass takes 2.5 % with its one voice.
+
+### The second round: cast metal with Resonators
+
+Made 2026-12-28, listened to and both kept. Each is a strike into a bank of ringing partials (sound-nodes.md, ND4), which a few sines
+couldn't be: 44 partials in the bell, 88 in the gong.
+
+| Sound | Category | Struck with | Its own control | LUFS | Loud chord, dBFS | Core, 16 voices |
+|---|---|---|---|---|---|---|
+| Church Bell | Bells | one smooth push of 1–2 ms | Clapper | −18.6 | −1.3 | 3 % |
+| Gong | Bells | 30 ms of soft noise | Shimmer | −18.8 | −1.3 | 3–4 % |
+
+* **The bell's strike** is a push and not noise: a few milliseconds of noise excite some partials and miss others, and which ones
+  changed from key to key, so that C3 had lost its prime.
+* **The gong's wash** is a second plate that a slow swell of noise drives, since in a real one the strike's energy climbs into the high
+  partials over some tenths of a second. Harder strikes give more of it.
+* **Low keys rang much louder than high ones**, which made the loud chord too loud. The strike's filter follows the key, and in the bell the bank's
+  Level does too.
+
+### The second round: a guitar and a harp with String
+
+Made 2026-12-28, listened to and both kept. **Steel Guitar** (Plucks): a pick, stiff wire (String), and a wooden body, which is a bank of Resonators
+that stays at its own pitches whatever the key. −18.0 LUFS, loud chord −4.2 dBFS, 7–8 % of a core at 16 voices.
+
+* **The body** first rang for 0.2 s at a few pitches, and keys that met one were 14 dB louder than those that didn't. It now dies in 0.06 s, which
+  makes each of its pitches wide: held notes lie within 6 dB from C2 to C6.
+
+A new **Harp** was made with String to compare with the one above: the same fingers, tone and controls. Its strongest partials start within
+4 dB of the old one's. Then its overtones die before the note does, where in the old one all die together. The owner preferred it, so it took
+the old one's place: −18.0 LUFS, loud chord −4.5 dBFS, 5–6 % of a core. Projects that use the old one keep it, as a project holds its own copy.
+
+### The second round: a piano
+
+Made 2026-12-28, refined five times and kept. **Piano** (Keys): a hammer, three strings to a key (String), a sound board, and strings that ring
+along while the pedal is down (Resonators). How it is made, and what each refinement was for, is in sound-nodes.md, section 5. −18.0 LUFS, loud
+chord −4.7 dBFS. At about 11 % of a core for 16 voices it is over the usual 10 %, and its description says so. It has 24 voices, for the pedal.
+Its controls are Tone, Hammer, Body and Space.
+
+* It is modelled, not sampled, so it isn't what SL12 rules out.
+
 ## 7. Tests
 
 An engine test reads **every file in `app/sounds`**, so a new sound is covered by being there:
@@ -426,6 +469,7 @@ level to hold, so FM Electric Piano bends each of its envelopes with a Curve, wh
 nothing. A node with free stages would make FM brass and organs easier to build, and is what reading DX7 patch files would
 need first. The pilot doesn't need it. Decide after step 4, by whether FM Brass can be made well without it.
 It was: an ADSR with a slow attack on the modulator was enough, and the owner kept the sound (2026-12-28).
+The node was then built for other sounds, as Stages (sound-nodes.md, ND1), with FM Strings and Hard FM Bass.
 
 A dedicated node with six operators would be cheaper to run than 22 nodes. It is not needed for the numbers in SL10.
 

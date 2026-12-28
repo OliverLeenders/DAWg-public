@@ -242,6 +242,7 @@ export const NODE_TYPES = {
   phaser: 'dawg.phaser',
   lfo: 'dawg.lfo',
   adsr: 'dawg.adsr',
+  stages: 'dawg.stages',
   noteExpression: 'dawg.noteExpression',
   controller: 'dawg.controller',
   random: 'dawg.random',
@@ -256,6 +257,8 @@ export const NODE_TYPES = {
   noise: 'dawg.noise',
   ringMod: 'dawg.ringMod',
   comb: 'dawg.comb',
+  resonators: 'dawg.resonators',
+  string: 'dawg.string',
   formant: 'dawg.formant',
   sampler: 'dawg.sampler',
   drumSynth: 'dawg.drumSynth',
@@ -570,7 +573,8 @@ export interface PluginNodeStatus {
 }
 
 /** A built-in effect's response curve (nodes.response; docs/design/phase11-faust-panels.md, P1): frequency (Hz) to
-    gain (dB) for the EQ, with each band's too, and the filter; input to output level (dB) for the compressor. */
+    gain (dB) for the EQ, with each band's too, and the filter; input to output level (dB) for the compressor; each
+    partial's frequency (Hz) to its level (dB) for Resonators and String. */
 export interface ResponseCurve {
   x: number[];
   y: number[];
@@ -579,6 +583,8 @@ export interface ResponseCurve {
   phases?: number[][];
   /** The EQ with a band on the mid or the side only: the side's curve (y is then the mid's). */
   side?: number[];
+  /** Resonators and String: how long each partial takes to fall 60 dB, in seconds. */
+  decays?: number[];
 }
 
 /** Analysis of the node the dock shows, at 30 Hz (event dawg_analysis; P2). */

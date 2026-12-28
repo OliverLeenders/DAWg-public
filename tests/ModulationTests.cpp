@@ -496,6 +496,45 @@ TEST_CASE ("the ADSR follows note and audio triggers", "[modulation][dsp]")
     CHECK_THAT (audioLeft[150], WithinAbs (0.0, 1e-4));
 }
 
+TEST_CASE ("Stages follows an audio trigger, and starts again on a retriggered note", "[modulation][dsp][stages]")
+{
+    const auto make = []
+    {
+        SourceHarness stages { nodetype::stages };
+        setParam (*stages.node, "time1Ms", 1.0f); // 48 samples up to 100 %, then 480 down to 50 %
+        setParam (*stages.node, "level2", 50.0f);
+        setParam (*stages.node, "time2Ms", 10.0f);
+        setParam (*stages.node, "level3", 50.0f);
+        setParam (*stages.node, "time4Ms", 1.0f);
+        stages.node->prepare (SourceHarness::directSpec);
+        return stages;
+    };
+
+    std::vector<float> trigger (2000, 0.0f);
+    std::fill_n (trigger.begin(), 1000, 0.5f);
+    const std::array<AudioInput, 2> inputs { AudioInput { nullptr, nullptr },
+                                             AudioInput { trigger.data(), trigger.data() } };
+    const auto triggered = make();
+    std::vector<float> left (2000);
+    std::vector<float> right (2000);
+    processSource (*triggered.node, left, right, transportAt (0.0, 2000), nullptr, &inputs);
+    CHECK_THAT (left[47], WithinAbs (1.0, 1e-4));
+    CHECK_THAT (left[900], WithinAbs (0.5, 1e-4));
+    CHECK_THAT (left[1100], WithinAbs (0.0, 1e-4));
+
+    // Mono: a second note over the first starts the first stage again, from 50 %.
+    EventBuffer events;
+    NoteEvent second { 1000, NoteEventType::noteOn, 2, nullptr };
+    second.onset = NoteOnset::retrigger;
+    REQUIRE (events.add ({ 0, NoteEventType::noteOn, 1, nullptr }));
+    REQUIRE (events.add (second));
+    const auto mono = make();
+    processSource (*mono.node, left, right, transportAt (0.0, 2000), &events, nullptr);
+    CHECK_THAT (left[999], WithinAbs (0.5, 1e-4));
+    CHECK_THAT (left[1023], WithinAbs (0.75, 1e-3));
+    CHECK_THAT (left[1047], WithinAbs (1.0, 1e-4));
+}
+
 TEST_CASE ("the ADSR's handles bend its segments", "[modulation][dsp]")
 {
     // Each segment lasts 10 ms (480 samples) and is checked halfway through.

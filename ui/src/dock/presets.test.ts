@@ -35,6 +35,7 @@ describe('plugin presets', () => {
     expect(hasPresetsFor(NODE_TYPES.utility)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.lfo)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.adsr)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.stages)).toBe(true);
     expect(hasPresetsFor('dawg.unknownNode')).toBe(false);
   });
 

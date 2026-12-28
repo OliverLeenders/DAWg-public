@@ -4,6 +4,11 @@ import { SINE } from './LfoShapeEditor';
 import {
   adsrLine,
   adsrStages,
+  stageLevel,
+  stagesLine,
+  stagesPoints,
+  STAGE_SLOT,
+  STAGES_PLATEAU,
   ADSR_PLATEAU,
   ADSR_SLOT,
   frequencyAcross,
@@ -67,6 +72,31 @@ describe('modulation shapes', () => {
     expect(last[1]).toBeCloseTo(0, 9);
   });
 
+  it('lays out Stages by its times, and bends only its rises in Decibels', () => {
+    const points = stagesPoints([1, 0.5, 1, 1]);
+    expect(points.ends[0]).toBeCloseTo(STAGE_SLOT, 9);
+    expect(points.ends[1]).toBeCloseTo(1.5 * STAGE_SLOT, 9);
+    expect(points.hold - points.ends[2]).toBeCloseTo(STAGES_PLATEAU, 9);
+    expect(stagesPoints([1, 1, 1, 1]).ends[3]).toBeCloseTo(1, 9); // all at their longest fill the width
+
+    const levels = [1, 0.4, 0.7, 0.1];
+    const straightLine = stagesLine(points, levels, false);
+    expect(straightLine).toHaveLength(6); // the start, four ends and the end of the hold
+    expect(straightLine[0]).toEqual([0, 0.1]); // it starts at Level 4
+    expect(straightLine).toContainEqual([points.hold, 0.7]);
+    expect(straightLine[5][0]).toBeCloseTo(points.ends[3], 9);
+    expect(straightLine[5][1]).toBeCloseTo(0.1, 9);
+
+    // A rise starts 50 dB down and is quick at first; a fall stays straight.
+    expect(stageLevel(0, 1, true, 0)).toBeCloseTo(0.48, 9);
+    expect(stageLevel(0, 1, true, 1)).toBeCloseTo(1, 9);
+    expect(stageLevel(0, 1, true, 0.5)).toBeGreaterThan(0.8);
+    expect(stageLevel(1, 0, true, 0.5)).toBeCloseTo(0.5, 9);
+    const bent = stagesLine(points, levels, true, 8);
+    expect(bent[bent.length - 1][1]).toBeCloseTo(0.1, 9);
+    expect(bent.every(([x], i) => i === 0 || x >= bent[i - 1][0] - 1e-9)).toBe(true);
+  });
+
   it('draws Random as held steps, snapped to its levels, or as glides', () => {
     const stepped = randomLine(RANDOM_STEPPED, 3, 0, 42, 6);
     // Three levels: every value is 0, 0.5 or 1.
@@ -99,7 +129,7 @@ describe('node displays', () => {
     ({ params: params.map(([id, min, max, def]) => ({ id, name: id, min, max, default: def, kind: 'continuous', choices: [] })) }) as unknown as NodeTypeInfo;
 
   it('shows the modulation sources and nothing for other nodes', () => {
-    for (const type of [NODE_TYPES.lfo, NODE_TYPES.adsr, NODE_TYPES.modCurve, NODE_TYPES.random, NODE_TYPES.slew]) expect(hasDisplay(type)).toBe(true);
+    for (const type of [NODE_TYPES.lfo, NODE_TYPES.adsr, NODE_TYPES.stages, NODE_TYPES.modCurve, NODE_TYPES.random, NODE_TYPES.slew]) expect(hasDisplay(type)).toBe(true);
     for (const type of [NODE_TYPES.filter, NODE_TYPES.eq]) expect(hasDisplay(type)).toBe(true);
     for (const type of [NODE_TYPES.saturator, NODE_TYPES.clipper, NODE_TYPES.waveshaper, NODE_TYPES.bitcrusher]) expect(hasDisplay(type)).toBe(true);
     for (const type of [NODE_TYPES.compressor, NODE_TYPES.gate, NODE_TYPES.expander]) expect(hasDisplay(type)).toBe(true);

@@ -192,6 +192,11 @@ inline constexpr const char* lfo = "dawg.lfo";
 inline constexpr const char* adsr = "dawg.adsr";
 
 /**
+    A MIDI- and audio-triggered envelope of four levels and four times (docs/design/sound-nodes.md, ND1).
+*/
+inline constexpr const char* stages = "dawg.stages";
+
+/**
     A modulation source with a note's pitch, pressure, timbre, velocity and gate (docs/design/phase12-voice-scope.md,
     V2).
 */
@@ -275,6 +280,17 @@ inline constexpr const char* comb = "dawg.comb";
     Five band-passes at a voice's formants, morphing across the vowels (docs/design/voice-instrument-roadmap.md, E3).
 */
 inline constexpr const char* formant = "dawg.formant";
+
+/**
+    Up to 64 ringing partials that the input strikes: strings, bars, bells, skins and plates (docs/design/sound-nodes.md,
+    ND4).
+*/
+inline constexpr const char* resonators = "dawg.resonators";
+
+/**
+    One to three strings that the input plucks or hammers, as stiff as wanted and in tune (docs/design/sound-nodes.md, ND6).
+*/
+inline constexpr const char* string = "dawg.string";
 
 /**
     An instrument that plays a sample per note from key zones (docs/design/sampler-midi-delay-limiter.md, section 4).
@@ -406,9 +422,21 @@ inline constexpr const char* pluginEffect = "dawg.pluginEffect";
 */
 [[nodiscard]] inline bool isModulationSource (const juce::String& type)
 {
-    return type == lfo || type == adsr || type == noteExpression || type == controller || type == macros
-           || type == random || type == math || type == modCurve || type == quantise || type == slew
+    return type == lfo || type == adsr || type == stages || type == noteExpression || type == controller
+           || type == macros || type == random || type == math || type == modCurve || type == quantise || type == slew
            || type == voiceInfo || type == envelopeFollower;
+}
+
+/**
+    Returns true for the modulation sources that a plugin parameter can follow note by note (docs/design/clap-hosting.md,
+    C10): the envelopes and the LFO.
+
+    @param type  A node type identifier.
+    @return      True for an LFO, an ADSR or a Stages.
+*/
+[[nodiscard]] inline bool isEnvelopeOrLfo (const juce::String& type)
+{
+    return type == lfo || type == adsr || type == stages;
 }
 
 /**

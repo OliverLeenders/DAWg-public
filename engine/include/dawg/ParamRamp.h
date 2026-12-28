@@ -102,6 +102,26 @@ public:
         return m_value;
     }
 
+    /**
+        Moves several samples on at once, for what is worked out only now and then. Call instead of next(), in order.
+
+        @param sample  The first of the samples in the block.
+        @param count   How many, at least 1.
+        @return        The value at the first of them.
+    */
+    [[nodiscard]] float advance (int sample, int count) noexcept
+    {
+        const auto value = next (sample);
+
+        if (m_modulated != nullptr && m_follow == Follow::exact)
+            m_value = m_modulated[sample + count - 1];
+        else if (m_modulated != nullptr || m_left > 0)
+            for (int i = 1; i < count; ++i)
+                m_value = next (sample + i);
+
+        return value;
+    }
+
 private:
     static constexpr double rampSeconds = 0.02;
 
