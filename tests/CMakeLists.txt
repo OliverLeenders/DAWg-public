@@ -72,6 +72,7 @@ target_sources(dawg_tests PRIVATE
     ResonatorsTests.cpp
     RotaryTests.cpp
     StringTests.cpp
+    PipeTests.cpp
     VoiceBenchTests.cpp
     WavetableTests.cpp
     ModulationUtilityTests.cpp

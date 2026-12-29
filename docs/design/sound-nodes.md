@@ -1,7 +1,7 @@
 # Design: nodes for the sounds we can't make yet
 
 Status: **steps 1 to 4 built** (2026-12-28): Stages, Resonators and String, each with two sounds that the owner listened to and kept, and
-the piano, which is in the library too. Step 5, two modes of the Filter, was built on 2026-12-29; its two sounds, Rubber Acid and Screamer, were each reworked after the owner heard them, and kept. Step 6, Rotary, was built the same day, and the owner chose it for Drawbar Organ. None of this has been tried in the running app. The rest is proposed. The decisions are numbered ND1–ND11 and summarised in section 8; the
+the piano, which is in the library too. Step 5, two modes of the Filter, was built on 2026-12-29; its two sounds, Rubber Acid and Screamer, were each reworked after the owner heard them, and kept. Step 6, Rotary, was built the same day, and the owner chose it for Drawbar Organ. Pipe, which wasn't in the first plan, was built the same day too, and its three flutes are in the library. None of this has been tried in the running app. The rest is proposed. The decisions are numbered ND1–ND12 and summarised in section 8; the
 questions for the owner are in section 9.
 
 ## 1. Goals and non-goals
@@ -17,6 +17,7 @@ those need:
 | TB-303, MS-20 | Their filters | two more modes of the **Filter** (ND8) |
 | Hammond through a Leslie | A rotary speaker | **Rotary** (ND9) |
 | Robot voices | A vocoder | **Vocoder** (ND10) |
+| Flutes, pan flutes, organ pipes | A pipe that is blown | **Pipe** (ND12) |
 
 Goals:
 
@@ -287,6 +288,37 @@ compressor's sidechain is. 8 to 32 bands; **Attack**, **Release**, **Shift** of 
 where the voice hisses) and **Mix**. It can't be a stock sound, since those have no audio input (SL1), so it ships with a preset and an
 example in its description.
 
+**(ND12) Pipe, `dawg.pipe`,** a pipe that is blown across its mouth: flutes, recorders, organ pipes, and with a closed end pan
+flutes and bottles. *Built 2026-12-29.* The owner chose it over sines and noise after hearing a rough one.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| End | Open | a closed end leaves mostly the odd harmonics |
+| Pitch, Fine | 0 | in semitones from C4, as String's |
+| Breath | 70 % | an envelope on it, from 0, is the player |
+| Overblow | 0 % | from 50 % on the pipe jumps to its octave, and closed to its twelfth |
+| Aim | 50 % | where the jet meets the edge: at 0 only odd harmonics, higher up more even ones |
+| Tone | 50 % | dark to bright |
+| Air | 30 % | noise in the jet, some of which is heard beside the pipe: hardly any at 20, more air than note at 100 |
+
+* **How it sounds at all:** what comes back up the pipe pushes a jet of air to and fro over an edge, which the jet feels only once it has
+  crossed the mouth, and the jet drives the pipe. It is one loop with two delays and a tanh, as in Cook's slide flute.
+  How a note starts, slurs, and gets more overtones with more breath comes from that and isn't added.
+* **In tune by construction:** the jet has to give as much as the pipe loses, which decides how the two add up and so what the loop does to
+  the phase at the note. The pipe's length is what is then missing. It is within 3 cents from C1 to C8 at any Breath, open and
+  closed, and within 5 at any Aim and Tone. A real flute goes sharp when it is blown harder; this one doesn't.
+* **It speaks** in about 65 ms at C4 and 25 ms at C6, also when blown softly.
+* **Overblow leaves out** the jet's speeds at which a pipe can't decide between two notes, so it always ends up on one of them.
+* **What goes in** goes into the pipe, and rings there without breath. A click on it is a tongue.
+* **Set by ear and to four players' spectra** (Fletcher 1975): how much comes back, how far the jet is pushed, and how the even harmonics
+  arise, which is a square after the loop and not a model of anything. A flute's own colour, weak below 500 Hz and above 1 to 2 kHz on
+  every key, is an EQ in the sound, so that Pipe can be an organ as well.
+* **Cost:** 0.25 % of a core a voice, 0.35 % while its pitch moves.
+* **The Pan Flute's breath was measured** on 26 notes of a siku, tube by tube: above 1.5 kHz it lies about 23 dB under the held note,
+  steady from the start. The sound has that much, and 5 to 9 dB more for the first tenth of a second, which the owner asked for.
+* The panel draws the harmonics by playing the loop for a moment, as there is no formula for them.
+* Clarinets and saxophones would be the same loop with a reed in place of the jet. Not planned.
+
 ## 7. Steps and tests
 
 **(ND11) One node at a time, each with a sound that proves it.** A node is only kept if the owner likes a sound made with it.
@@ -299,6 +331,7 @@ example in its description.
 | 4 | Piano, rough. Stop and decide. *Done 2026-12-28; refined five times, then kept* | M | the piano |
 | 5 | Filter: Diode, then Sallen-Key. *Built 2026-12-29; both sounds kept* | M | A second acid bass, an MS-20-like lead |
 | 6 | Rotary, with a panel. *Built 2026-12-29* | M | Drawbar Organ, which now has it in place of its Chorus |
+| – | Pipe, with a panel, and a Winds category in the library. *Built 2026-12-29* | M | Flute, Pan Flute, Bamboo Flute |
 | 7 | Vocoder | M–L | a preset |
 
 Steps 1, 2, 3, 5, 6 and 7 don't depend on each other. Step 4 needs 2 and 3.
@@ -313,6 +346,7 @@ both ends of every parameter, old projects unchanged, and a figure in `tests/Voi
 * **Filter:** both modes stay finite at full Resonance and Drive while the cutoff sweeps; the response at low level against the
   linear formula; aliasing no worse than the Ladder's.
 * **Rotary:** with the Brake on nothing moves; the pitch swing matches the speed and size; each rotor takes its time to change speed.
+* **Pipe:** in tune over the keyboard at any Breath; more breath, more overtones; it overblows and comes back; it speaks in time.
 * **Vocoder:** silence in the voice is silence out; a vowel's peaks land in the output's bands.
 
 The stock sounds' own tests cover the new sounds by themselves (sound-library.md, section 7).
@@ -332,6 +366,7 @@ The stock sounds' own tests cover the new sounds by themselves (sound-library.md
 | ND9 | Rotary: a horn and a drum that take time to change speed |
 | ND10 | The Vocoder's voice comes in as a sidechain |
 | ND11 | One node at a time, each proved by a sound |
+| ND12 | Pipe: a jet, an edge and a pipe, open or closed, that tunes itself |
 
 ## 9. Questions for the owner
 
@@ -359,5 +394,11 @@ The stock sounds' own tests cover the new sounds by themselves (sound-library.md
   the horn's Doppler shift, and how it aims.
 * [Speeds and run-up times of a Leslie 122XB](https://groups.google.com/g/alt.music.hammond-organ/c/eTiqh_4QsvE), measured by its owner, and
   [Wikipedia](https://en.wikipedia.org/wiki/Leslie_speaker) for the crossover and the usual speeds.
+* N. H. Fletcher: ["Acoustical correlates of flute performance technique"](https://openresearch-repository.anu.edu.au/bitstream/1885/125582/1/Acoustical%20correlates%20of%20flute%20performance%20technique.pdf),
+  JASA 57, 1975: spectra of four players, loud and soft, and vibrato, which is mostly in the overtones.
+* [Perry Cook's slide flute](https://ccrma.stanford.edu/software/clm/compmus/clm-tutorials/pm.html), for the loop's layout, and
+  [Flute acoustics](https://newt.phys.unsw.edu.au/jw/fluteacoustics.html), University of New South Wales.
+* Wikimedia Commons: "Registro sonoro del Siku", Malta and Bajo Malta, Ira and Arca, each tube alone (CC BY-SA 4.0). Only measured;
+  nothing of the recordings is in DAWg.
 * The stiffness values B are typical ones, about 0.0005 at A0, 0.00015 at C3 and 0.01 at C7. Published figures differ widely, so they are
   to be set by ear.

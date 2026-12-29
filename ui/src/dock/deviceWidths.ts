@@ -42,6 +42,7 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.comb]: { initial: 400, min: 340 },
   [NODE_TYPES.resonators]: { initial: 640, min: 560 },
   [NODE_TYPES.string]: { initial: 570, min: 500 },
+  [NODE_TYPES.pipe]: { initial: 500, min: 420 },
   [NODE_TYPES.formant]: { initial: 320, min: 300 },
   [NODE_TYPES.sampler]: { initial: 880, min: 784 },
   [NODE_TYPES.sampleVoice]: { initial: 880, min: 824 },

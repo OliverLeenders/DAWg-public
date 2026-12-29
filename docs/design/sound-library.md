@@ -2,7 +2,7 @@
 
 Status: **built** (2026-12-28), steps 1 to 6: instrument components (SL4), sound files (SL2), the menu (SL5), stepping
 through sounds (SL6) and thirty-one sounds. A second round has begun, with seven struck bars and metals, six
-plucked strings, two bowed sounds, two FM sounds with multi-stage envelopes, two cast metals, a steel-string guitar and an acoustic piano (section 6). Not tried yet in the running app or from the installer. The decisions are numbered SL1–SL13
+plucked strings, two bowed sounds, two FM sounds with multi-stage envelopes, two cast metals, a steel-string guitar, an acoustic piano, two sounds with new filters and three flutes (section 6). Not tried yet in the running app or from the installer. The decisions are numbered SL1–SL13
 and summarised in section 9; the questions for the owner are in section 10.
 
 ## 1. Goals and non-goals
@@ -441,6 +441,25 @@ chose these. Both are at −18.0 LUFS and play one voice.
   The mod wheel opens it and adds vibrato, and both filters follow pitch bend. Loud chord −16.1 dBFS; it costs 1.7 times as much as Sync Lead.
   The first version didn't scream, as the owner heard. It was fed 16 dB hotter with 6 dB of Drive, which holds the resonance back, so its strongest
   overtone lay 10 dB below everything under 700 Hz. Fed quietly it lies 9 dB above, and the curve after the filter roughens it.
+
+### The second round: flutes
+
+Made 2026-12-29 with Pipe (sound-nodes.md, ND12), in a category of their own, **Winds**. The owner heard two versions of the Flute and the Bamboo
+Flute and three of the Pan Flute, and kept these. All are at −18.0 LUFS and play one voice.
+
+| Sound | What it is | Loud chord | Cost |
+|---|---|---|---|
+| Flute | An open pipe, blown gently; an EQ takes a little off its top. Notes that overlap are slurred | −14.3 dBFS | 6 % |
+| Pan Flute | A closed pipe with a lot of air. Every note is a new tube, with its own puff | −10.0 dBFS | 8 % |
+| Bamboo Flute | An open pipe with more even harmonics and air, which slides up into a note | −7.8 dBFS | 6–7 % |
+
+* **Controls:** Tone, Air, Attack and Space.
+* **Vibrato** is in the breath more than in the pitch. It waits 0.75 s (Bamboo Flute 0.9 s) and then takes over a second to grow, on slurred notes
+  too, which start no envelope: a slowly following copy of the pitch tells when a note is new. The first versions had it after 0.45 s, which the owner
+  found too soon. The mod wheel brings it at once.
+* **The Flute's overtones** were too prominent at first. The jet now meets the edge more evenly and is blown less hard.
+* **The Pan Flute's breath** was too little, then too much. It was then set by recordings of a siku (sound-nodes.md, ND12), with a stronger attack
+  than those have, as the owner asked.
 
 ## 7. Tests
 

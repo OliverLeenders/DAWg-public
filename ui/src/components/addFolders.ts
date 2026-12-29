@@ -106,6 +106,7 @@ const BUILTIN_FOLDERS: Record<string, FolderKey[]> = {
   [NODE_TYPES.comb]: ['filter'],
   [NODE_TYPES.resonators]: ['filter'],
   [NODE_TYPES.string]: ['filter'],
+  [NODE_TYPES.pipe]: ['filter'],
   [NODE_TYPES.formant]: ['filter'],
   [NODE_TYPES.compressor]: ['dynamics'],
   [NODE_TYPES.limiter]: ['dynamics'],
@@ -171,7 +172,7 @@ export const PATCH_FOLDERS: Record<string, FolderKey[]> = {
     categories, then the user's instruments. */
 export const START_HERE = 'Start here';
 export const YOURS = 'Yours';
-const SHELVES = ['Bass', 'Keys', 'Pads', 'Leads', 'Brass', 'Plucks', 'Bells', START_HERE, YOURS];
+const SHELVES = ['Bass', 'Keys', 'Pads', 'Leads', 'Brass', 'Winds', 'Plucks', 'Bells', START_HERE, YOURS];
 
 /** Which of two shelves comes first; one that isn't known goes just before the user's own. */
 const shelfPlace = (shelf: string) => (SHELVES.includes(shelf) ? SHELVES.indexOf(shelf) : SHELVES.length - 1.5);

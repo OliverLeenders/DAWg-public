@@ -299,6 +299,11 @@ inline constexpr const char* resonators = "dawg.resonators";
 inline constexpr const char* string = "dawg.string";
 
 /**
+    A pipe that is blown, with an open or a closed end: flutes, organ pipes, bottles (docs/design/sound-nodes.md, ND12).
+*/
+inline constexpr const char* pipe = "dawg.pipe";
+
+/**
     An instrument that plays a sample per note from key zones (docs/design/sampler-midi-delay-limiter.md, section 4).
 */
 inline constexpr const char* sampler = "dawg.sampler";

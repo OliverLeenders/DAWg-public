@@ -130,6 +130,13 @@ void registerResonators (NodeRegistry& registry);
 void registerString (NodeRegistry& registry);
 
 /**
+    Registers Pipe (docs/design/sound-nodes.md, ND12). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerPipe (NodeRegistry& registry);
+
+/**
     Registers Rotary (docs/design/sound-nodes.md, ND9). Called by registerBuiltinNodes().
 
     @param registry  The registry to add it to.
@@ -246,18 +253,30 @@ struct ResonatorPartial
                                                             double sampleRate);
 
 /**
+    The harmonics a Pipe node sounds with at the given parameter values, for its panel and its tests: it plays the loop the
+    node itself uses for a moment, without noise.
+
+    @param params      Parameter values by id; missing ones use their defaults, and so does a Breath of 0.
+    @param sampleRate  The sample rate the node runs at.
+    @return            Up to 24 harmonics, from the lowest up, that are above -80 dB. They don't ring: their decay is 0.
+*/
+[[nodiscard]] std::vector<ResonatorPartial> pipePartials (const std::map<juce::String, double>& params,
+                                                          double sampleRate);
+
+/**
     Computes what a device panel draws for a built-in effect at the given parameter values, from the coefficients
     and curves the node itself uses (docs/design/phase11-faust-panels.md, P1).
 
     @param type        The node type: nodetype::eq, nodetype::filter, nodetype::compressor, nodetype::saturator,
-                       nodetype::clipper, nodetype::waveshaper, nodetype::resonators or nodetype::string.
+                       nodetype::clipper, nodetype::waveshaper, nodetype::resonators, nodetype::string or nodetype::pipe.
     @param params      Parameter values by id; missing ones use their defaults.
     @param sampleRate  The sample rate the node runs at.
     @return            EQ and filter: { x: frequencies (Hz, responsePoints log-spaced from 20 Hz to 20 kHz), y: gain
                        (dB) }, and for the EQ also bands: [[dB...] per band]. Compressor: { x: input level (dB), y:
                        output level (dB, with makeup) }. Saturator: { x: input (-1..1), y: output, the static curve
                        with mix and output gain }. Clipper: the same, with the final clamp at
-                       the ceiling. Waveshaper: the same, with the drawn curve as the identity. Resonators and String:
+                       the ceiling. Waveshaper: the same, with the drawn curve as the identity. Resonators, String and
+                       Pipe:
                        { x: the partials' frequencies (Hz), y: their levels (dB), decays: seconds }. A void var for other types.
 */
 [[nodiscard]] juce::var effectResponse (const juce::String& type, const std::map<juce::String, double>& params,

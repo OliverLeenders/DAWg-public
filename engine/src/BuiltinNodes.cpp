@@ -777,6 +777,7 @@ void registerBuiltinNodes (NodeRegistry& registry)
     registerCombAndFormant (registry);
     registerResonators (registry);
     registerString (registry);
+    registerPipe (registry);
     registerRotary (registry);
     registerVoiceNodes (registry);
     registerSampler (registry);

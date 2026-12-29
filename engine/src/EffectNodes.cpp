@@ -6089,6 +6089,9 @@ juce::var effectResponse (const juce::String& type, const std::map<juce::String,
     if (type == nodetype::string)
         return partialsResponse (stringPartials (params, sampleRate));
 
+    if (type == nodetype::pipe)
+        return partialsResponse (pipePartials (params, sampleRate));
+
     return {};
 }
 

@@ -876,6 +876,58 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
     },
   ],
 
+  // Without Breath and Pitch, which an envelope and the note usually hold.
+  [NODE_TYPES.pipe]: [
+    {
+      id: 'pipe-flute',
+      name: 'Metal Flute',
+      type: NODE_TYPES.pipe,
+      params: { end: 0, overblow: 0, aim: 30, tone: 42, air: 28 },
+    },
+    {
+      id: 'pipe-recorder',
+      name: 'Recorder',
+      type: NODE_TYPES.pipe,
+      params: { end: 0, overblow: 20, aim: 35, tone: 40, air: 19 },
+    },
+    {
+      id: 'pipe-bamboo',
+      name: 'Bamboo Flute',
+      type: NODE_TYPES.pipe,
+      params: { end: 0, overblow: 0, aim: 85, tone: 72, air: 49 },
+    },
+    {
+      id: 'pipe-pan',
+      name: 'Pan Flute',
+      type: NODE_TYPES.pipe,
+      params: { end: 1, overblow: 0, aim: 30, tone: 46, air: 72 },
+    },
+    {
+      id: 'pipe-bottle',
+      name: 'Bottle',
+      type: NODE_TYPES.pipe,
+      params: { end: 1, overblow: 0, aim: 10, tone: 5, air: 70 },
+    },
+    {
+      id: 'pipe-organ',
+      name: 'Organ Flue',
+      type: NODE_TYPES.pipe,
+      params: { end: 0, overblow: 0, aim: 70, tone: 85, air: 16 },
+    },
+    {
+      id: 'pipe-stopped',
+      name: 'Stopped Organ',
+      type: NODE_TYPES.pipe,
+      params: { end: 1, overblow: 0, aim: 20, tone: 55, air: 16 },
+    },
+    {
+      id: 'pipe-whistle',
+      name: 'Tin Whistle',
+      type: NODE_TYPES.pipe,
+      params: { end: 0, overblow: 65, aim: 40, tone: 50, air: 33 },
+    },
+  ],
+
   [NODE_TYPES.string]: [
     {
       id: 'string-steel',

@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { NODE_TYPES, type GraphNode, type NodeTypeInfo, type Track } from '../bridge/protocol';
 import { AdsrPanel } from './AdsrPanel';
+import { PipePanel } from './PipePanel';
 import { ResonatorsPanel } from './ResonatorsPanel';
 import { StagesPanel } from './StagesPanel';
 import { StringPanel } from './StringPanel';
@@ -85,6 +86,7 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.comb]: CombPanel,
   [NODE_TYPES.resonators]: ResonatorsPanel,
   [NODE_TYPES.string]: StringPanel,
+  [NODE_TYPES.pipe]: PipePanel,
   [NODE_TYPES.formant]: FormantPanel,
   [NODE_TYPES.voiceInstrument]: VoiceInstrumentPanel,
   [NODE_TYPES.controller]: ControllerPanel,

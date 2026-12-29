@@ -260,6 +260,7 @@ export const NODE_TYPES = {
   comb: 'dawg.comb',
   resonators: 'dawg.resonators',
   string: 'dawg.string',
+  pipe: 'dawg.pipe',
   formant: 'dawg.formant',
   sampler: 'dawg.sampler',
   drumSynth: 'dawg.drumSynth',

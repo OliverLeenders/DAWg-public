@@ -86,10 +86,15 @@ constexpr std::array bellNotes { 72.0, 76.0, 79.0, 84.0 };
 [[nodiscard]] const std::vector<Category>& categories()
 {
     static const std::vector<Category> all {
-        { "Bass", line (bassLine, 0.5, 0.45) },      { "Keys", chords (progression, 2.0, 1.75) },
-        { "Pads", chords (progression, 2.0, 2.0) },  { "Leads", line (melody, 1.0, 0.9) },
-        { "Brass", chords (progression, 2.0, 1.0) }, { "Plucks", line (arpeggio, 0.5, 0.45) },
-        { "Bells", line (bellNotes, 2.0, 1.0) },     { "Start here", chords (progression, 2.0, 1.75) },
+        { "Bass", line (bassLine, 0.5, 0.45) },
+        { "Keys", chords (progression, 2.0, 1.75) },
+        { "Pads", chords (progression, 2.0, 2.0) },
+        { "Leads", line (melody, 1.0, 0.9) },
+        { "Brass", chords (progression, 2.0, 1.0) },
+        { "Winds", line (melody, 1.0, 0.9) },
+        { "Plucks", line (arpeggio, 0.5, 0.45) },
+        { "Bells", line (bellNotes, 2.0, 1.0) },
+        { "Start here", chords (progression, 2.0, 1.75) },
     };
     return all;
 }

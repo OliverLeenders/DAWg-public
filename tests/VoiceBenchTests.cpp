@@ -490,6 +490,8 @@ TEST_CASE ("Voice effects: cost per sample of the filters", "[.voice-bench]")
         { "String, stiff", nodetype::string, { { "stiffness", 50.0f } } },
         { "String, stiff, 3 strings", nodetype::string, { { "stiffness", 50.0f }, { "strings", 3.0f } } },
         { "String, stiff, 3, pitch swept", nodetype::string, { { "stiffness", 50.0f }, { "strings", 3.0f } }, "pitch" },
+        { "Pipe", nodetype::pipe, {} },
+        { "Pipe, pitch swept", nodetype::pipe, {}, "pitch" },
         { "Resonators, 64, pitch swept", nodetype::resonators, { { "partials", 64.0f } }, "pitch" },
         { "Rotary", nodetype::rotary, { { "speed", 100.0f }, { "drive", 6.0f } } },
         { "Formant", nodetype::formant, {} },
