@@ -19,12 +19,27 @@ namespace dawg
 /**
     The number of models, off included.
 */
-inline constexpr size_t drumModelCount = 8;
+inline constexpr size_t drumModelCount = 9;
 
 /**
     The most parameters a model has of its own.
 */
 inline constexpr size_t maxDrumModelParams = 8;
+
+/**
+    The models' decays to -60 dB in seconds at Decay 100 %. A cymbal's is its modes' at 1 kHz, from a crash's to a ride's.
+*/
+namespace drumdecay
+{
+inline constexpr double kickDecay = 0.45;  ///< The kick's sine.
+inline constexpr double snareDecay = 0.15; ///< The snare's lower mode.
+inline constexpr double tomDecay = 0.4;    ///< The tom's lowest mode.
+inline constexpr double hatDecay = 0.15;   ///< All of the hat.
+inline constexpr double crashDecay = 2.5;  ///< A cymbal at Ride 0 %.
+inline constexpr double rideDecay = 4.0;   ///< And at 100 %.
+inline constexpr double clapDecay = 0.25;  ///< The clap's tail.
+inline constexpr double rimDecay = 0.06;   ///< The rim's lower mode.
+} // namespace drumdecay
 
 /**
     The parameters every model has, in this order: Level (dB), Pan (%), Tune (st), Decay (% of the model's), Vel. amount
@@ -46,7 +61,7 @@ enum DrumCommonParam : size_t
 [[nodiscard]] std::span<const ParamInfo> drumCommonParams() noexcept;
 
 /**
-    Returns a model's own parameters (DR3), ids without the pad's prefix; empty for off.
+    Returns a model's own parameters (DR3), ids without the pad's prefix; empty for off and graph.
 
     @param model  The model.
 */
@@ -69,7 +84,7 @@ struct DrumRange
 };
 
 /**
-    Returns a model's randomise ranges, in drumModelParams() order; empty for off.
+    Returns a model's randomise ranges, in drumModelParams() order; empty for off and graph.
 
     @param model  The model.
 */

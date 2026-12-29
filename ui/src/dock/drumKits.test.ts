@@ -79,6 +79,16 @@ describe('Drum Synth kits and pad sounds', () => {
     expect(commands).toEqual([{ command: 'setDrumPad', args: { ...target, pad: 2, name: 'Crack', model: 'clap', chokeGroup: 2, mono: false } }]);
   });
 
+  it('load a saved pad with its graph', () => {
+    const voice = { id: 20, type: NODE_TYPES.voiceInstrument, params: {} } as unknown as GraphNode;
+    const padVoices = { nodes: { '20': voice }, connections: {} };
+    const kitPads = padsOf(node()).map((p, i) => (i === 0 ? { ...p, model: 'graph' as const, voice: 20 } : p));
+    const commands = kitCommands(target, node(), [], { params: {}, drumPads: kitPads, padVoices });
+    expect(commands).toEqual([
+      { command: 'setDrumPad', args: { ...target, pad: 0, name: 'Kick', model: 'graph', chokeGroup: 0, mono: true, graph: padVoices } },
+    ]);
+  });
+
   it("load a pad sound onto one pad: its model's parameters, Decay and Tune, nothing else", () => {
     const snare = DRUM_PAD_PRESETS.find((p) => p.id === 'snare-fat')!;
     const before = node({ 'p3.level': -6, 'p3.tune': 3 });

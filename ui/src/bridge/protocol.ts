@@ -432,6 +432,8 @@ export interface GraphNode {
   zones?: SampleZone[];
   /** Drum Synths only: the sixteen pads, keys 36-51 (docs/design/drum-synth.md, DR2); absent for the default kit. */
   pads?: DrumPad[];
+  /** Drum Synths only: the Voice Instruments of the pads that have graphs, each named by its pad's `voice` (DR17). */
+  padVoices?: TrackGraph;
   /** Convolution Reverbs and Oscillators only: the impulse response or the wavetable, a pool file (docs/design/convolution-reverb.md, I10;
       voice-instrument-roadmap.md, A7); absent for none. */
   fileId?: number;
@@ -465,7 +467,7 @@ export const STEP_RATE_PER_BEAT = [1, 2, 4, 8, 3, 6, 12];
 
 /** One sample of a Sampler and the notes it plays. Positions are frames of the file; an end of 0 is the file's end. */
 /** What a Drum Synth pad plays (docs/design/drum-synth.md, DR6). */
-export type DrumModel = 'off' | 'kick' | 'snare' | 'tom' | 'hat' | 'cymbal' | 'clap' | 'rim';
+export type DrumModel = 'off' | 'kick' | 'snare' | 'tom' | 'hat' | 'cymbal' | 'clap' | 'rim' | 'graph';
 
 /** A Drum Synth pad's structure; its sound is in the node's parameters, `p{n}.{id}` and `p{n}.{model}.{id}` (DR2, DR3). */
 export interface DrumPad {
@@ -477,6 +479,8 @@ export interface DrumPad {
   choke: number;
   mono: boolean;
   locked: boolean;
+  /** The Voice Instrument in `padVoices` that is the pad's graph, which it keeps while it plays another model; absent for none. */
+  voice?: number;
 }
 
 export interface SampleZone {
@@ -1220,6 +1224,10 @@ export type Command =
         chokeGroup?: number;
         mono?: boolean;
         locked?: boolean;
+        /** Makes the pad's graph again from what it plays now (DR19). */
+        newGraph?: boolean;
+        /** A saved pad's graph: a graph of one Voice Instrument. */
+        graph?: TrackGraph;
       };
     }
   /** Copies a pad onto another, all but its output and lock (DR4). */
@@ -1262,6 +1270,9 @@ export type Command =
           /** What's in a pasted component. */
           component?: ComponentGraph;
           zones?: SampleZone[];
+          /** A pasted Drum Synth's pads and their graphs. */
+          pads?: DrumPad[];
+          padVoices?: TrackGraph;
           steps?: StepSequence;
         }>;
         connections?: Array<{ from: number; fromPort: number; to: number; toPort: number }>;

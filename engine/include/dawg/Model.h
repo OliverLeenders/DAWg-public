@@ -666,6 +666,7 @@ enum class DrumModel
     cymbal, ///< The hat's metal in three bands, with a bell and stereo width.
     clap,   ///< Band-passed noise bursts and a tail.
     rim,    ///< Two short high modes and a click.
+    graph,  ///< A voice graph of the pad's own (DrumPad::voice).
 };
 
 /**
@@ -712,6 +713,12 @@ struct DrumPad
         A kit-wide randomise leaves the pad alone (DR14).
     */
     bool locked = false;
+
+    /**
+        The Voice Instrument inside the node (GraphNode::component) whose voice graph is the pad's own (DR17), or 0. A pad
+        keeps it while it plays another model.
+    */
+    ObjectId voice = 0;
 
     /**
         Compares every field.
@@ -1016,7 +1023,8 @@ struct GraphNode
     std::shared_ptr<const TrackGraph> voiceGraph;
 
     /**
-        What's inside a component (nodetype::component; docs/design/component-nodes.md, N1). Null for other nodes.
+        What's inside a component (nodetype::component; docs/design/component-nodes.md, N1), or the Voice Instruments of a
+        Drum Synth's pads (DrumPad::voice; docs/design/drum-synth.md, DR17), uncabled. Null for other nodes.
     */
     std::shared_ptr<const ComponentGraph> component;
 

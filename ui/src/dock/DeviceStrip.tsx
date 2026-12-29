@@ -9,7 +9,7 @@ import { isOutputsHeader } from '../arrangement/groups';
 import { focusOf } from '../graph/focus';
 import { paramApplies } from '../graph/lfo';
 import { infoOf } from '../graph/nodeInfo';
-import { findNode, graphOf, ownerChain } from '../graph/voice';
+import { findNode, graphOf, ownerChain, scopeName, showScope } from '../graph/voice';
 import { actions, dispatch, reportError, useDawg } from '../store/store';
 import { layout, useLayout } from '../store/layoutStore';
 import { ui, useUi } from '../store/uiStore';
@@ -516,26 +516,27 @@ function ScopeBar({ track, scope }: { track: Track; scope: number }) {
   const owner = findNode(track, scope);
   const outer = ownerChain(track, scope) ?? [];
   const parent = outer.at(-1);
-  const parentName = parent ? nodeName(parent, types) : track.kind === 'master' ? 'Master' : track.name;
+  const path = owner ? [...outer, owner] : outer;
+  const parentName = parent ? scopeName(path, outer.length - 1, types) : track.kind === 'master' ? 'Master' : track.name;
 
   return (
     <nav className="strip-scope" aria-label="Devices of">
-      <IconButton size="s" title={`Back to ${parentName}`} onClick={() => ui.leaveGraph(parent?.id)}>
+      <IconButton size="s" title={`Back to ${parentName}`} onClick={() => (parent ? showScope(track, parent) : ui.leaveGraph())}>
         <CornerLeftUp size={12} />
       </IconButton>
       <span className="strip-scope-path">
         <Button title="Back to the track's devices" onClick={() => ui.leaveGraph()}>
           {track.kind === 'master' ? 'Master' : track.name}
         </Button>
-        {outer.map((node) => (
+        {outer.map((node, i) => (
           <span key={node.id}>
             {' › '}
-            <Button onClick={() => ui.enterGraph(track.id, node.id)}>
-              {nodeName(node, types)}
+            <Button onClick={() => showScope(track, node)}>
+              {scopeName(path, i, types)}
             </Button>
           </span>
         ))}
-        {owner && <strong>{` › ${nodeName(owner, types)}`}</strong>}
+        {owner && <strong>{` › ${scopeName(path, outer.length, types)}`}</strong>}
       </span>
     </nav>
   );

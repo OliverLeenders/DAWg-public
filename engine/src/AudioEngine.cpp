@@ -1928,8 +1928,9 @@ void runStep (const CompiledStep& step, EventBuffer* eventBuffers, const EventBu
 {
     // A track rendered in two halves (an early loop wrap) writes its second half into the same compiled arenas,
     // offset by `sampleOffset`. Node port views are only pointers, so shift their channels for that half.
-    // Enough for any built-in node and a Faust script's channels plus the modulation pool.
-    constexpr size_t maxShiftedPorts = 32;
+    // Enough for any built-in node, a Drum Synth whose pads have graphs (33 outputs) and a Faust script's channels plus the
+    // modulation pool.
+    constexpr size_t maxShiftedPorts = 40;
     std::array<AudioInput, maxShiftedPorts> shiftedInputs {};
     std::array<AudioOutput, maxShiftedPorts> shiftedOutputs {};
     const auto numSamples = base.numSamples;

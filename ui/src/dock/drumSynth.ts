@@ -19,6 +19,7 @@ export const DRUM_MODELS: Array<{ model: DrumModel; name: string }> = [
   { model: 'cymbal', name: 'Cymbal' },
   { model: 'clap', name: 'Clap' },
   { model: 'rim', name: 'Rim' },
+  { model: 'graph', name: 'Graph' },
   { model: 'off', name: 'Off' },
 ];
 
@@ -68,12 +69,16 @@ export function parseDrumParam(paramId: string): { pad: number; model?: DrumMode
   return { pad, model: match[2] as DrumModel | undefined, id: match[3] };
 }
 
+/** The common parameters of a pad that plays a graph: its decay and how it takes velocity are in the graph (DR18). */
+const GRAPH_PAD_PARAMS = ['level', 'pan', 'tune'];
+
 /** Whether a Drum Synth's parameter does anything: its pad plays, and it is common or its pad's model's. Lists of
     parameters (the inspector, automation, modulation targets) show only these. */
 export function drumParamApplies(node: GraphNode, paramId: string) {
   const parsed = parseDrumParam(paramId);
   if (!parsed) return true;
   const pad = padsOf(node)[parsed.pad];
+  if (pad.model === 'graph') return parsed.model === undefined && GRAPH_PAD_PARAMS.includes(parsed.id);
   return pad.model !== 'off' && (parsed.model === undefined || parsed.model === pad.model);
 }
 
@@ -99,7 +104,9 @@ export function padParams(params: ParamDescriptor[], pad: number, model: DrumMod
   for (const param of params) {
     const parsed = parseDrumParam(param.id);
     if (!parsed || parsed.pad !== pad) continue;
-    if (parsed.model === undefined) common.push(param);
+    if (parsed.model === undefined) {
+      if (model !== 'graph' || GRAPH_PAD_PARAMS.includes(parsed.id)) common.push(param);
+    }
     else if (parsed.model === model) own.push(param);
   }
   return { common, own };
@@ -128,7 +135,7 @@ export function padsHit(before: number[] | undefined, after: number[] | undefine
 
 // The models' decays at Decay 100 %, in seconds, as in DrumVoices.cpp; a cymbal's goes from a crash's 2.5 s to a
 // ride's 4 s with Ride.
-const BASE_DECAY: Record<DrumModel, number> = { off: 0, kick: 0.45, snare: 0.15, tom: 0.4, hat: 0.15, cymbal: 2.5, clap: 0.25, rim: 0.06 };
+const BASE_DECAY: Record<DrumModel, number> = { off: 0, kick: 0.45, snare: 0.15, tom: 0.4, hat: 0.15, cymbal: 2.5, clap: 0.25, rim: 0.06, graph: 0 };
 
 /** A pad's envelopes for the panel's picture (DR12): its level, falling to -60 dB at its decay after any hold and attack,
     and its pitch sweep in semitones, at `count` points from 0 to `seconds`. */

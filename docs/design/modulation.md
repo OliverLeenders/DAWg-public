@@ -130,7 +130,7 @@ every compilation anyway). A built-in target also gets its modulated value at ev
 the filter does for its cutoff, with 1 ms of smoothing instead of the 20 ms it gives manual and automated changes,
 so a ramp LFO's or an envelope's jump stays a sharp attack. The gain (gain and amplitude) and the utility (gain, pan
 and width) follow it the same way (`modulationSmoothingSeconds`), so an ADSR on a gain is a sample-accurate amp
-envelope.
+envelope. The gain's Exact switch leaves the smoothing out, for a drum's first moment (drum-synth.md, DR19).
 
 **(M6) Modulation polarity.** A built-in parameter declares which half of a source it accepts
 (`ParamInfo::modulationPolarity`): bipolar, positive or negative. A unipolar target ignores the other half and uses

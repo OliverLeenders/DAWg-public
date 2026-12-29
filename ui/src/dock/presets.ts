@@ -1,4 +1,4 @@
-import { NODE_TYPES, type Command, type CurvePoint, type DrumPad, type GraphNode, type NodeTypeInfo, type Track } from '../bridge/protocol';
+import { NODE_TYPES, type Command, type CurvePoint, type DrumPad, type GraphNode, type NodeTypeInfo, type Track, type TrackGraph } from '../bridge/protocol';
 import * as bridge from '../bridge/bridge';
 import { dispatch, useDawg } from '../store/store';
 import { DRUM_KITS, kitCommands } from './drumKits';
@@ -20,6 +20,8 @@ export interface NodePreset {
   /** Drum Synth kits: the sixteen pads (docs/design/drum-synth.md, DR13). Loading the kit sets their names, models,
       choke groups and Mono; outputs and locks stay. */
   drumPads?: DrumPad[];
+  /** Drum Synth kits: the graphs of the pads that have one, by the pads' `voice` (DR17). */
+  padVoices?: TrackGraph;
   /** What the preset sounds like, for its tooltip. */
   description?: string;
   isUser?: boolean;
@@ -1087,6 +1089,7 @@ export function saveUserPreset(
   params: Record<string, number>,
   shape?: CurvePoint[],
   drumPads?: DrumPad[],
+  padVoices?: TrackGraph,
 ): NodePreset {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('Preset name cannot be empty');
@@ -1098,6 +1101,7 @@ export function saveUserPreset(
     params: { ...params },
     ...(shape === undefined ? {} : { shape: shape.map((point) => [...point] as CurvePoint) }),
     ...(drumPads === undefined ? {} : { drumPads: drumPads.map((pad) => ({ ...pad })) }),
+    ...(padVoices === undefined ? {} : { padVoices }),
     isUser: true,
   };
 

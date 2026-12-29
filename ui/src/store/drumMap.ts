@@ -147,6 +147,7 @@ const MODEL_ROLES: Record<DrumModel, DrumRole> = {
   cymbal: 'crash',
   clap: 'clap',
   rim: 'sidestick',
+  graph: 'percussion',
 };
 const ROLE_MODELS: Partial<Record<DrumRole, DrumModel>> = {
   kick: 'kick',
@@ -175,7 +176,8 @@ export function drumSynthMap(track: Track): DrumMap | undefined {
     if (pad.model === 'off') return;
     const pitch = 36 + i;
     const gm = GENERAL_MIDI_DRUM_MAP.pieces[pitch];
-    const same = gm && ROLE_MODELS[gm.role] === pad.model;
+    // What a graph sounds like isn't known, so it is what its key is.
+    const same = gm && (pad.model === 'graph' || ROLE_MODELS[gm.role] === pad.model);
     pieces[pitch] = { pitch, name: padName(pad), role: same ? gm.role : MODEL_ROLES[pad.model], limb: same ? gm.limb : 'other' };
   });
   return { id: `drumSynth:${node.id}`, name: 'Drum Synth pads', pieces };

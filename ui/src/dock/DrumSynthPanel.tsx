@@ -1,11 +1,12 @@
-import { Ellipsis, Lock } from 'lucide-react';
+import { Ellipsis, Layers, Lock } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NODE_TYPES, type Command, type DrumModel, type DrumPad, type ParamDescriptor } from '../bridge/protocol';
 import { font, readTheme } from '../canvas/theme';
 import { useCanvas } from '../canvas/useCanvas';
 import { Auditioner } from '../pianoroll/audition';
 import { dispatch, useDawg } from '../store/store';
-import { IconButton, Select, Toggle } from '../ui/controls';
+import { ui } from '../store/uiStore';
+import { Button, IconButton, Select, Toggle } from '../ui/controls';
 import { Menu, Submenu } from '../ui/overlays';
 import { MenuItem } from '../components/MenuItem';
 import { useNodeAnalysis } from './analysis';
@@ -33,7 +34,8 @@ import type { PanelProps } from './panels';
 // The Drum Synth's panel (docs/design/drum-synth.md, DR12): the sixteen pads on the left, as the Sampler's, each with its
 // name, its model and, where set, its output and choke group, flashing as it plays; the selected pad on the right, with
 // its model, output and choke, the knobs every pad has and its model's own, and a picture of its level and pitch over
-// time. Pressing a pad plays it; dragging a pad onto another copies it; a pad's menu and the ⋯ menu hold the rest.
+// time. Pressing a pad plays it; dragging a pad onto another copies it; a pad's menu and the ⋯ menu hold the rest. A pad
+// can also play a voice graph (DR17): "Open as graph" makes one of its sound and shows it.
 
 const PAD_MIME = 'application/x-dawg-drum-pad';
 const FLASH_MS = 120;
@@ -71,6 +73,22 @@ export function DrumSynthPanel({ track, node, info }: PanelProps) {
 
   const setPad = (index: number, fields: Partial<{ name: string; model: DrumModel; output: number; chokeGroup: number; mono: boolean; locked: boolean }>) =>
     dispatch({ command: 'setDrumPad', args: { ...target, pad: index, ...fields } });
+  // The pad's graph, made from what it plays when it has none (DR19). The view opens once the project has it.
+  const [opening, setOpening] = useState<number | null>(null);
+  const openGraph = (index: number) => {
+    if (pads[index].model !== 'graph') setPad(index, { model: 'graph' });
+    setOpening(index);
+  };
+  const remakeGraph = (index: number) => {
+    dispatch({ command: 'setDrumPad', args: { ...target, pad: index, newGraph: true } });
+    setOpening(index);
+  };
+  const opened = opening === null || pads[opening].model !== 'graph' ? undefined : pads[opening].voice;
+  useEffect(() => {
+    if (opened === undefined) return;
+    setOpening(null);
+    ui.enterGraph(track.id, opened);
+  }, [opened, track.id]);
   // A pad sound onto a pad, in one step (DR13).
   const loadSound = (index: number, sound: DrumPadPreset) => {
     const commands = padPresetCommands(target, node, info.params, index, sound);
@@ -247,7 +265,20 @@ export function DrumSynthPanel({ track, node, info }: PanelProps) {
             <Lock size={12} />
           </Toggle>
         </div>
-        {pad.model === 'off' ? (
+        {pad.model === 'graph' ? (
+          <div className="panel-sections">
+            <Section label="Pad">
+              {common.map((param) => (
+                <ParamSlot key={param.id} track={track} node={node} param={param} label={shortParamName(param)} />
+              ))}
+            </Section>
+            <Section label="Sound">
+              <Button title="The nodes that make this pad's sound: open them" onClick={() => openGraph(selected)}>
+                <Layers size={12} /> Open graph
+              </Button>
+            </Section>
+          </div>
+        ) : pad.model === 'off' ? (
           <p className="dock-empty">This pad plays nothing. Choose a model for it.</p>
         ) : (
           <div className="drum-sound">
@@ -261,6 +292,16 @@ export function DrumSynthPanel({ track, node, info }: PanelProps) {
                 {own.map((param) => (
                   <ParamSlot key={param.id} track={track} node={node} param={param} label={shortParamName(param)} />
                 ))}
+                <Button
+                  title={
+                    pad.voice === undefined
+                      ? 'Makes this sound out of nodes, as a graph of its own to change as you like, and opens it. Choosing the model again brings this one back'
+                      : 'Back to the graph this pad had, as you left it'
+                  }
+                  onClick={() => openGraph(selected)}
+                >
+                  <Layers size={12} /> {pad.voice === undefined ? 'Open as graph' : 'Back to its graph'}
+                </Button>
               </Section>
             </div>
             <PadEnvelope model={pad.model} params={[...common, ...own]} values={node.params} />
@@ -288,6 +329,8 @@ export function DrumSynthPanel({ track, node, info }: PanelProps) {
               onOwnOutput={() => split([{ name: padName(pads[menu.pad!]), pads: [menu.pad!] }])}
               onRandomise={(mode) => randomise(mode, [menu.pad!])}
               onLock={() => setPad(menu.pad!, { locked: !pads[menu.pad!].locked })}
+              onGraph={() => openGraph(menu.pad!)}
+              onNewGraph={() => remakeGraph(menu.pad!)}
             />
           ) : (
             <>
@@ -337,6 +380,8 @@ function PadMenu({
   onOwnOutput,
   onRandomise,
   onLock,
+  onGraph,
+  onNewGraph,
 }: {
   index: number;
   pad: DrumPad;
@@ -347,8 +392,11 @@ function PadMenu({
   onOwnOutput: () => void;
   onRandomise: (mode: 'randomise' | 'vary') => void;
   onLock: () => void;
+  onGraph: () => void;
+  onNewGraph: () => void;
 }) {
   const sounds = padPresetsFor(pad.model);
+  const randomises = pad.model !== 'off' && pad.model !== 'graph';
   return (
     <>
       <div className="menu-title">
@@ -366,12 +414,21 @@ function PadMenu({
           <MenuItem key={model} label={name} checked={model === pad.model} onClick={() => model !== pad.model && onModel(model)} />
         ))}
       </Submenu>
+      <MenuItem
+        icon={Layers}
+        label={pad.model === 'graph' ? 'Open graph' : pad.voice === undefined ? 'Open as graph' : 'Back to its graph'}
+        title="The pad's sound as nodes"
+        onClick={onGraph}
+      />
+      {pad.voice !== undefined && pad.model !== 'graph' && pad.model !== 'off' && (
+        <MenuItem label="New graph from this sound" title="Replaces the graph the pad had with one that plays what it plays now" onClick={onNewGraph} />
+      )}
       <div className="menu-separator" />
       <MenuItem label="Copy pad" onClick={onCopy} />
       <MenuItem label="Paste pad" disabled={!onPaste} onClick={() => onPaste?.()} />
       <div className="menu-separator" />
-      <MenuItem label="Randomise" disabled={pad.model === 'off'} onClick={() => onRandomise('randomise')} />
-      <MenuItem label="Vary" disabled={pad.model === 'off'} onClick={() => onRandomise('vary')} />
+      <MenuItem label="Randomise" disabled={!randomises} onClick={() => onRandomise('randomise')} />
+      <MenuItem label="Vary" disabled={!randomises} onClick={() => onRandomise('vary')} />
       <MenuItem label={pad.locked ? 'Unlock' : 'Lock'} onClick={onLock} />
       <div className="menu-separator" />
       <MenuItem label="Own output track" disabled={pad.model === 'off'} onClick={onOwnOutput} />

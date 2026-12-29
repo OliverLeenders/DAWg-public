@@ -3,6 +3,7 @@
 #include "dawg/Model.h"
 #include "dawg/Node.h"
 
+#include <functional>
 #include <vector>
 
 /**
@@ -72,6 +73,39 @@ inline constexpr int maxDrumOutputs = 16;
     follow the default kit (a tom's pitch depends on which tom it is).
 */
 [[nodiscard]] const NodeDescriptor& drumSynthDescriptor();
+
+/**
+    The key a pad's own graph hears its hits at (DR17): middle C, moved by the pad's Tune.
+*/
+inline constexpr double drumGraphKey = 60.0;
+
+/**
+    The Voice Instrument that plays a pad's graph, or null when the pad has none (DR17).
+
+    @param node  A Drum Synth node.
+    @param pad   The pad.
+*/
+[[nodiscard]] const GraphNode* drumPadVoice (const GraphNode& node, const DrumPad& pad) noexcept;
+
+/**
+    Writes a pad's sound as a voice graph (docs/design/drum-synth.md, DR19): the nodes its model is made of, set to the
+    pad's settings, Decay and Vel. amount included. Level, Pan and Tune stay with the pad. A pad that is off or has a
+    graph gets a short sine to start from.
+
+    @param node   A Drum Synth node.
+    @param pad    The pad, 0..drumPadCount - 1.
+    @param newId  Gives each node its id.
+*/
+[[nodiscard]] TrackGraph drumVoiceGraph (const GraphNode& node, int pad, const std::function<ObjectId()>& newId);
+
+/**
+    Puts what plays the graphs of a Drum Synth's pads beside it in a flat graph (DR18): for each such pad a node that
+    passes on its hits, its Voice Instrument, and a node with its level and pan, cabled to where the pad's output goes. Run by
+    the compiler after flattenComponents().
+
+    @param flat  The flat graph.
+*/
+void expandDrumPads (TrackGraph& flat);
 
 /**
     Registers the Drum Synth. Called by registerBuiltinNodes().

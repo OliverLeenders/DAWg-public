@@ -66,8 +66,7 @@ export function growingLoop(project: Project | null): boolean {
     Object.values(graph.nodes).some(
       (n) =>
         (n.type === NODE_TYPES.feedback && (n.params.above ?? 0) >= 0.5) ||
-        (n.voice !== undefined && grows(n.voice)) ||
-        (n.component !== undefined && grows(n.component.graph)),
+        [n.voice, n.component?.graph, n.padVoices].some((inner) => inner !== undefined && grows(inner)),
     );
   if (!project) return false;
   return [...Object.values(project.tracks), ...(project.master ? [project.master] : [])].some((t) => grows(t.graph));

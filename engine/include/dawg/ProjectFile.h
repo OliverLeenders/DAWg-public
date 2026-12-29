@@ -211,6 +211,17 @@ void applySampleZoneFields (const juce::var& fields, SampleZone& zone);
 [[nodiscard]] std::vector<DrumPad> drumPadsFromVar (const juce::var& value);
 
 /**
+    Reads the Voice Instruments of a Drum Synth's pads (docs/design/drum-synth.md, DR17), which GraphNode::component holds.
+
+    @param value  The `padVoices` graph, or anything else for none.
+    @param pads   The node's pads, which name them.
+    @return       The graph, or null for none.
+    @throws CommandError if one is malformed, or they aren't the pads'.
+*/
+[[nodiscard]] std::shared_ptr<const ComponentGraph> padVoicesFromVar (const juce::var& value,
+                                                                      const std::vector<DrumPad>& pads);
+
+/**
     Reads a step sequencer's rows and patterns (docs/design/step-sequencer.md), each pattern made to hold one row of
     StepSequence::maxSteps cells per row, and values clamped to their ranges.
 

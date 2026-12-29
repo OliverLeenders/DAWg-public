@@ -191,12 +191,20 @@ template <typename Container, typename Fn>
     juce::Array<juce::var> pads;
 
     for (const auto& pad : drumPads)
-        pads.add (makeObject ({ { "name", pad.name },
-                                { "model", drumModelId (pad.model) },
-                                { "output", pad.output },
-                                { "choke", pad.chokeGroup },
-                                { "mono", pad.mono },
-                                { "locked", pad.locked } }));
+    {
+        auto fields = makeObject ({ { "name", pad.name },
+                                    { "model", drumModelId (pad.model) },
+                                    { "output", pad.output },
+                                    { "choke", pad.chokeGroup },
+                                    { "mono", pad.mono },
+                                    { "locked", pad.locked } });
+
+        // Only a pad with a graph of its own (docs/design/drum-synth.md, DR17).
+        if (pad.voice != 0)
+            fields.getDynamicObject()->setProperty ("voice", pad.voice);
+
+        pads.add (fields);
+    }
 
     return pads;
 }
@@ -368,7 +376,10 @@ template <typename Container, typename Fn>
 
     if (node.component != nullptr)
     {
-        result.getDynamicObject()->setProperty ("component", componentVar (*node.component));
+        if (node.type == nodetype::drumSynth)
+            result.getDynamicObject()->setProperty ("padVoices", toVar (node.component->graph));
+        else
+            result.getDynamicObject()->setProperty ("component", componentVar (*node.component));
     }
 
     if (node.fileId != 0)

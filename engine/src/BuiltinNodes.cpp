@@ -495,8 +495,9 @@ private:
 // Gain
 
 // The gain in dB is a trim and is not modulated; the amplitude is the modulation target (docs/design/modulation.md, M6):
-// tremolo around 100 %, or an envelope opening it from 0 %.
-constexpr std::array<ParamInfo, 2> gainParams { {
+// tremolo around 100 %, or an envelope opening it from 0 %. Exact follows its modulation without the 1 ms smoothing, which
+// takes the edge off a drum (docs/design/drum-synth.md, DR19) but keeps other sounds from clicking.
+constexpr std::array<ParamInfo, 3> gainParams { {
     { "gainDb",
       "Gain",
       -96.0f,
@@ -509,6 +510,7 @@ constexpr std::array<ParamInfo, 2> gainParams { {
       ModulationPolarity::bipolar,
       false },
     { "amplitude", "Amplitude", 0.0f, 200.0f, 100.0f, ParamKind::continuous, "%" },
+    { "exact", "Exact", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
 } };
 
 const NodeDescriptor gainDescriptor { nodetype::gain, "Gain", adaptiveModPorts,     adaptivePort,
@@ -541,11 +543,12 @@ public:
         if (modulatedAmplitude != nullptr)
         {
             const auto trim = params().get (0);
+            const auto coefficient = params().get (2) >= 0.5f ? 1.0f : m_modulationCoefficient;
 
             for (int s = 0; s < context.numSamples; ++s)
             {
                 const auto target = gainFor (trim, modulatedAmplitude[s]);
-                m_current += (target - m_current) * m_modulationCoefficient;
+                m_current += (target - m_current) * coefficient;
 
                 for (size_t ch = 0; ch < channels; ++ch)
                     out[ch][s] = in[ch][s] * m_current;

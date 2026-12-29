@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, type GraphNode, type Track } from '../bridge/protocol';
-import { allowedInVoiceGraph, findNode, graphOf, ownerChain, ownerOf, runsPerVoice } from './voice';
+import { allowedInVoiceGraph, findNode, graphOf, ownerChain, ownerOf, runsPerVoice, scopeName, showScope } from './voice';
+import { useUi } from '../store/uiStore';
 
 const node = (id: number, type: string, extra: Partial<GraphNode> = {}): GraphNode =>
   ({ id, type, x: 0, y: 0, params: {}, bypassed: false, modulations: {}, ...extra }) as GraphNode;
@@ -70,5 +71,24 @@ describe('nested scopes', () => {
     expect(runsPerVoice(nested, 20)).toBe(true);
     expect(runsPerVoice(nested, 30)).toBe(true);
     expect(runsPerVoice(nested, undefined)).toBe(false);
+  });
+
+  it("goes into a Drum Synth pad's graph and back to its panel", () => {
+    const pads = Array.from({ length: 16 }, (_, i) => ({ name: i === 3 ? 'My clap' : '', model: 'off', output: 1, choke: 0, mono: false, locked: false, ...(i === 3 ? { model: 'graph', voice: 2 } : {}) }));
+    const padVoices = { nodes: { '2': node(2, NODE_TYPES.voiceInstrument, { voice }) }, connections: {} };
+    const drums = node(5, NODE_TYPES.drumSynth, { pads: pads as GraphNode['pads'], padVoices });
+    const kit = { id: 1, graph: { nodes: { '5': drums }, connections: {} } } as unknown as Track;
+    const path = [...ownerChain(kit, 2)!, findNode(kit, 2)!];
+    expect(path.map((n) => n.id)).toEqual([5, 2]);
+    expect(scopeName(path, 1)).toBe('My clap');
+    expect(graphOf(kit, 2)).toBe(voice);
+    expect(graphOf(kit, 5)).toBeUndefined();
+    expect(runsPerVoice(kit, 2)).toBe(true);
+
+    showScope(kit, path[1]);
+    expect(useUi.getState().graphScope).toEqual({ trackId: 1, nodeId: 2 });
+    showScope(kit, drums);
+    expect(useUi.getState().graphScope).toBeNull();
+    expect(useUi.getState().selectedNode).toEqual({ trackId: 1, nodeId: 5 });
   });
 });

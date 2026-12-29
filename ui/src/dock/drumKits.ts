@@ -1,12 +1,15 @@
-import { NODE_TYPES, type Command, type DrumModel, type DrumPad, type GraphNode, type ParamDescriptor } from '../bridge/protocol';
+import { NODE_TYPES, type Command, type DrumModel, type DrumPad, type GraphNode, type ParamDescriptor, type TrackGraph } from '../bridge/protocol';
 import { drumParamId, padsOf } from './drumSynth';
 
 // The Drum Synth's presets (docs/design/drum-synth.md, DR13): kits, which are the whole node (its sixteen pads and
 // every parameter), and pad sounds, which are one model's settings for one pad. Factory kits are named by their
 // character; "808-style" and "909-style" appear only in their descriptions.
 
+/** The models with settings of their own. */
+type BuiltInModel = Exclude<DrumModel, 'off' | 'graph'>;
+
 /** Each model's own parameters, as in DrumVoices.cpp, for checking presets against. */
-export const MODEL_PARAMS: Record<Exclude<DrumModel, 'off'>, string[]> = {
+export const MODEL_PARAMS: Record<BuiltInModel, string[]> = {
   kick: ['pitch', 'sweep', 'sweepTime', 'hold', 'click', 'clickTone', 'drive'],
   snare: ['pitch', 'sweep', 'tone', 'snappy', 'noiseDecay', 'noiseTone'],
   tom: ['pitch', 'sweep', 'sweepTime', 'overtones', 'stick'],
@@ -26,7 +29,7 @@ type Settings = Record<string, number>;
 export interface DrumPadPreset {
   id: string;
   name: string;
-  model: Exclude<DrumModel, 'off'>;
+  model: BuiltInModel;
   settings: Settings;
 }
 
@@ -35,7 +38,7 @@ interface KitSpec {
   id: string;
   name: string;
   description: string;
-  byModel: Partial<Record<Exclude<DrumModel, 'off'>, Settings>>;
+  byModel: Partial<Record<BuiltInModel, Settings>>;
   byPad?: Record<number, Settings>;
 }
 
@@ -57,7 +60,7 @@ function kit(spec: KitSpec): DrumKitPreset {
   const pads = padsOf({ type: NODE_TYPES.drumSynth, params: {} } as unknown as GraphNode);
   const params: Record<string, number> = {};
   pads.forEach((pad, i) => {
-    if (pad.model === 'off') return;
+    if (pad.model === 'off' || pad.model === 'graph') return;
     for (const [id, value] of Object.entries({ ...spec.byModel[pad.model], ...spec.byPad?.[i] })) params[settingId(i, pad.model, id)] = value;
   });
   return { id: spec.id, name: spec.name, type: NODE_TYPES.drumSynth, category: 'Kits', description: spec.description, params, drumPads: pads };
@@ -174,7 +177,7 @@ type Target = { trackId: number; nodeId: number };
 
 /** The commands that load a kit, as one step: every parameter to the kit's value or else its default (only those that
     change), and each pad's name, model, choke group and Mono. Outputs and locks stay, so a split kit stays split. */
-export function kitCommands(target: Target, node: GraphNode, params: ParamDescriptor[], kit: { params: Record<string, number>; drumPads?: DrumPad[] }): Command[] {
+export function kitCommands(target: Target, node: GraphNode, params: ParamDescriptor[], kit: { params: Record<string, number>; drumPads?: DrumPad[]; padVoices?: TrackGraph }): Command[] {
   const commands: Command[] = [];
   for (const param of params) {
     const value = kit.params[param.id] ?? param.default;
@@ -183,6 +186,13 @@ export function kitCommands(target: Target, node: GraphNode, params: ParamDescri
   const now = padsOf(node);
   (kit.drumPads ?? []).forEach((pad, i) => {
     const was = now[i];
+    // A saved pad's graph comes along; a pad without one keeps what it has, unheard (DR17).
+    const voice = pad.voice === undefined ? undefined : kit.padVoices?.nodes[String(pad.voice)];
+    if (voice) {
+      const graph: TrackGraph = { nodes: { [String(voice.id)]: voice }, connections: {} };
+      commands.push({ command: 'setDrumPad', args: { ...target, pad: i, name: pad.name, model: pad.model, chokeGroup: pad.choke, mono: pad.mono, graph } });
+      return;
+    }
     if (!was || (was.name === pad.name && was.model === pad.model && was.choke === pad.choke && was.mono === pad.mono)) return;
     commands.push({ command: 'setDrumPad', args: { ...target, pad: i, name: pad.name, model: pad.model, chokeGroup: pad.choke, mono: pad.mono } });
   });

@@ -154,4 +154,17 @@ describe('the Drum Synth panel', () => {
     expect(drumSynthMap(plain)).toBeUndefined();
     expect(explicitDrumMode(plain)).toBeUndefined();
   });
+
+  it('shows only Level, Pan and Tune on a pad that plays a graph', () => {
+    const pads = padsOf(drumNode()).map((p, i) => (i === 0 ? { ...p, model: 'graph' as const, voice: 20 } : p));
+    const node = drumNode(pads);
+    const params = ['level', 'pan', 'tune', 'decay', 'velocity', 'kick.pitch'].map((id) => param(`p1.${id}`, id));
+    expect(padParams(params, 0, 'graph')).toEqual({ common: params.slice(0, 3), own: [] });
+    expect(params.map((p) => paramApplies(node, p.id))).toEqual([true, true, true, false, false, false]);
+  });
+
+  it('names a pad that plays a graph in the drum map by its key', () => {
+    const pads = padsOf(drumNode()).map((p, i) => (i === 2 ? { ...p, model: 'graph' as const, voice: 20 } : p));
+    expect(drumSynthMap(trackWith(drumNode(pads)))?.pieces[38].role).toBe('snare');
+  });
 });

@@ -160,7 +160,7 @@ TEST_CASE ("Drum voices: every model has its parameters and defaults", "[drums][
         const auto model = static_cast<DrumModel> (m);
         const auto params = drumModelParams (model);
         INFO (drumModelName (model));
-        CHECK (! params.empty());
+        CHECK (params.empty() == (model == DrumModel::graph));
         CHECK (params.size() <= maxDrumModelParams);
 
         for (const auto& p : params)
@@ -185,6 +185,10 @@ TEST_CASE ("Drum voices: each model at its defaults peaks between -12 and 0 dBFS
     {
         const auto model = static_cast<DrumModel> (m);
         INFO (drumModelName (model));
+
+        // Played by a voice graph (DR18).
+        if (model == DrumModel::graph)
+            continue;
 
         DrumVoice voice;
         voice.prepare (sampleRate);

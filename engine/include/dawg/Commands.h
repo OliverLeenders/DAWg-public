@@ -118,9 +118,12 @@ public:
     - removeSampleZone { trackId, nodeId, zoneId }
 
     Drum Synth (docs/design/drum-synth.md):
-    - setDrumPad        { trackId, nodeId, pad, name?, model?, output?, chokeGroup?, mono?, locked? }
-                        (pad 0..15; model "off", "kick", "snare", "tom", "hat", "cymbal", "clap" or "rim")
-    - copyDrumPad       { trackId, nodeId, from, to }  (name, model, choke, mono and every parameter; not the output)
+    - setDrumPad        { trackId, nodeId, pad, name?, model?, output?, chokeGroup?, mono?, locked?, newGraph?, graph? }
+                        (pad 0..15; model "off", "kick", "snare", "tom", "hat", "cymbal", "clap", "rim" or "graph", which
+                        a pad without a graph gets from what it plays; newGraph: true makes it again, DR19; graph: a saved one,
+                        as a graph of one Voice Instrument)
+    - copyDrumPad       { trackId, nodeId, from, to }  (name, model, choke, mono, every parameter and its graph; not the
+                        output)
     - randomiseDrumPads { trackId, nodeId, mode?: "randomise" | "vary", pads?, seed? }
                         (within each parameter's safe range; without pads, every pad that plays and isn't locked)
 

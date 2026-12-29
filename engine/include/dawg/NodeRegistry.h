@@ -330,6 +330,22 @@ inline constexpr const char* faust = "dawg.faust";
 inline constexpr const char* voiceInstrument = "dawg.voiceInstrument";
 
 /**
+    What the compiler makes of a Drum Synth with pads that play graphs (docs/design/drum-synth.md, DR18): the same node with
+    the hits of those pads and each one's level and pan as outputs. Never in a project.
+*/
+inline constexpr const char* drumSynthPads = "dawg.internal.drumSynthPads";
+
+/**
+    Passes on the hits of one pad of a Drum Synth to its Voice Instrument (DR18). Made by the compiler, never in a project.
+*/
+inline constexpr const char* drumPadNotes = "dawg.internal.drumPadNotes";
+
+/**
+    Sets the level and pan of one pad's Voice Instrument (DR18). Made by the compiler, never in a project.
+*/
+inline constexpr const char* drumPadOut = "dawg.internal.drumPadOut";
+
+/**
     A voice graph's fixed source: the events of the voice's note (V1). Only in voice graphs.
 */
 inline constexpr const char* voiceInput = "dawg.voiceInput";

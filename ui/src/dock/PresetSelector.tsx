@@ -83,6 +83,7 @@ export function PresetSelector({ track, node, info, compact = false }: PresetSel
         currentParams,
         hasShape(node.type) ? node.modulationShape ?? [] : undefined,
         node.type === NODE_TYPES.drumSynth ? padsOf(node) : undefined,
+        node.padVoices,
       );
       setLastAppliedPreset(saved);
       setSaving(false);

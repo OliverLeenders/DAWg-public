@@ -1,5 +1,6 @@
 #include "dawg/DrumSynth.h"
 
+#include "dawg/CompiledEngine.h"
 #include "dawg/DrumVoices.h"
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
@@ -17,6 +18,10 @@
 // played from a pool of 32 voices. A pad's structure (model, output, choke group, mono) comes from the node's model
 // data through configure(), packed into one atomic per pad; its sound from the node's parameters, read when a hit
 // starts. Note-offs are ignored: every model is a one-shot.
+//
+// A pad can play a voice graph of its own instead (DR17). The compiler then runs this node with more outputs and puts the
+// pads' Voice Instruments beside it (DR18, expandDrumPads()): the node sends them their hits, and still decides what chokes
+// what, as it hears every pad.
 
 namespace dawg
 {
@@ -186,6 +191,33 @@ constexpr std::array<PortInfo, maxDrumOutputs> drumOutputs { {
     { PortType::audio, "Out 16" },
 } };
 
+// With pads that play graphs: their hits, and each pad's level and pan as a gain per side.
+constexpr size_t padNotesPort = maxDrumOutputs;
+constexpr size_t firstGainPort = padNotesPort + 1;
+
+[[nodiscard]] constexpr std::array<PortInfo, firstGainPort + drumPadCount> drumPadsOutputs() noexcept
+{
+    std::array<PortInfo, firstGainPort + drumPadCount> ports {};
+    std::ranges::copy (drumOutputs, ports.begin());
+    ports[padNotesPort] = { PortType::events, "Pad hits" };
+
+    for (size_t pad = 0; pad < drumPadCount; ++pad)
+        ports[firstGainPort + pad] = { PortType::audio, "Pad gain" };
+
+    return ports;
+}
+
+constexpr auto drumOutputsWithPads = drumPadsOutputs();
+
+[[nodiscard]] const NodeDescriptor& drumSynthPadsDescriptor()
+{
+    static const NodeDescriptor descriptor {
+        nodetype::drumSynthPads, "Drum Synth with graphs", drumInputs, drumOutputsWithPads, table().infos, false,
+        NodeCategory::instrument
+    };
+    return descriptor;
+}
+
 // A pad's structure in one word, for the audio thread: model, output (0-based), choke group and mono.
 [[nodiscard]] std::uint32_t pack (const DrumPad& pad) noexcept
 {
@@ -212,9 +244,12 @@ struct PadState
 class DrumSynthNode final : public Node
 {
 public:
-    DrumSynthNode()
-        : Node (drumSynthDescriptor())
+    explicit DrumSynthNode (const NodeDescriptor& descriptor)
+        : Node (descriptor)
     {
+        if (&descriptor == &drumSynthPadsDescriptor())
+            m_padNotes.resize (drumPadCount * notesPerPad);
+
         const auto pads = defaultDrumPads();
 
         for (size_t i = 0; i < m_padStates.size(); ++i)
@@ -235,6 +270,7 @@ public:
         m_voicePads.fill (-1);
         m_counts.fill (0);
         m_order = 0;
+        m_gainsStarted = false;
     }
 
     void configure (const GraphNode& node) override
@@ -251,8 +287,8 @@ public:
     {
         const auto clearOutputs = [&]
         {
-            for (size_t port = 0; port < context.audioOutputs.size(); ++port)
-                if (port == 0 || (port < 32 && (context.wiredOutputs & (1U << port)) != 0))
+            for (size_t port = 0; port < std::min<size_t> (context.audioOutputs.size(), maxDrumOutputs); ++port)
+                if (port == 0 || (context.wiredOutputs & (1U << port)) != 0)
                     for (auto* channel : context.audioOutputs[port])
                         juce::FloatVectorOperations::clear (channel, context.numSamples);
         };
@@ -271,6 +307,7 @@ public:
         }
 
         render (context, position, context.numSamples);
+        writePadGains (context);
 
         if (m_bypassed.load())
             clearOutputs();
@@ -306,6 +343,7 @@ private:
                     voice.choke (fadeSeconds);
 
                 m_counts.fill (0); // a seek or a start plays the same hits again (DR11)
+                sendToPad (context, event, 0);
                 break;
 
             case NoteEventType::noteOff:
@@ -344,22 +382,26 @@ private:
                 m_voices[v].choke (fadeSeconds);
         }
 
+        chokePads (context, event.sampleOffset, pad, state);
+
+        if (state.model == DrumModel::graph)
+        {
+            hitGraph (context, event, pad);
+            return;
+        }
+
         auto drumHit = DrumHit::defaults (state.model);
         const auto& t = table();
         const auto base = static_cast<size_t> (pad) * t.perPad;
-        const auto valueAt = [&] (size_t index)
-        {
-            const auto* modulated = context.modulatedValues (index);
-            return modulated != nullptr ? modulated[event.sampleOffset] : params().get (index);
-        };
 
         for (size_t c = 0; c < drumCommonCount; ++c)
-            drumHit.common[c] = valueAt (base + c);
+            drumHit.common[c] = valueAt (context, base + c, event.sampleOffset);
 
         const auto own = drumModelParams (state.model).size();
 
         for (size_t i = 0; i < own; ++i)
-            drumHit.values[i] = valueAt (base + t.offsets[static_cast<size_t> (state.model)] + i);
+            drumHit.values[i] =
+                valueAt (context, base + t.offsets[static_cast<size_t> (state.model)] + i, event.sampleOffset);
 
         drumHit.velocity = std::max (1.0f, event.note->velocity * 127.0f);
         auto& count = m_counts[static_cast<size_t> (pad)];
@@ -390,6 +432,136 @@ private:
         m_voicePads[slot] = pad;
         m_voiceOrder[slot] = ++m_order;
         m_hits[static_cast<size_t> (pad)].fetch_add (1, std::memory_order_relaxed);
+    }
+
+    // DR18: which pad an event of the pads' output is for: its number from 1, or 0 for all, in a field that these events don't
+    // use otherwise.
+    static void sendToPad (const ProcessContext& context, NoteEvent event, int number) noexcept
+    {
+        if (context.eventsOut == nullptr)
+            return;
+
+        event.lane = number;
+        std::ignore = context.eventsOut->add (event);
+    }
+
+    // DR8 for the pads that play graphs: they fade as the others do.
+    void chokePads (const ProcessContext& context, int offset, int pad, const PadState& state) const noexcept
+    {
+        if (context.eventsOut == nullptr)
+            return;
+
+        for (int other = 0; other < drumPadCount; ++other)
+        {
+            const auto otherState = unpack (m_padStates[static_cast<size_t> (other)].load());
+
+            if (otherState.model != DrumModel::graph
+                || ! (other == pad ? state.mono : state.chokeGroup > 0 && otherState.chokeGroup == state.chokeGroup))
+                continue;
+
+            NoteEvent choke;
+            choke.type = NoteEventType::chokeAll;
+            choke.sampleOffset = offset;
+            sendToPad (context, choke, other + 1);
+        }
+    }
+
+    // A hit of a pad that plays a graph: a note at drumGraphKey and the pad's Tune, without the curves of the note it came
+    // from, as a drum plays none. Each hit has an id of its own, the same one after every start, so that its noise repeats
+    // (DR11).
+    void hitGraph (const ProcessContext& context, const NoteEvent& event, int pad) noexcept
+    {
+        const auto index = static_cast<size_t> (pad);
+        m_hits[index].fetch_add (1, std::memory_order_relaxed);
+
+        if (m_padNotes.empty())
+            return;
+
+        auto& note = m_padNotes[index * notesPerPad + m_nextNotes[index]];
+        m_nextNotes[index] = (m_nextNotes[index] + 1) % notesPerPad;
+        note = *event.note;
+        note.id = -(static_cast<ObjectId> (m_counts[index]++) * drumPadCount + pad + 1);
+        note.source = 0;
+        note.lanes = {};
+        note.vibrato = {};
+        note.linkTo = 0;
+        note.linkFrom = 0;
+        const auto tune = drumParamIndex (pad, DrumModel::off, "tune");
+        note.pitch =
+            drumGraphKey + static_cast<double> (valueAt (context, static_cast<size_t> (tune), event.sampleOffset));
+
+        auto hit = event;
+        hit.type = NoteEventType::noteOn;
+        hit.note = &note;
+        hit.noteId = note.id;
+        hit.fromNoteId = 0;
+        sendToPad (context, hit, pad + 1);
+    }
+
+    [[nodiscard]] float valueAt (const ProcessContext& context, size_t index, int sample) const noexcept
+    {
+        const auto* modulated = context.modulatedValues (index);
+        return modulated != nullptr ? modulated[sample] : params().get (index);
+    }
+
+    // The level and pan of each pad that plays a graph, as a gain per side: a straight line over the block from the last one,
+    // or a value at every sample while one is modulated.
+    void writePadGains (const ProcessContext& context) noexcept
+    {
+        if (context.audioOutputs.size() < firstGainPort + drumPadCount)
+            return;
+
+        const auto silent = m_bypassed.load();
+
+        for (size_t pad = 0; pad < drumPadCount; ++pad)
+        {
+            if (unpack (m_padStates[pad].load()).model != DrumModel::graph)
+                continue;
+
+            const auto level = pad * table().perPad + drumLevel;
+            const auto pan = pad * table().perPad + drumPan;
+            const auto gainsAt = [&] (int sample) -> std::array<float, 2>
+            {
+                if (silent)
+                    return { 0.0f, 0.0f };
+
+                const auto gain = std::pow (10.0f, valueAt (context, level, sample) / 20.0f);
+                const auto sides = panGains (valueAt (context, pan, sample) / 100.0f);
+                return { gain * sides[0], gain * sides[1] };
+            };
+
+            const auto& out = context.audioOutputs[firstGainPort + pad];
+            auto& last = m_padGains[pad];
+
+            if (! silent && (context.modulatedValues (level) != nullptr || context.modulatedValues (pan) != nullptr))
+            {
+                for (int s = 0; s < context.numSamples; ++s)
+                {
+                    last = gainsAt (s);
+                    out[0][s] = last[0];
+                    out[1][s] = last[1];
+                }
+
+                continue;
+            }
+
+            const auto target = gainsAt (0);
+
+            if (! m_gainsStarted)
+                last = target;
+
+            for (size_t side = 0; side < 2; ++side)
+            {
+                const auto step = (target[side] - last[side]) / static_cast<float> (std::max (1, context.numSamples));
+
+                for (int s = 0; s < context.numSamples; ++s)
+                    out[side][s] = last[side] + step * static_cast<float> (s + 1);
+
+                last[side] = target[side];
+            }
+        }
+
+        m_gainsStarted = true;
     }
 
     [[nodiscard]] int countOf (int pad) const noexcept
@@ -502,8 +674,150 @@ private:
     std::atomic<std::uint32_t> m_nodeId { 0 };
     std::atomic<bool> m_bypassed { false };
     double m_sampleRate = 48000.0;
+
+    // For the pads that play graphs (DR18): the notes their voices play, more than a pad has voices, so a note stays while its
+    // voice sounds; and each pad's gains at the end of the last block.
+    static constexpr size_t notesPerPad = 64;
+    std::vector<CompiledNote> m_padNotes;
+    std::array<size_t, drumPadCount> m_nextNotes {};
+    std::array<std::array<float, 2>, drumPadCount> m_padGains {};
+    bool m_gainsStarted = false;
 };
+
+// ---------------------------------------------------------------------------------------------------------
+// What the compiler puts around the Voice Instrument of a pad that plays a graph (DR18)
+
+constexpr std::array<ParamInfo, 1> padNotesParams { {
+    { "pad", "Pad", 0.0f, static_cast<float> (drumPadCount - 1), 0.0f, ParamKind::integer },
+} };
+constexpr std::array<PortInfo, 1> padAudioPort { { { PortType::audio, "Audio" } } };
+constexpr std::array<PortInfo, 2> padOutInputs { { { PortType::audio, "Audio" }, { PortType::audio, "Gain" } } };
+
+const NodeDescriptor padNotesDescriptor { nodetype::drumPadNotes, "Pad hits", notesPort, notesPort,
+                                          padNotesParams,         false };
+const NodeDescriptor padOutDescriptor { nodetype::drumPadOut, "Pad level", padOutInputs, padAudioPort, {}, false };
+
+class DrumPadNotesNode final : public Node
+{
+public:
+    DrumPadNotesNode()
+        : Node (padNotesDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& /*spec*/) override {}
+    void reset() noexcept override {}
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        if (context.eventsIn == nullptr || context.eventsOut == nullptr)
+            return;
+
+        const auto number = static_cast<int> (std::lround (params().get (0))) + 1;
+
+        for (auto event : context.eventsIn->events())
+        {
+            if (event.lane != 0 && event.lane != number)
+                continue;
+
+            event.lane = 0;
+            std::ignore = context.eventsOut->add (event);
+        }
+    }
+};
+
+class DrumPadOutNode final : public Node
+{
+public:
+    DrumPadOutNode()
+        : Node (padOutDescriptor)
+    {
+    }
+
+    void prepare (const ProcessSpec& /*spec*/) override {}
+    void reset() noexcept override {}
+
+    void process (const ProcessContext& context) noexcept override
+    {
+        for (size_t side = 0; side < 2; ++side)
+            juce::FloatVectorOperations::multiply (context.audioOutputs[0][side], context.audioInputs[0][side],
+                                                   context.audioInputs[1][side], context.numSamples);
+    }
+};
+
+// The ids of the two, out of the way of the project's, which count up from 1, and of the port widths' (GraphCompiler.cpp), which
+// count down from -1. They stay the same from one compilation to the next, so their nodes do.
+[[nodiscard]] ObjectId padNodeId (ObjectId voice, int which) noexcept
+{
+    constexpr ObjectId first = ObjectId { 1 } << 52;
+    return -(first + voice * 2 + which);
+}
 } // namespace
+
+const GraphNode* drumPadVoice (const GraphNode& node, const DrumPad& pad) noexcept
+{
+    if (node.component == nullptr || pad.voice == 0)
+        return nullptr;
+
+    const auto index = node.component->graph.indexOfNode (pad.voice);
+    return index >= 0 ? &node.component->graph.nodes[static_cast<size_t> (index)] : nullptr;
+}
+
+void expandDrumPads (TrackGraph& flat)
+{
+    std::vector<GraphNode> added;
+
+    for (auto& node : flat.nodes)
+    {
+        if (node.type != nodetype::drumSynth || node.component == nullptr)
+            continue;
+
+        const auto cables = flat.connections;
+        const auto pads = drumPadsOf (node);
+
+        for (int i = 0; i < drumPadCount; ++i)
+        {
+            const auto& pad = pads[static_cast<size_t> (i)];
+            const auto* voice = pad.model == DrumModel::graph ? drumPadVoice (node, pad) : nullptr;
+
+            if (voice == nullptr)
+                continue;
+
+            GraphNode notes;
+            notes.id = padNodeId (voice->id, 0);
+            notes.type = nodetype::drumPadNotes;
+            notes.params["pad"] = i;
+
+            GraphNode out;
+            out.id = padNodeId (voice->id, 1);
+            out.type = nodetype::drumPadOut;
+
+            auto& connections = flat.connections;
+            connections.push_back ({ node.id, static_cast<int> (padNotesPort), notes.id, 0 });
+            connections.push_back ({ notes.id, 0, voice->id, 0 });
+            connections.push_back ({ voice->id, 0, out.id, 0 });
+            connections.push_back ({ node.id, static_cast<int> (firstGainPort) + i, out.id, 1 });
+
+            // A pad's output, or Main while nothing is wired to it (MO2).
+            const auto wired = std::ranges::any_of (cables, [&] (const Connection& c)
+                                                    { return c.fromNode == node.id && c.fromPort == pad.output - 1; });
+            const auto port = wired ? pad.output - 1 : 0;
+
+            for (const auto& c : cables)
+                if (c.fromNode == node.id && c.fromPort == port)
+                    connections.push_back ({ out.id, 0, c.toNode, c.toPort });
+
+            added.push_back (std::move (notes));
+            added.push_back (*voice);
+            added.push_back (std::move (out));
+            node.type = nodetype::drumSynthPads;
+        }
+
+        node.component = nullptr;
+    }
+
+    std::ranges::move (added, std::back_inserter (flat.nodes));
+}
 
 size_t drumParamsPerPad() noexcept
 {
@@ -570,7 +884,11 @@ const NodeDescriptor& drumSynthDescriptor()
 
 void registerDrumSynth (NodeRegistry& registry)
 {
-    registry.add (drumSynthDescriptor(), [] { return std::make_unique<DrumSynthNode>(); });
+    registry.add (drumSynthDescriptor(), [] { return std::make_unique<DrumSynthNode> (drumSynthDescriptor()); });
+    registry.add (drumSynthPadsDescriptor(),
+                  [] { return std::make_unique<DrumSynthNode> (drumSynthPadsDescriptor()); });
+    registry.add (padNotesDescriptor, [] { return std::make_unique<DrumPadNotesNode>(); });
+    registry.add (padOutDescriptor, [] { return std::make_unique<DrumPadOutNode>(); });
 }
 
 } // namespace dawg

@@ -1,6 +1,7 @@
 #include "dawg/GraphCompiler.h"
 
 #include "dawg/BuiltinNodes.h"
+#include "dawg/DrumSynth.h"
 #include "dawg/PluginNode.h"
 #include "dawg/Sampler.h"
 #include "dawg/StretchRenderer.h"
@@ -212,6 +213,22 @@ using NoteSourceFactory = std::function<std::vector<Node*> (const GraphNode&)>;
                && sameStructure (a->graph, b->graph));
 }
 
+// Which pads of a Drum Synth play graphs, and where those are cabled to (docs/design/drum-synth.md, DR18). What else a pad has
+// goes to its node.
+[[nodiscard]] bool samePadGraphs (const GraphNode& x, const GraphNode& y)
+{
+    if (x.component == nullptr && y.component == nullptr)
+        return true;
+
+    return std::ranges::equal (drumPadsOf (x), drumPadsOf (y),
+                               [] (const DrumPad& a, const DrumPad& b)
+                               {
+                                   const auto graph = a.model == DrumModel::graph;
+                                   return graph == (b.model == DrumModel::graph)
+                                          && (! graph || (a.voice == b.voice && a.output == b.output));
+                               });
+}
+
 // The same modulation slots, aimed at the same targets; their depths may differ.
 [[nodiscard]] bool sameModulationSlots (const std::map<int, ModulationSlot>& a, const std::map<int, ModulationSlot>& b)
 {
@@ -252,6 +269,7 @@ using NoteSourceFactory = std::function<std::vector<Node*> (const GraphNode&)>;
                                           && x.allOutputs == y.allOutputs && x.pluginChannels == y.pluginChannels
                                           && sameModulationSlots (x.modulations, y.modulations)
                                           && sameVoiceGraph (x.voiceGraph, y.voiceGraph) && sameComponent (x, y)
+                                          && (x.type != nodetype::drumSynth || samePadGraphs (x, y))
                                           && voiceCountOf (x) == voiceCountOf (y);
                                });
 }
@@ -2779,6 +2797,7 @@ PlannedTrack GraphCompiler::CompileRun::planTrack (const Project& project, const
     const VoiceCompiler voice = [this, trackId, &project] (const GraphNode& owner)
     { return compileVoice (project, trackId, owner); };
     auto flat = flattenComponents (track.graph, nullptr, true);
+    expandDrumPads (flat);
 
     if (const auto* macros = macrosOf (track.graph); macros != nullptr)
         wireMacros (flat, macros->id);

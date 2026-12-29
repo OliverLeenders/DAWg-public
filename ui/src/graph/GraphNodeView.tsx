@@ -37,8 +37,8 @@ export interface GraphNodeData extends Record<string, unknown> {
   chip?: Side;
   /** The Voice Instrument or component whose graph is shown, if one is. */
   owner?: number;
-  /** The one holding that one, if one does. */
-  ownerParent?: number;
+  /** Shows the graph that node is in. */
+  onLeave?: () => void;
   /** Its name, numbered when another node in the graph shares it (nodeLabels); its dock card shows the same. */
   label: string;
 }
@@ -356,7 +356,7 @@ export function GraphNodeView(props: NodeProps<GraphFlowNode>) {
 }
 
 function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
-  const { trackId, node, info, connections, direction, owner, ownerParent } = data;
+  const { trackId, node, info, connections, direction, owner, onLeave } = data;
   const types = useDawg((s) => s.nodeTypes);
   const status = useDawg((s) => s.nodes[`${trackId}:${node.id}`]);
   const limiting = useDawg((s) => node.type === NODE_TYPES.feedback && !!s.telemetry.loops?.[`${trackId}:${node.id}`]?.limiting);
@@ -530,7 +530,7 @@ function FullNode({ data, selected }: NodeProps<GraphFlowNode>) {
           </button>
         )}
         {(node.type === NODE_TYPES.voiceOutput || node.type === NODE_TYPES.componentOutput) && (
-          <button className="graph-node-button graph-node-exit nodrag" title="Back up a level" onClick={() => ui.leaveGraph(ownerParent)}>
+          <button className="graph-node-button graph-node-exit nodrag" title="Back up a level" onClick={onLeave}>
             <DoorOpen size={11} />
           </button>
         )}

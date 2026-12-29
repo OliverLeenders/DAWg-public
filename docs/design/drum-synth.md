@@ -1,6 +1,6 @@
 # Design: the Drum Synth
 
-Status: **accepted, not yet built**. The decisions are numbered DR1–DR16 and listed in section 8; the questions for
+Status: **accepted, not yet built**. The decisions are numbered DR1–DR20 and listed in section 8; the questions for
 the owner are in section 9, and the owner took every recommendation (2026-11-18, section 9.1); the steps and tests
 are in section 10.
 
@@ -435,6 +435,37 @@ command, unless the pads can audition through the `Auditioner` the Sampler panel
 voice graph can put a filter or a waveshaper after a kick per hit, and a component can make a custom kit. Not in the
 first version.
 
+### Pads as graphs (2026-12-29)
+
+The owner: "I want to make my own drum voice instrument (like one graph for kick, one for snare and so on). Can we make it so
+that one can open a graph from the drum synth and one gets to see the underlying synth?"
+
+**(DR17) A pad can play a voice graph of its own.** `DrumModel::graph` is a ninth model. `DrumPad::voice` names the pad's
+Voice Instrument, which the Drum Synth holds in `GraphNode::component` (`padVoices` in the file and the UI's model), one for
+each pad that has one, without cables between them. A node inside is edited, automated, modulated and undone like any in a
+voice graph, as it is found by its id. The pad keeps its graph while it plays another model, so choosing the model again
+takes nothing away. `copyDrumPad`, a pasted Drum Synth, a saved component and a user kit bring the graphs along. What holds
+the graphs isn't a graph to edit: nothing can be added beside them.
+
+**(DR18) The compiler takes the pads apart.** `expandDrumPads` turns a Drum Synth with graph pads into its own node, which
+still decides what plays (velocity, choke groups, Mono, output), and for each graph pad three more: one that passes on the
+pad's notes, its Voice Instrument, and a gain for the pad's Level and Pan. So choke groups work between graphs and models,
+and a graph costs voices only on its own pad. A busy beat takes about 1 % of a core
+with every pad a model and 7 % with all sixteen as graphs. Tune is added to the note, whose key is always 60 inside. Decay and
+Vel. amount are the graph's own business and don't show on such a pad.
+
+**(DR19) "Open as graph" writes the sound out as nodes.** `drumVoiceGraph` (`engine/src/DrumGraphs.cpp`) makes the graph from
+the pad's model and settings: the oscillators, noises, filters and envelopes of `DrumVoices.cpp`, one node for each. A pad
+that is off gets a short sine to start from. Measured in octave bands, the kick, snare, tom, rim, hat and clap come out as
+they were (level within 1 dB, `DrumGraphTests`). The cymbal only comes near: 64 partials of a Resonators plate stand in for
+128 modes, and it doesn't build up when hit again and again as the crash does. Levels fall through a Stages in Decibels, which
+is the models' exponential fall, into a Gain. The Gain's new **Exact** switch follows its modulation without the usual 1 ms of
+smoothing, which took the edge off every hit; it is off elsewhere, so no other sound changes.
+
+**(DR20) One-shot voices.** A Voice Instrument has a **One-shot** switch, on for a pad's: how long a note is held changes
+nothing, and a voice ends by itself after a quarter of a second of silence (a second if it was never heard, 30 seconds at
+most).
+
 ## 8. Decisions
 
 | # | Decision | Recommendation |
@@ -455,6 +486,10 @@ first version.
 | DR14 | Randomise within safe ranges, Vary by ±10 %, locked pads skipped; one command | Yes |
 | DR15 | `drumPads` in the file, one format step; new commands as listed | Yes |
 | DR16 | A Drum Voice node for voice graphs, later | Later |
+| DR17 | A pad can play a voice graph of its own, kept while it plays a model | Built |
+| DR18 | The compiler splits the pads out; choke, Mono, Level, Pan and Tune stay the pad's | Built |
+| DR19 | "Open as graph" writes a model's sound out as nodes; Gain gets Exact | Built |
+| DR20 | One-shot Voice Instruments | Built |
 
 ## 9. Questions for the owner
 

@@ -1,7 +1,7 @@
 import { Layers } from 'lucide-react';
 import { ui } from '../store/uiStore';
 import { Button } from '../ui/controls';
-import { ChoiceSlot, Knob, ParamField } from './Knob';
+import { ChoiceSlot, Knob, ParamField, ParamSlot } from './Knob';
 import type { PanelProps } from './panels';
 import { Section } from './Section';
 import { VoiceLights } from './VoiceLights';
@@ -25,6 +25,7 @@ export function VoiceInstrumentPanel({ track, node, info }: PanelProps) {
           <VoiceLights track={track} node={node} />
           {choice('mode')}
           {choice('steal')}
+          <ParamSlot track={track} node={node} param={param('oneShot')} />
         </Section>
         <Section label="Glide">
           {knob('glideMs', 'Time')}

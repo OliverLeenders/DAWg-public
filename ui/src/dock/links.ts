@@ -1,7 +1,7 @@
 import { NODE_TYPES, type GraphNode, type LinkMapping, type ParamAddress, type ParamDescriptor, type ParamLink, type Project, type Track } from '../bridge/protocol';
 import { infoOf } from '../graph/nodeInfo';
 import { fromPosition, toPosition } from '../graph/params';
-import { findNode } from '../graph/voice';
+import { findNode, nodesWithin } from '../graph/voice';
 import { evaluateCurve } from '../pianoroll/geometry';
 import { dispatch, useDawg } from '../store/store';
 
@@ -177,8 +177,8 @@ export function linkableNodes(project: Project | null | undefined, node: GraphNo
   const visit = (track: Track, nodes: Record<string, GraphNode>) => {
     for (const other of Object.values(nodes)) {
       if (other.type === node.type && other.id !== node.id) found.push({ track, node: other });
-      if (other.component) visit(track, other.component.graph.nodes);
-      if (other.voice) visit(track, other.voice.nodes);
+      const inner = nodesWithin(other);
+      if (inner) visit(track, inner.nodes);
     }
   };
   for (const track of tracks) visit(track, track.graph.nodes);

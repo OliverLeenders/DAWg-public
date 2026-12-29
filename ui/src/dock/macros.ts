@@ -1,6 +1,6 @@
 import { NODE_TYPES, type GraphNode, type ModulationSlot, type NodeTypeInfo, type ParamDescriptor, type Track, type TrackGraph } from '../bridge/protocol';
 import { depthBetween, modulatedValue } from '../graph/params';
-import { heldGraph } from '../graph/voice';
+import { nodesWithin } from '../graph/voice';
 
 // Macros and the links between modulation sources and the parameters they drive (docs/design/macros-and-modulation-column.md,
 // MC5 to MC13): what the modulation column, the knobs' rings and Map mode work out from the model.
@@ -41,7 +41,7 @@ export function graphsOf(track: Track): Array<{ graph: TrackGraph; owner?: Graph
   const visit = (graph: TrackGraph, owner?: GraphNode) => {
     result.push({ graph, owner });
     for (const node of Object.values(graph.nodes)) {
-      const inner = heldGraph(node);
+      const inner = nodesWithin(node);
       if (inner) visit(inner, node);
     }
   };

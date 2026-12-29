@@ -1,5 +1,5 @@
 import type { GraphNode, SavedComponent, Track } from '../bridge/protocol';
-import { heldGraph } from '../graph/voice';
+import { nodesWithin } from '../graph/voice';
 import { intoShelves } from './addFolders';
 import { componentItems, type Item } from './PluginPicker';
 
@@ -30,7 +30,7 @@ export function lanesOn(track: Track, node: GraphNode): number {
   const ids = new Set<number>();
   const collect = (n: GraphNode) => {
     ids.add(n.id);
-    Object.values(heldGraph(n)?.nodes ?? {}).forEach(collect);
+    Object.values(nodesWithin(n)?.nodes ?? {}).forEach(collect);
   };
   collect(node);
   return Object.values(track.automation).filter((lane) => (lane.kind === 'node' || lane.kind === 'plugin') && ids.has(lane.nodeId)).length;

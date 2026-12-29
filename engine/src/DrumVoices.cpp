@@ -120,15 +120,7 @@ constexpr std::array<DrumRange, 4> clapRanges {
 };
 constexpr std::array<DrumRange, 3> rimRanges { { { 600.0f, 1400.0f }, { 20.0f, 80.0f }, { 20.0f, 80.0f } } };
 
-// The models' decays in seconds at Decay 100 %; a cymbal's is its modes' at 1 kHz, a crash's then a ride's.
-constexpr double kickDecay = 0.45;
-constexpr double snareDecay = 0.15;
-constexpr double tomDecay = 0.4;
-constexpr double hatDecay = 0.15;
-constexpr double crashDecay = 2.5;
-constexpr double rideDecay = 4.0;
-constexpr double clapDecay = 0.25;
-constexpr double rimDecay = 0.06;
+using namespace drumdecay;
 
 // The cymbal (section 3.5): a crash, and how a ride differs from it, Ride interpolating between them.
 struct CymbalShape
@@ -262,6 +254,7 @@ std::span<const ParamInfo> drumModelParams (DrumModel model) noexcept
         case DrumModel::rim:
             return rimParams;
         case DrumModel::off:
+        case DrumModel::graph:
             break;
     }
 
@@ -287,6 +280,7 @@ std::span<const DrumRange> drumModelRandomRanges (DrumModel model) noexcept
         case DrumModel::rim:
             return rimRanges;
         case DrumModel::off:
+        case DrumModel::graph:
             break;
     }
 
@@ -295,15 +289,15 @@ std::span<const DrumRange> drumModelRandomRanges (DrumModel model) noexcept
 
 const char* drumModelName (DrumModel model) noexcept
 {
-    static constexpr std::array<const char*, drumModelCount> names { "Off", "Kick",   "Snare", "Tom",
-                                                                     "Hat", "Cymbal", "Clap",  "Rim" };
+    static constexpr std::array<const char*, drumModelCount> names { "Off",    "Kick", "Snare", "Tom",  "Hat",
+                                                                     "Cymbal", "Clap", "Rim",   "Graph" };
     return names[static_cast<size_t> (model)];
 }
 
 const char* drumModelId (DrumModel model) noexcept
 {
-    static constexpr std::array<const char*, drumModelCount> ids { "off", "kick",   "snare", "tom",
-                                                                   "hat", "cymbal", "clap",  "rim" };
+    static constexpr std::array<const char*, drumModelCount> ids { "off",    "kick", "snare", "tom",  "hat",
+                                                                   "cymbal", "clap", "rim",   "graph" };
     return ids[static_cast<size_t> (model)];
 }
 
@@ -516,6 +510,7 @@ void DrumVoice::setUp (const DrumHit& hit) noexcept
         }
 
         case DrumModel::off:
+        case DrumModel::graph:
             break;
     }
 }
@@ -679,6 +674,7 @@ void DrumVoice::render (float* left, float* right, int count) noexcept
                 out[0] = rim();
                 break;
             case DrumModel::off:
+            case DrumModel::graph:
                 return;
         }
 

@@ -13,7 +13,7 @@ import { panelFor } from '../dock/panels';
 import { paramApplies } from '../graph/lfo';
 import { GraphView } from '../graph/GraphView';
 import { infoOf } from '../graph/nodeInfo';
-import { findNode, heldGraph } from '../graph/voice';
+import { findNode, heldGraph, ownerChain } from '../graph/voice';
 import { keyBelongsToFocus, sharedShortcut } from '../keys';
 import { actions, initialise, useDawg } from '../store/store';
 import { useUi } from '../store/uiStore';
@@ -45,6 +45,8 @@ export function InstrumentApp() {
   const holdsGraph = heldGraph(node) !== undefined;
   // The strip and the sources follow the graph view: into a component inside the instrument, or out to the track.
   const level = useUi((s) => (s.graphScope && s.graphScope.trackId === track?.id ? s.graphScope.nodeId : undefined));
+  // A Drum Synth's window shows its panel, or the graph of a pad opened from it (docs/design/drum-synth.md, DR17).
+  const inPad = !holdsGraph && track != null && level !== undefined && (ownerChain(track, level) ?? []).some((owner) => owner.id === node?.id);
   const startWindowDrag = useWindowDrag();
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function InstrumentApp() {
   useEffect(() => {
     document.title = track && node ? `${name} - ${track.name}` : 'Instrument';
   }, [name, track, node]);
-  useWatchNodes(track && node && !holdsGraph ? [{ trackId: track.id, nodeId: node.id }] : []);
+  useWatchNodes(track && node && !holdsGraph && !inPad ? [{ trackId: track.id, nodeId: node.id }] : []);
 
   // The window can't be made narrower than the panel's own minimum width (the Sampler's columns) plus its padding.
   useLayoutEffect(() => {
@@ -97,7 +99,7 @@ export function InstrumentApp() {
       </div>
       {!projectState.open || !track || !node ? (
         <div className="editor-placeholder centred">{projectState.open ? 'This instrument is gone' : 'No project is open'}</div>
-      ) : holdsGraph ? (
+      ) : holdsGraph || inPad ? (
         <div className="instrument-graph">
           <ModulationColumn key={`mod:${track.id}:${level}`} track={track} scope={level} />
           <div className="instrument-graph-main">

@@ -66,6 +66,13 @@ constexpr double fadeSeconds = 0.005;        // a stolen or choked voice fades o
 constexpr double silenceSeconds = 0.05;      // a released voice ends after 50 ms of silence
 constexpr double safetyTailSeconds = 10.0;   // or 10 s after its release, whatever it plays
 constexpr float silenceThreshold = 3.16e-5f; // -90 dB
+
+// A one-shot voice has no release to wait for (docs/design/drum-synth.md, DR20): it ends after a quarter of a second of
+// silence, longer than the gaps between a clap's bursts, or a second if it was never heard, or half a minute after it
+// started, whatever it plays.
+constexpr double oneShotSilenceSeconds = 0.25;
+constexpr double oneShotUnheardSeconds = 1.0;
+constexpr double oneShotTailSeconds = 30.0;
 constexpr size_t maxUnison = 8;
 constexpr size_t controllerHeadroom = 16; // queue entries a controller event leaves free for note events
 
@@ -74,7 +81,7 @@ constexpr std::array<const char*, 3> modeChoices { "Poly", "Mono", "Legato" };
 constexpr std::array<const char*, 3> stealChoices { "Oldest", "Quietest", "Same note first" };
 constexpr std::array<const char*, 2> glideModeChoices { "Always", "Legato only" };
 
-constexpr std::array<ParamInfo, 8> voiceInstrumentParams { {
+constexpr std::array<ParamInfo, 9> voiceInstrumentParams { {
     { "voices", "Voices", 1.0f, static_cast<float> (VoiceAllocator::maxVoices),
       static_cast<float> (VoiceAllocator::numVoices), ParamKind::integer },
     { "mode", "Mode", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, modeChoices },
@@ -84,6 +91,7 @@ constexpr std::array<ParamInfo, 8> voiceInstrumentParams { {
     { "unison", "Unison", 1.0f, static_cast<float> (maxUnison), 1.0f, ParamKind::integer },
     { "unisonDetune", "Detune", 0.0f, 100.0f, 20.0f, ParamKind::continuous, "ct" },
     { "unisonSpread", "Spread", 0.0f, 100.0f, 50.0f, ParamKind::continuous, "%" },
+    { "oneShot", "One-shot", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
 } };
 
 enum VoiceInstrumentParam : size_t
@@ -96,6 +104,7 @@ enum VoiceInstrumentParam : size_t
     unisonParam,
     detuneParam,
     spreadParam,
+    oneShotParam,
 };
 
 enum class VoiceMode
@@ -133,6 +142,9 @@ public:
         m_fadeSamples = std::max (1, static_cast<int> (std::lround (fadeSeconds * spec.sampleRate)));
         m_silenceSamples = static_cast<juce::int64> (std::llround (silenceSeconds * spec.sampleRate));
         m_safetySamples = static_cast<juce::int64> (std::llround (safetyTailSeconds * spec.sampleRate));
+        m_oneShotSilence = static_cast<juce::int64> (std::llround (oneShotSilenceSeconds * spec.sampleRate));
+        m_oneShotUnheard = static_cast<juce::int64> (std::llround (oneShotUnheardSeconds * spec.sampleRate));
+        m_oneShotTail = static_cast<juce::int64> (std::llround (oneShotTailSeconds * spec.sampleRate));
         m_slotAudio.assign (m_slots.size() * 2 * static_cast<size_t> (std::max (m_maxBlockSize, 1)), 0.0f);
         reset();
     }
@@ -170,6 +182,16 @@ public:
         {
             m_voices.adoptSequence (*context.sequence);
             endChokedVoices (0);
+        }
+
+        const auto wasOneShot = std::exchange (m_oneShot, params().get (oneShotParam) >= 0.5f);
+
+        // The note-offs of the notes that sound were passed over, so no other will end them.
+        if (wasOneShot && ! m_oneShot)
+        {
+            NoteEvent release;
+            release.type = NoteEventType::releaseAll;
+            handle (release);
         }
 
         if (context.eventsIn != nullptr)
@@ -255,8 +277,9 @@ private:
         bool starting = false;           // a note waits to start at startAt, after the fade if there is one
         ObjectId noteId = 0;             // the note that starts or plays, which seeds the nodes' random sources
         int startAt = 0;                 // block offset (may lie beyond the block)
-        juce::int64 releasedSamples = 0; // since its note was released
+        juce::int64 releasedSamples = 0; // since its note was released, or started if it is a one-shot
         juce::int64 silentSamples = 0;   // since its output last rose above the threshold
+        bool heard = false;              // it has been above the threshold
         std::array<NoteEvent, queueCapacity> queue {}; // events not played yet, by offset (may lie beyond the block)
         size_t queued = 0;
         size_t played = 0;     // queue entries already handed to the program
@@ -584,6 +607,12 @@ private:
 
     void handle (const NoteEvent& event) noexcept
     {
+        // DR20: how long a one-shot's note is held changes nothing.
+        if (m_oneShot
+            && (event.type == NoteEventType::noteOff || event.type == NoteEventType::releaseAll
+                || event.type == NoteEventType::sustain))
+            return;
+
         switch (event.type)
         {
             case NoteEventType::noteOn:
@@ -795,6 +824,7 @@ private:
         slot.running = true;
         slot.releasedSamples = 0;
         slot.silentSamples = 0;
+        slot.heard = false;
     }
 
     static void skipEvents (Slot& slot, int end) noexcept
@@ -893,18 +923,20 @@ private:
         slot.fadeEnd -= numSamples;
         slot.startAt -= numSamples;
 
-        if (! slot.running || slot.fading || m_voices.voices()[index].state != VoiceState::releasing)
+        if (! slot.running || slot.fading || (! m_oneShot && m_voices.voices()[index].state != VoiceState::releasing))
             return;
 
         slot.releasedSamples += numSamples;
         slot.silentSamples = peak < silenceThreshold ? slot.silentSamples + numSamples : 0;
+        slot.heard = slot.heard || peak >= silenceThreshold;
+        const auto oneShotSilence = slot.heard ? m_oneShotSilence : m_oneShotUnheard;
 
-        if (slot.silentSamples >= m_silenceSamples)
+        if (slot.silentSamples >= (m_oneShot ? oneShotSilence : m_silenceSamples))
         {
             slot.running = false;
             m_voices.free (index);
         }
-        else if (slot.releasedSamples >= m_safetySamples)
+        else if (slot.releasedSamples >= (m_oneShot ? m_oneShotTail : m_safetySamples))
         {
             startFade (slot, 0);
         }
@@ -927,6 +959,10 @@ private:
     int m_fadeSamples = 1;
     juce::int64 m_silenceSamples = 0;
     juce::int64 m_safetySamples = 0;
+    juce::int64 m_oneShotSilence = 0;
+    juce::int64 m_oneShotUnheard = 0;
+    juce::int64 m_oneShotTail = 0;
+    bool m_oneShot = false; // as of this block
     std::atomic<int> m_active { 0 };
     std::atomic<int> m_shownSlots { 0 };                                          // the slots m_states covers
     std::array<std::atomic<std::uint8_t>, VoiceAllocator::maxVoices> m_states {}; // each slot's VoiceState

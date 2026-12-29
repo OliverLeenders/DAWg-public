@@ -79,6 +79,7 @@ target_sources(dawg_tests PRIVATE
     DrumDspTests.cpp
     DrumVoiceTests.cpp
     DrumSynthTests.cpp
+    DrumGraphTests.cpp
     DrumSynthBenchTests.cpp
     DrumVoiceBenchTests.cpp
     CymbalPrototypeTests.cpp

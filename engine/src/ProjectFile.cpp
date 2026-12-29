@@ -112,10 +112,34 @@ void requireAllowedInVoiceGraph (const TrackGraph& graph)
     int deepest = 0;
 
     for (const auto& node : graph.nodes)
-        if (node.component != nullptr)
+        if (node.component != nullptr && node.type == nodetype::component)
             deepest = std::max (deepest, 1 + componentDepth (node.component->graph));
 
     return deepest;
+}
+
+// The Voice Instruments of a Drum Synth's pads (docs/design/drum-synth.md, DR17), one for each pad that has one.
+[[nodiscard]] std::shared_ptr<const ComponentGraph>
+parsePadVoices (const juce::var& value, const std::vector<DrumPad>& pads, const StateSource& states)
+{
+    std::set<ObjectId> named;
+
+    for (const auto& pad : pads)
+        if (pad.voice != 0 && ! named.insert (pad.voice).second)
+            throw CommandError ("Invalid project file: two drum pads with one graph");
+
+    if (! value.isObject() && named.empty())
+        return nullptr;
+
+    auto inside = std::make_shared<ComponentGraph>();
+    inside->graph = parseGraph (value, states);
+
+    if (inside->graph.nodes.size() != named.size()
+        || ! std::ranges::all_of (inside->graph.nodes, [&named] (const GraphNode& node)
+                                  { return node.type == nodetype::voiceInstrument && named.contains (node.id); }))
+        throw CommandError ("Invalid project file: a Drum Synth's graphs don't match its pads");
+
+    return inside->graph.nodes.empty() ? nullptr : inside;
 }
 
 // A component (docs/design/component-nodes.md, N3): one Component Input and one Component Output, and none of what there can only be
@@ -212,7 +236,10 @@ void requireAllowedInVoiceGraph (const TrackGraph& graph)
         node.sampleZones = sampleZonesFromVar (value["zones"]);
 
     if (node.type == nodetype::drumSynth)
+    {
         node.drumPads = drumPadsFromVar (value["pads"]);
+        node.component = parsePadVoices (value["padVoices"], node.drumPads, states);
+    }
 
     if (node.type == nodetype::stepSequencer)
         node.steps = stepsFromVar (value["steps"]);
@@ -1918,6 +1945,11 @@ std::vector<DrumPad> drumPadsFromVar (const juce::var& value)
         pad.chokeGroup = std::clamp (static_cast<int> (fields.getProperty ("choke", 0)), 0, maxDrumChokeGroup);
         pad.mono = static_cast<bool> (fields["mono"]);
         pad.locked = static_cast<bool> (fields["locked"]);
+        pad.voice = fields.hasProperty ("voice") ? requireId (fields["voice"], "drum pad graph") : 0;
+
+        if (pad.model == DrumModel::graph && pad.voice == 0)
+            throw CommandError ("Invalid project file: a drum pad without its graph");
+
         pads.push_back (std::move (pad));
     }
 
@@ -1989,6 +2021,13 @@ std::shared_ptr<const ComponentGraph> componentFromVar (const juce::var& json)
 {
     // A pasted plugin's state stays behind, as the UI's form of a model has none. A saved component has it inline, which parsing reads.
     return parseComponent (json, [] (const juce::String&) { return std::shared_ptr<const juce::MemoryBlock> {}; });
+}
+
+std::shared_ptr<const ComponentGraph> padVoicesFromVar (const juce::var& value, const std::vector<DrumPad>& pads)
+{
+    // Voice graphs hold no plugins, so no plugin state is read.
+    return parsePadVoices (value, pads,
+                           [] (const juce::String&) { return std::shared_ptr<const juce::MemoryBlock> {}; });
 }
 
 std::shared_ptr<const TrackGraph> voiceGraphFromVar (const juce::var& json)

@@ -18,6 +18,7 @@ set(DAWG_ENGINE_SOURCES
     "${DAWG_ENGINE_DIR}/src/Convolver.cpp"
     "${DAWG_ENGINE_DIR}/src/Crossover.cpp"
     "${DAWG_ENGINE_DIR}/src/Curve.cpp"
+    "${DAWG_ENGINE_DIR}/src/DrumGraphs.cpp"
     "${DAWG_ENGINE_DIR}/src/DrumSynth.cpp"
     "${DAWG_ENGINE_DIR}/src/DrumVoices.cpp"
     "${DAWG_ENGINE_DIR}/src/EffectNodes.cpp"

@@ -34,7 +34,7 @@ import { RoutedEdge } from './RoutedEdge';
 import { detachment, graphAfter, insertionCables, makeRoom, ShakeDetector, type Box, type Detachment } from './insertNode';
 import { PATCHES, patchCommand } from './patches';
 import { closesLoop, connectionProblem, feedbackChips, feedbackNodes, isLoopBack, loopNodePosition } from './validate';
-import { findNode, graphOf, ownerChain, runsPerVoice } from './voice';
+import { findNode, graphOf, ownerChain, runsPerVoice, scopeName, showScope } from './voice';
 import { isModulationSource, nodeLabels, nodeName } from '../components/chain';
 import { DeviceMenu } from '../components/DeviceMenu';
 import { openInstrument } from '../components/instrumentWindow';
@@ -90,7 +90,7 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
     voiceNodeId === undefined && (node.type === NODE_TYPES.sampler || node.type === NODE_TYPES.mpeSynth);
   // The component whose insides are shown, whose ports its Input and Output have.
   const inside = voiceNodeId === undefined ? undefined : findNode(track, voiceNodeId)?.component;
-  const ownerParent = voiceNodeId === undefined ? undefined : ownerChain(track, voiceNodeId)?.at(-1)?.id;
+  const parent = voiceNodeId === undefined ? undefined : ownerChain(track, voiceNodeId)?.at(-1);
   const types = useDawg((s) => s.nodeTypes);
   const statuses = useDawg((s) => s.nodes);
   const widths = useDawg((s) => s.widths);
@@ -134,7 +134,7 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
           id: String(node.id),
           type: 'dawg',
           position: direction === 'vertical' ? { x: node.y, y: node.x } : { x: node.x, y: node.y },
-          data: { trackId: track.id, node, info, connections: Object.values(graph.connections), direction, chip: chip && chipFacing(flowAt(chip.into.fromNode), flowAt(chip.out.toNode), direction === 'vertical'), owner: voiceNodeId, ownerParent, label: labels.get(node.id) ?? nodeName(node, types) },
+          data: { trackId: track.id, node, info, connections: Object.values(graph.connections), direction, chip: chip && chipFacing(flowAt(chip.into.fromNode), flowAt(chip.out.toNode), direction === 'vertical'), owner: voiceNodeId, onLeave: () => (parent ? showScope(track, parent) : ui.leaveGraph()), label: labels.get(node.id) ?? nodeName(node, types) },
           selected: selected.has(String(node.id)),
           deletable: info?.userEditable ?? true,
         };
@@ -461,6 +461,8 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
           modulationShape: n.modulationShape,
           voice: n.voice,
           component: n.component,
+          pads: n.pads,
+          padVoices: n.padVoices,
           x: n.x + PASTE_OFFSET,
           y: n.y + PASTE_OFFSET,
         })),
@@ -1203,7 +1205,7 @@ export function GraphView() {
               Project
             </button>
             <ChevronRight className="graph-breadcrumb-separator" size={12} aria-hidden />
-            {[{ id: null as number | null, name: track.kind === 'master' ? 'Master' : track.name }, ...path.map((node) => ({ id: node.id as number | null, name: nodeName(node, types) }))].map(
+            {[{ id: null as number | null, name: track.kind === 'master' ? 'Master' : track.name }, ...path.map((node, i) => ({ id: node.id as number | null, name: scopeName(path, i, types) }))].map(
               (step, index, steps) => (
                 <Fragment key={step.id ?? 'track'}>
                   {index > 0 && <ChevronRight className="graph-breadcrumb-separator" size={12} aria-hidden />}
@@ -1211,7 +1213,7 @@ export function GraphView() {
                     <button
                       className="graph-crumb"
                       title={index === 0 ? "Back to the track's graph" : `Back to ${step.name}`}
-                      onClick={() => (step.id === null ? ui.leaveGraph() : ui.enterGraph(track.id, step.id))}
+                      onClick={() => (step.id === null ? ui.leaveGraph() : showScope(track, path[index - 1]))}
                     >
                       {step.name}
                     </button>

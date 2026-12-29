@@ -516,11 +516,17 @@ struct NodePorts
     }
 };
 
+// A box around part of a graph. A Drum Synth holds its pads' graphs in the same field (docs/design/drum-synth.md, DR17).
+[[nodiscard]] bool isComponent (const GraphNode& node) noexcept
+{
+    return node.component != nullptr && node.type == nodetype::component;
+}
+
 // A compiled Faust node has its script's ports; an uncompiled one has one stereo input and output. A component has the ports it was given,
 // and its Input and Output have them the other way round, which takes the component they're in.
 [[nodiscard]] NodePorts portsOf (const GraphNode& node, const ComponentGraph* owner = nullptr)
 {
-    if (node.component != nullptr || node.type == nodetype::componentInput || node.type == nodetype::componentOutput)
+    if (isComponent (node) || node.type == nodetype::componentInput || node.type == nodetype::componentOutput)
     {
         const auto typesOf = [] (const std::vector<ComponentPort>& ports)
         {
@@ -529,7 +535,7 @@ struct NodePorts
             return types;
         };
 
-        if (node.component != nullptr)
+        if (isComponent (node))
             return { typesOf (node.component->inputs), typesOf (node.component->outputs), {} };
 
         if (owner == nullptr)
@@ -760,6 +766,10 @@ void renumberGraph (TrackGraph& graph, Project& project, std::map<ObjectId, Obje
                 param.nodeId = ids.at (param.nodeId);
 
             node.component = std::make_shared<const ComponentGraph> (std::move (inside));
+
+            for (auto& pad : node.drumPads)
+                if (pad.voice != 0)
+                    pad.voice = ids.at (pad.voice);
         }
     }
 
@@ -1130,7 +1140,7 @@ void collectDanglingMidiEffects (const TrackGraph& graph, Chain& chain)
             return true;
         }
 
-        if (isInstrument (*descriptor) || (node.component != nullptr && isInstrument (*node.component)))
+        if (isInstrument (*descriptor) || (isComponent (node) && isInstrument (*node.component)))
         {
             chain.instrument = from;
             return walkMidiEffects (graph, chain, soleInput (graph, from));
@@ -3923,6 +3933,20 @@ void pruneMacroSlots (Track& track)
         dropMacroSlots (track.graph);
 }
 
+// A Drum Synth holds one Voice Instrument for each pad that has a graph (docs/design/drum-synth.md, DR17), and nothing else:
+// what is in a pad is edited, not what it is in.
+void requirePadVoices (const GraphNode& node)
+{
+    const auto named = std::ranges::count_if (node.drumPads, [] (const DrumPad& pad) { return pad.voice != 0; });
+    const auto* inside = node.component.get();
+    const auto held = inside != nullptr ? inside->graph.nodes.size() : size_t { 0 };
+
+    if (std::cmp_not_equal (held, named) || (inside != nullptr && ! inside->graph.connections.empty())
+        || ! std::ranges::all_of (node.drumPads, [&node] (const DrumPad& pad)
+                                  { return pad.voice == 0 || drumPadVoice (node, pad) != nullptr; }))
+        throw CommandError ("A Drum Synth holds its pads' graphs only");
+}
+
 // What a track's components may hold, checked after every edit of its graphs rather than at each way in, as a paste can bring a whole
 // tree (docs/design/component-nodes.md, N3, N4). Loops are looked for with the components flattened away, as they may cross their edges.
 void requireValidComponents (const Track& track)
@@ -3938,7 +3962,7 @@ void requireValidComponents (const Track& track)
         int deepest = 0;
 
         for (const auto& node : graph.nodes)
-            if (node.component != nullptr)
+            if (isComponent (node))
                 deepest = std::max (deepest, 1 + self (node.component->graph, self));
 
         return deepest;
@@ -3971,6 +3995,9 @@ void requireValidComponents (const Track& track)
 
                      if (node.voiceGraph != nullptr)
                          requireNoLoop (*node.voiceGraph);
+
+                     if (node.type == nodetype::drumSynth)
+                         requirePadVoices (node);
 
                      if (node.component != nullptr)
                          for (const auto& inner : node.component->graph.nodes)
@@ -4143,6 +4170,26 @@ void pasteParams (GraphNode& node, const juce::var& spec)
 
 [[nodiscard]] std::shared_ptr<const StepSequence> defaultSteps (const Track& track, const Project& project);
 
+// A pasted Drum Synth brings its pads and their graphs, with new ids.
+void fillDrumPads (GraphNode& node, Project& result, const juce::var& spec)
+{
+    node.drumPads = projectfile::drumPadsFromVar (spec["pads"]);
+    const auto voices = projectfile::padVoicesFromVar (spec["padVoices"], node.drumPads);
+
+    if (voices == nullptr)
+        return;
+
+    auto inside = *voices;
+    std::map<ObjectId, ObjectId> ids;
+    renumberGraph (inside.graph, result, ids);
+
+    for (auto& pad : node.drumPads)
+        if (pad.voice != 0)
+            pad.voice = ids.at (pad.voice);
+
+    node.component = std::make_shared<const ComponentGraph> (std::move (inside));
+}
+
 [[nodiscard]] GraphNode makeUserNode (Project& result, const GraphScope& scope, const juce::var& spec)
 {
     const auto type = spec["type"].toString(); // a named value: GCC flags references bound via temporaries
@@ -4224,7 +4271,7 @@ void pasteParams (GraphNode& node, const juce::var& spec)
 
     // A pasted Drum Synth keeps its pads; a new one has the default kit from makeNode().
     if (type == nodetype::drumSynth && spec["pads"].isArray())
-        node.drumPads = projectfile::drumPadsFromVar (spec["pads"]);
+        fillDrumPads (node, result, spec);
 
     // A pasted step sequencer keeps its rows and patterns; a new one starts with the track's drum rows, as when it's
     // inserted.
@@ -5065,7 +5112,7 @@ template <typename EditFn>
                         {
                             auto& node = requireNode (scope.graph, nodeId);
 
-                            if (node.component == nullptr)
+                            if (! isComponent (node))
                                 throw CommandError ("Not a component");
 
                             auto inside = *node.component;
@@ -5217,7 +5264,7 @@ template <typename EditFn>
             auto& graph = scope.graph;
             const auto box = requireNode (graph, nodeId);
 
-            if (box.component == nullptr)
+            if (! isComponent (box))
                 throw CommandError ("Not a component");
 
             if (box.bypassed)
@@ -6567,22 +6614,84 @@ void checkLink (const Project& project, const ParamLink& link)
     return ids;
 }
 
+// Gives a pad a graph (DR17), in place of the one it had, or takes its graph away.
+void setPadVoice (GraphNode& node, DrumPad& pad, std::optional<GraphNode> voice, Track& track, Project& result)
+{
+    auto inside = node.component != nullptr ? *node.component : ComponentGraph {};
+
+    if (const auto* before = drumPadVoice (node, pad); before != nullptr)
+    {
+        forgetNode (*before, track, result);
+        std::erase_if (inside.graph.nodes, [&pad] (const GraphNode& n) { return n.id == pad.voice; });
+    }
+
+    pad.voice = voice.has_value() ? voice->id : 0;
+
+    if (voice.has_value())
+        inside.graph.nodes.push_back (std::move (*voice));
+
+    node.component = inside.graph.nodes.empty() ? nullptr : std::make_shared<const ComponentGraph> (std::move (inside));
+}
+
+// The Voice Instrument for a pad's graph: a one-shot, with as many voices as a pad of a model has (DR8).
+[[nodiscard]] GraphNode makePadVoice (Project& project, TrackGraph graph)
+{
+    auto voice = makeNode (project, nodetype::voiceInstrument, 0.0f, 0.0f);
+    voice.params["voices"] = 4.0;
+    voice.params["oneShot"] = 1.0;
+    voice.voiceGraph = std::make_shared<const TrackGraph> (std::move (graph));
+    return voice;
+}
+
+// The Voice Instrument of a saved kit's pad, from a graph that holds it alone.
+[[nodiscard]] GraphNode pastedPadVoice (Project& project, const juce::var& json)
+{
+    DrumPad saved;
+
+    if (const auto* nodes = json["nodes"].getDynamicObject(); nodes != nullptr && nodes->getProperties().size() == 1)
+        saved.voice = nodes->getProperties().getName (0).toString().getLargeIntValue();
+
+    const auto held = projectfile::padVoicesFromVar (json, { saved });
+
+    if (held == nullptr)
+        throw CommandError ("A drum pad's graph is one Voice Instrument");
+
+    auto alone = held->graph;
+    std::map<ObjectId, ObjectId> ids;
+    renumberGraph (alone, project, ids);
+    return std::move (alone.nodes.front());
+}
+
 // Sets a pad's fields: any of name, model, output, chokeGroup, mono, locked. Its parameters stay as they are, every
-// model's (DR3 as built).
+// model's (DR3 as built), and so does its graph. With `graph` it gets a saved one; with `newGraph`, or model "graph" on a pad without one, what the pad plays
+// now becomes its graph (DR19).
 [[nodiscard]] Project setDrumPad (const Project& project, const juce::var& args)
 {
     const auto nodeId = requireId (args, "nodeId");
     const auto index = requirePad (args, "pad");
 
     return updateGraph (project, args,
-                        [&] (GraphScope& scope, Project&)
+                        [&] (GraphScope& scope, Project& result)
                         {
-                            auto& pad = requireDrumSynth (scope, nodeId).drumPads[static_cast<size_t> (index)];
+                            auto& node = requireDrumSynth (scope, nodeId);
+                            auto& pad = node.drumPads[static_cast<size_t> (index)];
+                            const auto newGraph = static_cast<bool> (args["newGraph"]);
+
+                            if (args["graph"].isObject())
+                            {
+                                setPadVoice (node, pad, pastedPadVoice (result, args["graph"]), scope.track, result);
+                            }
+                            else if (newGraph || (args["model"].toString() == "graph" && pad.voice == 0))
+                            {
+                                auto graph = drumVoiceGraph (node, index, [&result] { return result.nextId++; });
+                                setPadVoice (node, pad, makePadVoice (result, std::move (graph)), scope.track, result);
+                                pad.model = DrumModel::graph;
+                            }
 
                             if (args.hasProperty ("name"))
                                 pad.name = args["name"].toString().trim();
 
-                            if (args.hasProperty ("model"))
+                            if (args.hasProperty ("model") && ! newGraph)
                             {
                                 const auto model = drumModelFromId (args["model"].toString());
 
@@ -6620,7 +6729,7 @@ void checkLink (const Project& project, const ParamLink& link)
                         });
 }
 
-// Copies a pad onto another: its name, model, choke group, mono and every parameter. The target keeps its output and
+// Copies a pad onto another: its name, model, choke group, mono, every parameter and its graph. The target keeps its output and
 // its lock, so a split kit stays split.
 [[nodiscard]] Project copyDrumPad (const Project& project, const juce::var& args)
 {
@@ -6629,13 +6738,29 @@ void checkLink (const Project& project, const ParamLink& link)
     const auto to = requirePad (args, "to");
 
     return updateGraph (project, args,
-                        [&] (GraphScope& scope, Project&)
+                        [&] (GraphScope& scope, Project& result)
                         {
                             auto& node = requireDrumSynth (scope, nodeId);
+
+                            if (from == to)
+                                return;
+
                             const auto source = node.drumPads[static_cast<size_t> (from)];
                             auto& target = node.drumPads[static_cast<size_t> (to)];
-                            target = { source.name,       source.model, target.output,
-                                       source.chokeGroup, source.mono,  target.locked };
+                            std::optional<GraphNode> copied;
+
+                            if (const auto* voice = drumPadVoice (node, source); voice != nullptr)
+                            {
+                                TrackGraph alone;
+                                alone.nodes.push_back (*voice);
+                                std::map<ObjectId, ObjectId> ids;
+                                renumberGraph (alone, result, ids);
+                                copied = std::move (alone.nodes.front());
+                            }
+
+                            setPadVoice (node, target, std::move (copied), scope.track, result);
+                            target = { source.name, source.model,  target.output, source.chokeGroup,
+                                       source.mono, target.locked, target.voice };
 
                             const auto sources = padParamIds (from);
                             const auto targets = padParamIds (to);
@@ -6670,7 +6795,8 @@ void checkLink (const Project& project, const ParamLink& link)
     else
     {
         for (int pad = 0; pad < drumPadCount; ++pad)
-            if (const auto& p = node.drumPads[static_cast<size_t> (pad)]; ! p.locked && p.model != DrumModel::off)
+            if (const auto& p = node.drumPads[static_cast<size_t> (pad)];
+                ! p.locked && p.model != DrumModel::off && p.model != DrumModel::graph)
                 chosen.push_back (pad);
     }
 
@@ -6682,6 +6808,11 @@ void randomisePad (GraphNode& node, int pad, bool vary, juce::Random& random)
     const auto between = [&] (float low, float high) { return low + (high - low) * random.nextFloat(); };
 
     const auto model = node.drumPads[static_cast<size_t> (pad)].model;
+
+    // What to change in a graph isn't known.
+    if (model == DrumModel::graph)
+        return;
+
     const auto params = drumModelParams (model);
     const auto ranges = drumModelRandomRanges (model);
 
