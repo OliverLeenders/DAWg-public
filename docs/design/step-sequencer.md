@@ -45,9 +45,9 @@ steps, 0.1 to 16, so a note can tie over the following steps), chance (0–100 %
 count from the clip's start, the row and the hit: the same every time the song plays and when it is exported, and
 different on every pass through the pattern.
 
-**SS8. Without a clip it is silent while playing.** While the transport is stopped, the panel's Play button, or a
-held key, previews the shown pattern on its own clock (not undoable, not saved); starting the transport stops the
-preview.
+**SS8. Without a clip it is silent while playing.** While the transport is stopped, the panel's Play button
+previews the shown pattern on its own clock (not undoable, not saved); starting the transport stops the
+preview. A held key used to as well, until the owner found it in the way when working on drum sounds (2026-12-29).
 
 **SS9. Editing in the device panel.** The dock panel shows the pattern's grid: rows down, steps across, a velocity bar
 in each lit step. Click toggles a step, drag paints, Alt+drag sets velocity; the selected step's length, chance and
@@ -79,13 +79,10 @@ clip's pattern and start step, and `renderStepClip` renders one.
   start step and has Render steps to MIDI. Render MIDI effects to clip leaves the step sequencer out.
 - Rows from a Sampler are named after the first zone's sample on each key; the General MIDI kit is used without a
   Sampler.
-- While stopped, a held live key (a MIDI keyboard, or the piano roll's keyboard) plays the pattern the panel shows,
-  until every key is let go; the key itself passes through too. The panel tells the device which pattern it shows
-  (`stepSequencer.shown`).
+- A held live key (a MIDI keyboard, the piano roll's keyboard or a Drum Synth's pad) plays only itself.
 - The grid has a playhead: while playing, the step of the sequencer clip under the playhead when it plays the shown
   pattern, on each row by its own length; while previewing, the preview's clock (estimated in the panel).
 - Checked in the app (a separate dev instance): inserting the device, painting steps with the mouse, the panel's
   sections at the default dock height without overflow, two sequencer clips (one from step 5) drawn with their
   steps, the preview sounding while stopped, and rendering a clip to notes. Not checked by ear.
-- Checked in the app later: a held audition key sounding the pattern while stopped and silence after letting go, and
-  the grid's playhead while playing.
+- Checked in the app later: the grid's playhead while playing.

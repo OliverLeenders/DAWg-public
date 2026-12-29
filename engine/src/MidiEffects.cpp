@@ -1600,28 +1600,15 @@ public:
     }
 
     void setStepPreview (int pattern) override { m_preview.store (pattern); }
-    void setStepAudition (int pattern) override { m_audition.store (std::max (0, pattern)); }
 
 private:
     void onStart (Source& source) noexcept override { playAsItself (source); }
-
-    // Live notes (negative ids) held while stopped play the shown pattern, as long as one is held (SS8).
-    [[nodiscard]] bool liveHeld() noexcept
-    {
-        return std::ranges::any_of (sources(), [] (const Source& source) { return source.used && source.id < 0; });
-    }
 
     void onBlock() noexcept override
     {
         const auto* steps = m_steps.acquire();
         const auto& t = transport();
-        const auto previewed = m_preview.load();
-        auto preview = -1;
-
-        if (! t.playing && previewed >= 0)
-            preview = previewed;
-        else if (! t.playing && liveHeld())
-            preview = m_audition.load();
+        const auto preview = t.playing ? -1 : m_preview.load();
 
         // Starting, stopping, jumping, looping or a preview starting or stopping: what sounds ends.
         if (t.started || t.stopped || t.jumped || t.looped || preview != m_previewing)
@@ -1695,7 +1682,6 @@ private:
     SnapshotExchange<StepSequence> m_steps;
     std::shared_ptr<const StepSequence> m_lastSteps;
     std::atomic<int> m_preview { -1 };
-    std::atomic<int> m_audition { 0 };
     int m_previewing = -1;
     juce::int64 m_previewStart = 0;
 };

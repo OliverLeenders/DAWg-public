@@ -56,11 +56,6 @@ export function StepSequencerPanel({ track, node }: PanelProps) {
 
   const preview = (pattern: number | null) => bridge.call('stepSequencer.preview', { ...base, pattern }).catch(reportError);
 
-  // A held key plays the shown pattern while stopped (docs/design/step-sequencer.md, SS8).
-  useEffect(() => {
-    bridge.call('stepSequencer.shown', { trackId: track.id, nodeId: node.id, pattern: shown }).catch(() => {});
-  }, [track.id, node.id, shown]);
-
   // The playhead: in a sequencer clip of the shown pattern while playing, or the preview's own clock while it runs.
   const playing = useDawg((s) => s.telemetry.playing);
   const position = useDawg((s) => (s.telemetry.playing ? s.telemetry.positionBeats : -1));

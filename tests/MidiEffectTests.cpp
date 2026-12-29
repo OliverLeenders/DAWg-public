@@ -1362,30 +1362,22 @@ TEST_CASE ("a step sequencer on a Sampler track takes a row per pad, named after
     CHECK (rows[1].name == "Kick 01");
 }
 
-TEST_CASE ("while stopped, a held key plays the shown pattern until it is let go", "[steps][midifx][live]")
+TEST_CASE ("while stopped, a held key plays itself and starts no pattern", "[steps][midifx][live]")
 {
     Rig rig ({ nodetype::stepSequencer });
     rig.playing = false;
     GraphNode node;
     node.type = nodetype::stepSequencer;
-    auto steps = oneRow ({ 0, 4 });
-    steps.patterns.push_back (steps.patterns[0]);
-    steps.patterns[1].rows[0].cells[4].on = false;
-    node.steps = std::make_shared<const StepSequence> (steps);
+    node.steps = std::make_shared<const StepSequence> (oneRow ({ 0, 4 }));
     rig.effects[0]->configure (node);
-    rig.effects[0]->setStepAudition (1);
 
-    rig.run (1024);
-    CHECK (rig.of (NoteEventType::noteOn).empty());
     rig.press (-5, 60.0);
     rig.run (24000);
     const auto ons = rig.of (NoteEventType::noteOn);
-    // The held key itself, then pattern B's one step, from the block after the press.
-    REQUIRE (ons.size() == 2);
+    REQUIRE (ons.size() == 1);
     CHECK (ons[0].id == -5);
-    CHECK (ons[1].pitch == 36.0);
     rig.release (-5);
     rig.run (24000);
-    CHECK (rig.of (NoteEventType::noteOn).size() == 2);
+    CHECK (rig.of (NoteEventType::noteOn).size() == 1);
     CHECK (rig.sounding().empty());
 }

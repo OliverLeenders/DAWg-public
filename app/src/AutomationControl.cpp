@@ -102,17 +102,6 @@ void MainComponent::registerAutomationHandlers()
                      return juce::var();
                  });
 
-    // The pattern a held key plays while stopped: the one the panel shows.
-    m_bridge.on ("stepSequencer.shown",
-                 [this] (const juce::var& p)
-                 {
-                     if (auto* node = m_compiler.findInstance (static_cast<ObjectId> (p["trackId"]),
-                                                               static_cast<ObjectId> (p["nodeId"])))
-                         node->setStepAudition (static_cast<int> (p["pattern"]));
-
-                     return juce::var();
-                 });
-
     m_pluginHost->setGestureCallback (
         [this] (ObjectId trackId, ObjectId nodeId, const juce::String& paramId, const juce::String& name, bool begin)
         {

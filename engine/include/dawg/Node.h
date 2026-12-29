@@ -1199,15 +1199,6 @@ public:
     virtual void setStepPreview (int pattern) { std::ignore = pattern; }
 
     /**
-        Step sequencers: the pattern a held key plays while the transport is stopped (SS8), the one the panel shows.
-        Other nodes ignore it.
-
-        @param pattern  The pattern.
-        @note  Message thread.
-    */
-    virtual void setStepAudition (int pattern) { std::ignore = pattern; }
-
-    /**
         Whether the graph compiler keeps this instance and calls prepare() again when the device spec changes,
         instead of creating a new one. True for nodes that are expensive to create or carry user state
         (plugins).

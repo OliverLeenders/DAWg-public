@@ -1429,8 +1429,6 @@ export interface Methods {
   'plugin.parameters': [{ trackId: number; nodeId: number }, Array<{ id: string; name: string }>];
   /** Previews a step sequencer's pattern while stopped, or stops it (pattern null). */
   'stepSequencer.preview': [{ trackId: number; nodeId: number; pattern: number | null }, null];
-  /** The pattern a held key plays while stopped: the one the panel shows. */
-  'stepSequencer.shown': [{ trackId: number; nodeId: number; pattern: number }, null];
   'midi.configure': [{ identifier: string; enabled?: boolean; mpe?: boolean; memberBendRange?: number; channelBendRange?: number }, MidiDevice[]];
   'midi.learn': [{ trackId?: number; nodeId?: number; param?: string }, null];
   'track.select': [{ trackId: number }, null];
