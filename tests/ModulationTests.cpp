@@ -1125,6 +1125,7 @@ TEST_CASE ("a reset node sounds like a freshly prepared one", "[modulation][dsp]
         { nodetype::chorus, { { "delay", 8.0f }, { "voices", 3.0f }, { "feedback", 40.0f }, { "shape", 1.0f } } },
         { nodetype::flanger, { { "delay", 4.0f }, { "feedback", -60.0f }, { "spread", 180.0f } } },
         { nodetype::phaser, { { "stages", 4.0f }, { "centre", 2000.0f }, { "feedback", 70.0f } } },
+        { nodetype::rotary, { { "speed", 80.0f }, { "distance", 90.0f }, { "drive", 9.0f }, { "width", 60.0f } } },
         { nodetype::gate, { { "threshold", -30.0f }, { "hysteresis", 3.0f }, { "hold", 5.0f } } },
         { nodetype::expander, { { "ratio", 4.0f }, { "range", -60.0f }, { "release", 30.0f } } },
         { nodetype::gain, { { "gainDb", -12.0f } } },

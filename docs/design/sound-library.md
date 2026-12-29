@@ -252,15 +252,16 @@ at −18.0 LUFS with loud chords below −8 dBFS, have one voice, and get bright
 | Sound | LUFS | Loud chord, dBFS | Core, 16 voices |
 |---|---|---|---|
 | Tine Piano | −18.0 | −5.9 | 8 % |
-| Drawbar Organ | −18.0 | −6.9 | 9 % |
+| Drawbar Organ | −18.0 | −3.8 | 8 % |
 | Funk Keys (the Clavinet-like one) | −18.1 | −1.3 | 7 % |
 | House Organ | −18.0 | −6.3 | 6 % |
 
 * **Tine Piano** is one sine that two others bend, more the harder it is struck, with a short tine at 6.27 times the note
   over it. Its mod wheel is a tremolo, and the one on **Funk Keys** a wah: vibrato suits neither.
-* **Drawbar Organ** has six sines, a percussion, a key click, then a Saturator and a fast, shallow Chorus as the rotor. Its
-  fourth control is Drive, since an organ has no release to speak of. Every note has the percussion, not only the first of
-  a held chord.
+* **Drawbar Organ** has six sines, a percussion, a key click, then a Saturator and a Rotary (sound-nodes.md, ND9). The mod wheel
+  speeds the rotors up, and so does the fourth control, Rotor speed. There is no release control, since an organ has no
+  release to speak of. Every note has the percussion, not only the first of a held chord. Until 2026-12-29 a fast, shallow
+  Chorus stood in for the rotor and the wheel was a vibrato; the owner heard both and chose the Rotary.
 * **Funk Keys** has a Saturator to keep the peaks of its pulses down.
 
 **Pads** (2026-12-28): the other four are made. The owner listened to them and kept them as they are.

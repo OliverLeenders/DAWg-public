@@ -32,6 +32,7 @@ describe('plugin presets', () => {
     expect(hasPresetsFor(NODE_TYPES.chorus)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.flanger)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.phaser)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.rotary)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.utility)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.lfo)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.adsr)).toBe(true);

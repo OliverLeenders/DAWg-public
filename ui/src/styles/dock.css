@@ -470,6 +470,23 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
   .modfx-sections > .panel-section:last-child { grid-column: auto; }
 }
 
+/* Rotary: the cabinet from above, with what turns in it and the microphones (docs/design/sound-nodes.md, ND9). */
+.rotary-cabinet { fill: var(--bg-panel); stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rotary-drum circle { fill: none; stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rotary-drum path { fill: none; stroke: var(--text-dim); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.rotary-horn { fill: var(--accent); }
+.rotary-horn .rotary-dummy { fill: var(--border-strong); }
+.rotary-mic.left { fill: var(--accent); }
+.rotary-mic.right { fill: var(--signal-audio); }
+.response-label.rotary-speeds { top: auto; bottom: 2px; left: auto; right: var(--space-2); }
+.rotary-panel .response-main > .segmented { align-self: flex-start; }
+/* The rotors' four knobs over the microphones' two and the output's two; all in one row when that is too tall. */
+.rotary-panel .partials-sections > .panel-section:first-child { grid-column: 1 / -1; }
+@container (height < 124px) {
+  .rotary-panel .partials-sections { grid-template-columns: none; grid-auto-flow: column; }
+  .rotary-panel .partials-sections > .panel-section:first-child { grid-column: auto; }
+}
+
 /* Delay and limiter panels */
 .delay-header { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
 .delay-header .field select { height: var(--control); font-size: var(--text-xs); }

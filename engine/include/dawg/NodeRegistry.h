@@ -182,6 +182,12 @@ inline constexpr const char* flanger = "dawg.flanger";
 inline constexpr const char* phaser = "dawg.phaser";
 
 /**
+    A rotating speaker cabinet, a horn and a drum that take time to change speed, heard by two microphones
+    (docs/design/sound-nodes.md, ND9).
+*/
+inline constexpr const char* rotary = "dawg.rotary";
+
+/**
     A low-frequency oscillator modulation source (docs/design/modulation.md, M4).
 */
 inline constexpr const char* lfo = "dawg.lfo";

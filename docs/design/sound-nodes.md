@@ -1,7 +1,7 @@
 # Design: nodes for the sounds we can't make yet
 
 Status: **steps 1 to 4 built** (2026-12-28): Stages, Resonators and String, each with two sounds that the owner listened to and kept, and
-the piano, which is in the library too. Step 5, two modes of the Filter, was built on 2026-12-29; its two sounds, Rubber Acid and Screamer, were each reworked after the owner heard them, and kept. None of this has been tried in the running app. The rest is proposed. The decisions are numbered ND1–ND11 and summarised in section 8; the
+the piano, which is in the library too. Step 5, two modes of the Filter, was built on 2026-12-29; its two sounds, Rubber Acid and Screamer, were each reworked after the owner heard them, and kept. Step 6, Rotary, was built the same day, and the owner chose it for Drawbar Organ. None of this has been tried in the running app. The rest is proposed. The decisions are numbered ND1–ND11 and summarised in section 8; the
 questions for the owner are in section 9.
 
 ## 1. Goals and non-goals
@@ -261,11 +261,26 @@ the solver structure of the Ladder (E1), and Drive and Resonance as it does. Slo
 
 Acid Line stays as it is, or gets the Diode by a separate decision.
 
-**(ND9) Rotary, `dawg.rotary`,** a stereo effect. The signal splits at about 800 Hz into a horn and a drum. Each turns: its distance to
-two microphones changes the delay (and so the pitch), the level and the brightness. Parameters: **Speed** (Stop, Slow, Fast), **Horn**
-and **Drum** speeds, **Run-up** (the horn changes speed in about a second, the drum in several), **Mic distance**, **Width**, **Drive**,
-**Mix**. Speed is a modulation target, so the mod wheel can switch it. That change of speed is the sound people know, and a Chorus can't
-do it.
+**(ND9) Rotary, `dawg.rotary`,** a stereo effect. The signal splits at 800 Hz into a horn and a drum. Each turns: its distance to
+two microphones changes the delay (and so the pitch), the level and the brightness. Parameters: **Speed** (slow to fast), **Brake**,
+**Horn** and **Drum** speeds, **Run-up** (the horn changes speed in about a second, the drum in several), **Mic distance**, **Width**,
+**Drive**, **Mix**. That change of speed is the sound people know, and a Chorus can't do it.
+
+*Built 2026-12-29.* How, and what isn't measured:
+
+* **Speed is a knob, not a choice** of Stop, Slow and Fast, because a choice can't be modulated (modulation.md, M2) and the mod wheel has to
+  reach it. The panel has the three buttons. The Brake lets both rotors come to rest facing the front.
+* **There is no LFO.** A mouth goes round a circle, and how long its sound travels to each microphone, how loud it is and how much of its
+  highs arrive follow from where it is and where it points. All six paths move every 16 samples and in a straight line between.
+* **The horn is heard twice,** the second time from the cabinet's back wall, 26 cm behind the axis, 6 dB down. That is a horn that turns the
+  other way, so its pitch falls while the other's rises.
+* **Speeds:** 48 and 400 turns a minute for the horn, 40 and 340 for the drum. An owner measured 46 and 405, 38 and 395 on a 122XB, with
+  0.9 s and 5.5 s to speed up. The drum takes five times Run-up here.
+* **Set by judgement, not measured:** the horn's radius (19 cm, which has to fit a cabinet 52 cm deep), the drum's (15 cm), how much either loses
+  from behind, and that they turn in opposite ways. Smith and others measured a horn and found that up to about 1.7 kHz it only gets quieter as
+  it turns away, and above that duller too; the numbers for that are only in their plots.
+* **Drive** is a tanh whose full scale stays full scale, so quiet sounds come up. The rest of the amplifier is the Saturator's business.
+* **Cost:** 0.7 % of a core, once for a track.
 
 **(ND10) Vocoder, `dawg.vocoder`,** an effect whose audio is the synth and whose key input is the voice, picked as a
 compressor's sidechain is. 8 to 32 bands; **Attack**, **Release**, **Shift** of the voice's formants, **Consonants** (noise let through
@@ -283,7 +298,7 @@ example in its description.
 | 3 | String, with a panel. *Done 2026-12-28; the guitar kept, and the new Harp in place of the old* | M | A steel-string guitar; a Harp to compare with the stock one |
 | 4 | Piano, rough. Stop and decide. *Done 2026-12-28; refined five times, then kept* | M | the piano |
 | 5 | Filter: Diode, then Sallen-Key. *Built 2026-12-29; both sounds kept* | M | A second acid bass, an MS-20-like lead |
-| 6 | Rotary | M | Drawbar Organ through it, to compare |
+| 6 | Rotary, with a panel. *Built 2026-12-29* | M | Drawbar Organ, which now has it in place of its Chorus |
 | 7 | Vocoder | M–L | a preset |
 
 Steps 1, 2, 3, 5, 6 and 7 don't depend on each other. Step 4 needs 2 and 3.
@@ -297,7 +312,7 @@ both ends of every parameter, old projects unchanged, and a figure in `tests/Voi
 * **String:** within 3 cents of the key from A0 to C8, at any Damping and Stiffness; the partials against the formula in section 2.
 * **Filter:** both modes stay finite at full Resonance and Drive while the cutoff sweeps; the response at low level against the
   linear formula; aliasing no worse than the Ladder's.
-* **Rotary:** at Stop only the crossover remains; the pitch swing matches the speed and size.
+* **Rotary:** with the Brake on nothing moves; the pitch swing matches the speed and size; each rotor takes its time to change speed.
 * **Vocoder:** silence in the voice is silence out; a vowel's peaks land in the output's bands.
 
 The stock sounds' own tests cover the new sounds by themselves (sound-library.md, section 7).
@@ -340,5 +355,9 @@ The stock sounds' own tests cover the new sounds by themselves (sound-library.md
 * V. Zavalishin: [The Art of VA Filter Design](https://www.native-instruments.com/fileadmin/ni_media/downloads/pdf/VAFilterDesign_2.1.0.pdf): the diode ladder.
 * T. Stinchcombe: [Diode ladder filters](http://www.timstinchcombe.co.uk/index.php?pge=diode), with the TB-303's transfer function, and
   [A Study of the Korg MS10 & MS20 Filters](http://www.timstinchcombe.co.uk/synth/MS20_study.pdf), with both versions of the MS-20's.
+* J. O. Smith, S. Serafin, J. Abel, D. Berners: ["Doppler Simulation and the Leslie"](https://ccrma.stanford.edu/~jos/doppler/dafx02.pdf), DAFx 2002:
+  the horn's Doppler shift, and how it aims.
+* [Speeds and run-up times of a Leslie 122XB](https://groups.google.com/g/alt.music.hammond-organ/c/eTiqh_4QsvE), measured by its owner, and
+  [Wikipedia](https://en.wikipedia.org/wiki/Leslie_speaker) for the crossover and the usual speeds.
 * The stiffness values B are typical ones, about 0.0005 at A0, 0.00015 at C3 and 0.01 at C7. Published figures differ widely, so they are
   to be set by ear.

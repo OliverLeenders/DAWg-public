@@ -119,6 +119,7 @@ const BUILTIN_FOLDERS: Record<string, FolderKey[]> = {
   [NODE_TYPES.chorus]: ['modulation'],
   [NODE_TYPES.flanger]: ['modulation'],
   [NODE_TYPES.phaser]: ['modulation'],
+  [NODE_TYPES.rotary]: ['modulation'],
   [NODE_TYPES.delay]: ['delay'],
   [NODE_TYPES.feedback]: ['delay', 'routing'],
   [NODE_TYPES.loopReverb]: ['reverb'],

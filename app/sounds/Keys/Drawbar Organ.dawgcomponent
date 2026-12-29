@@ -111,48 +111,6 @@
               },
               "modulationShape": []
             },
-            "7": {
-              "id": 7,
-              "type": "dawg.lfo",
-              "params": {
-                "rateMs": 148.0
-              },
-              "x": 230.0,
-              "y": -255.0,
-              "bypassed": false,
-              "modulations": {
-              },
-              "modulationShape": []
-            },
-            "8": {
-              "id": 8,
-              "type": "dawg.controller",
-              "params": {
-                "cc": 1.0,
-                "kind": 0.0
-              },
-              "x": 230.0,
-              "y": -85.0,
-              "bypassed": false,
-              "modulations": {
-              },
-              "modulationShape": []
-            },
-            "9": {
-              "id": 9,
-              "type": "dawg.math",
-              "params": {
-                "combine": 2.0,
-                "offset": 0.0,
-                "scale": 0.145833333333333
-              },
-              "x": 460.0,
-              "y": -255.0,
-              "bypassed": false,
-              "modulations": {
-              },
-              "modulationShape": []
-            },
             "10": {
               "id": 10,
               "type": "dawg.oscillator",
@@ -569,30 +527,6 @@
               "toNode": 6,
               "toPort": 0
             },
-            "1:0>7:0": {
-              "fromNode": 1,
-              "fromPort": 0,
-              "toNode": 7,
-              "toPort": 0
-            },
-            "1:0>8:0": {
-              "fromNode": 1,
-              "fromPort": 0,
-              "toNode": 8,
-              "toPort": 0
-            },
-            "7:0>9:0": {
-              "fromNode": 7,
-              "fromPort": 0,
-              "toNode": 9,
-              "toPort": 0
-            },
-            "8:0>9:1": {
-              "fromNode": 8,
-              "fromPort": 0,
-              "toNode": 9,
-              "toPort": 1
-            },
             "2:0>4:2": {
               "fromNode": 2,
               "fromPort": 0,
@@ -601,12 +535,6 @@
             },
             "6:0>4:2": {
               "fromNode": 6,
-              "fromPort": 0,
-              "toNode": 4,
-              "toPort": 2
-            },
-            "9:0>4:2": {
-              "fromNode": 9,
               "fromPort": 0,
               "toNode": 4,
               "toPort": 2
@@ -629,12 +557,6 @@
               "toNode": 10,
               "toPort": 2
             },
-            "9:0>10:2": {
-              "fromNode": 9,
-              "fromPort": 0,
-              "toNode": 10,
-              "toPort": 2
-            },
             "10:0>3:1": {
               "fromNode": 10,
               "fromPort": 0,
@@ -649,12 +571,6 @@
             },
             "6:0>11:2": {
               "fromNode": 6,
-              "fromPort": 0,
-              "toNode": 11,
-              "toPort": 2
-            },
-            "9:0>11:2": {
-              "fromNode": 9,
               "fromPort": 0,
               "toNode": 11,
               "toPort": 2
@@ -677,12 +593,6 @@
               "toNode": 13,
               "toPort": 2
             },
-            "9:0>13:2": {
-              "fromNode": 9,
-              "fromPort": 0,
-              "toNode": 13,
-              "toPort": 2
-            },
             "13:0>12:0": {
               "fromNode": 13,
               "fromPort": 0,
@@ -701,12 +611,6 @@
               "toNode": 14,
               "toPort": 2
             },
-            "9:0>14:2": {
-              "fromNode": 9,
-              "fromPort": 0,
-              "toNode": 14,
-              "toPort": 2
-            },
             "14:0>12:1": {
               "fromNode": 14,
               "fromPort": 0,
@@ -721,12 +625,6 @@
             },
             "6:0>15:2": {
               "fromNode": 6,
-              "fromPort": 0,
-              "toNode": 15,
-              "toPort": 2
-            },
-            "9:0>15:2": {
-              "fromNode": 9,
               "fromPort": 0,
               "toNode": 15,
               "toPort": 2
@@ -763,12 +661,6 @@
             },
             "6:0>18:2": {
               "fromNode": 6,
-              "fromPort": 0,
-              "toNode": 18,
-              "toPort": 2
-            },
-            "9:0>18:2": {
-              "fromNode": 9,
               "fromPort": 0,
               "toNode": 18,
               "toPort": 2
@@ -912,7 +804,8 @@
         "id": 35,
         "type": "dawg.saturator",
         "params": {
-          "drive": 8.0
+          "drive": 8.0,
+          "output": -2.1
         },
         "x": 860.0,
         "y": 0.0,
@@ -923,19 +816,18 @@
       },
       "36": {
         "id": 36,
-        "type": "dawg.chorus",
+        "type": "dawg.rotary",
         "params": {
-          "delay": 7.0,
-          "depth": 5.0,
-          "mix": 45.0,
-          "rate": 6.4,
-          "spread": 120.0,
-          "voices": 1.0
         },
         "x": 1100.0,
         "y": 0.0,
         "bypassed": false,
         "modulations": {
+          "1": {
+            "param": "speed",
+            "depth": 1.0,
+            "active": true
+          }
         },
         "modulationShape": []
       },
@@ -946,6 +838,20 @@
         },
         "x": 1380.0,
         "y": 0.0,
+        "bypassed": false,
+        "modulations": {
+        },
+        "modulationShape": []
+      },
+      "38": {
+        "id": 38,
+        "type": "dawg.controller",
+        "params": {
+          "cc": 1.0,
+          "kind": 0.0
+        },
+        "x": 860.0,
+        "y": 200.0,
         "bypassed": false,
         "modulations": {
         },
@@ -976,6 +882,18 @@
         "fromPort": 0,
         "toNode": 37,
         "toPort": 0
+      },
+      "33:0>38:0": {
+        "fromNode": 33,
+        "fromPort": 0,
+        "toNode": 38,
+        "toPort": 0
+      },
+      "38:0>36:1": {
+        "fromNode": 38,
+        "fromPort": 0,
+        "toNode": 36,
+        "toPort": 1
       }
     }
   },
@@ -1009,14 +927,14 @@
     },
     {
       "nodeId": 36,
-      "param": "mix",
-      "name": "Rotor"
+      "param": "speed",
+      "name": "Rotor speed"
     }
   ],
   "version": 19,
   "sound": {
     "category": "Keys",
-    "description": "Steady drawbars with a percussive edge, through a warm amplifier and a spinning speaker",
+    "description": "Steady drawbars with a percussive edge, through a warm amplifier and a rotary speaker that the mod wheel speeds up",
     "effects": true
   }
 }

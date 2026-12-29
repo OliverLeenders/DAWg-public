@@ -802,7 +802,7 @@ TEST_CASE ("mono-in, stereo-out effects read a mono source and give stereo", "[c
     const auto registry = effectRegistry();
 
     for (const auto* type : { nodetype::delay, nodetype::utility, nodetype::chorus, nodetype::flanger, nodetype::phaser,
-                              nodetype::loopReverb, nodetype::convolutionReverb })
+                              nodetype::rotary, nodetype::loopReverb, nodetype::convolutionReverb })
     {
         INFO (type);
         const auto monoRun = runEffect (registry, type, false);

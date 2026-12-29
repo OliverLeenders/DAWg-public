@@ -130,6 +130,13 @@ void registerResonators (NodeRegistry& registry);
 void registerString (NodeRegistry& registry);
 
 /**
+    Registers Rotary (docs/design/sound-nodes.md, ND9). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerRotary (NodeRegistry& registry);
+
+/**
     Registers the voice scope's nodes: the Voice Instrument, Voice Input and Voice Output
     (docs/design/phase12-voice-scope.md, V1). Called by registerBuiltinNodes().
 

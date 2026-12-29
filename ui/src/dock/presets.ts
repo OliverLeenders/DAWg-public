@@ -6,7 +6,7 @@ import { ASYMMETRIC_PRESETS } from './waveshaper';
 
 // Presets for DAWg built-in nodes (reverb, convolution reverb, delay, limiter, eq, filter, compressor, gate, expander, saturator,
 // clipper, waveshaper, bit crusher,
-// chorus, flanger, phaser, utility, lfo, adsr, stages).
+// chorus, flanger, phaser, rotary, utility, lfo, adsr, stages).
 // Provides factory presets, user-defined custom preset persistence, and application dispatching.
 
 export interface NodePreset {
@@ -534,6 +534,45 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
       name: 'Synced',
       type: NODE_TYPES.phaser,
       params: { sync: 1, rate: 0.4, cycle: 13, shape: 1, spread: 90, stages: 1, centre: 1000, depth: 60, feedback: 40, mix: 50 },
+    },
+  ],
+
+  [NODE_TYPES.rotary]: [
+    {
+      id: 'rotary-chorale',
+      name: 'Chorale',
+      type: NODE_TYPES.rotary,
+      params: { speed: 0, brake: 0, horn: 100, drum: 100, runUp: 1, distance: 80, width: 100, drive: 0, mix: 100 },
+    },
+    {
+      id: 'rotary-tremolo',
+      name: 'Tremolo',
+      type: NODE_TYPES.rotary,
+      params: { speed: 100, brake: 0, horn: 100, drum: 100, runUp: 1, distance: 80, width: 100, drive: 0, mix: 100 },
+    },
+    {
+      id: 'rotary-close',
+      name: 'Close Microphones',
+      type: NODE_TYPES.rotary,
+      params: { speed: 100, brake: 0, horn: 100, drum: 100, runUp: 1, distance: 40, width: 130, drive: 0, mix: 100 },
+    },
+    {
+      id: 'rotary-driven',
+      name: 'Overdriven Cabinet',
+      type: NODE_TYPES.rotary,
+      params: { speed: 100, brake: 0, horn: 100, drum: 100, runUp: 1, distance: 80, width: 100, drive: 14, mix: 100 },
+    },
+    {
+      id: 'rotary-lazy',
+      name: 'Lazy Motor',
+      type: NODE_TYPES.rotary,
+      params: { speed: 0, brake: 0, horn: 70, drum: 60, runUp: 4, distance: 60, width: 100, drive: 0, mix: 100 },
+    },
+    {
+      id: 'rotary-guitar',
+      name: 'Guitar Swirl',
+      type: NODE_TYPES.rotary,
+      params: { speed: 55, brake: 0, horn: 100, drum: 80, runUp: 1, distance: 120, width: 140, drive: 0, mix: 60 },
     },
   ],
 

@@ -28,6 +28,7 @@ import { OscilloscopePanel } from './OscilloscopePanel';
 import { RingModPanel } from './RingModPanel';
 import { StepSequencerPanel } from './StepSequencerPanel';
 import { ChorusPanel, FlangerPanel, PhaserPanel } from './ModulationEffectPanels';
+import { RotaryPanel } from './RotaryPanel';
 import { SamplerPanel } from './SamplerPanel';
 import { SaturatorPanel } from './SaturatorPanel';
 import { SpectrogramPanel } from './SpectrogramPanel';
@@ -68,6 +69,7 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.chorus]: ChorusPanel,
   [NODE_TYPES.flanger]: FlangerPanel,
   [NODE_TYPES.phaser]: PhaserPanel,
+  [NODE_TYPES.rotary]: RotaryPanel,
   [NODE_TYPES.lfo]: LfoPanel,
   [NODE_TYPES.adsr]: AdsrPanel,
   [NODE_TYPES.stages]: StagesPanel,

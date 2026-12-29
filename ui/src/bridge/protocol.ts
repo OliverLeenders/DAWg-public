@@ -240,6 +240,7 @@ export const NODE_TYPES = {
   chorus: 'dawg.chorus',
   flanger: 'dawg.flanger',
   phaser: 'dawg.phaser',
+  rotary: 'dawg.rotary',
   lfo: 'dawg.lfo',
   adsr: 'dawg.adsr',
   stages: 'dawg.stages',
