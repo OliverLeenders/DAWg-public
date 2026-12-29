@@ -192,6 +192,25 @@ TEST_CASE ("Resonators ring at the ratios of what they are named after", "[reson
     CHECK (middle (membrane)[3].levelDb > -20.0);
 }
 
+TEST_CASE ("every model of Resonators has as many partials as a full bank takes", "[resonators]")
+{
+    for (int model = 0; model < numModels; ++model)
+    {
+        CAPTURE (model);
+
+        // Five octaves down, so that even a bar's highest is one that sounds.
+        const auto partials =
+            resonatorPartials ({ { "model", model }, { "partials", 64.0 }, { "pitch", -60.0 } }, rate);
+        REQUIRE (partials.size() == 64);
+
+        for (size_t k = 1; k < partials.size(); ++k)
+        {
+            CAPTURE (k);
+            CHECK (partials[k].frequency > partials[k - 1].frequency);
+        }
+    }
+}
+
 TEST_CASE ("each resonator is in tune, dies on time and is as loud as its partial says", "[resonators]")
 {
     struct Case
@@ -503,6 +522,7 @@ TEST_CASE ("Resonators allocate nothing while they play, and the panel gets the 
     context.audioInputs = ins;
     context.modulatedParams = modulated;
     context.audioOutputs = outs;
+    const auto modelIndex = bank.indexOf ("model"); // looked up here, as making a juce::String allocates
     const auto before = allocationViolationCount();
 
     {
@@ -510,7 +530,7 @@ TEST_CASE ("Resonators allocate nothing while they play, and the panel gets the 
 
         for (int model = 0; model < numModels; ++model)
         {
-            bank.set ("model", model);
+            bank.node->params().set (modelIndex, static_cast<float> (model));
             bank.node->process (context);
         }
     }

@@ -204,7 +204,7 @@ template <typename Level>
                                     { 1.5, 0.3, 1.0, 0.0 },     { 2.0, 1.0, 1.0, 0.0008 },  { 2.52, 0.25, 1.5, 0.0 },
                                     { 2.67, 0.35, 1.5, 0.0007 } };
 
-    constexpr int rimPartials = 14;
+    constexpr int rimPartials = 16; // with the pairs, enough for a full bank
 
     for (int j = 1; j <= rimPartials; ++j)
     {

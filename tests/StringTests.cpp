@@ -444,12 +444,13 @@ TEST_CASE ("String rings out, rests, rings again and allocates nothing", "[strin
     context.audioInputs = ins;
     context.modulatedParams = modulated;
     context.audioOutputs = outs;
+    const auto stringsIndex = string.indexOf ("strings"); // looked up here, as making a juce::String allocates
     const auto before = allocationViolationCount();
 
     {
         const ScopedNoAllocation realtime;
         string.node->process (context);
-        string.set ("strings", 3.0);
+        string.node->params().set (stringsIndex, 3.0f);
         string.node->process (context);
         string.node->reset();
         string.node->process (context);
