@@ -69,13 +69,14 @@ export function paramActive(node: GraphNode, paramId: string) {
     if (paramId === 'steps') return !scale;
     if (paramId === 'scale' || paramId === 'root') return scale;
   }
-  // The Filter's Ladder mode is always 24 dB/oct; Comb's Damping is in its feedback loop (voice-instrument-roadmap.md,
-  // E1, E2).
-  if (node.type === NODE_TYPES.filter && paramId === 'slope') return Math.round(node.params.mode ?? 0) !== LADDER_MODE;
+  // The Filter's Ladder and Diode modes are always 24 dB/oct and its Sallen-Key 12; Comb's Damping is in its feedback
+  // loop (voice-instrument-roadmap.md, E1, E2; sound-nodes.md, ND8).
+  if (node.type === NODE_TYPES.filter && paramId === 'slope') return Math.round(node.params.mode ?? 0) < LADDER_MODE;
   if (node.type === NODE_TYPES.comb && paramId === 'damping') return Math.round(node.params.mode ?? 1) === COMB_FEEDBACK;
   return paramApplies(node, paramId);
 }
 
+// The first of the Filter's modes that are modelled on a circuit.
 const LADDER_MODE = 4;
 const COMB_FEEDBACK = 1;
 

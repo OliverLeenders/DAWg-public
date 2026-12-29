@@ -1,15 +1,18 @@
 #include "TestUtils.h"
+#include "dawg/BuiltinNodes.h"
 #include "dawg/NodeRegistry.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <complex>
 #include <span>
 #include <vector>
 
 // The voice instrument's filters (docs/design/voice-instrument-roadmap.md, phase E): the Filter's Ladder mode, Comb and
-// Formant.
+// Formant; and its Diode and Sallen-Key modes (docs/design/sound-nodes.md, ND8).
 
 using namespace dawg;
 using namespace dawg::test;
@@ -105,6 +108,212 @@ TEST_CASE ("the Filter's Ladder mode is a four-pole low-pass whose resonance dri
     const auto drivenPeak = gainDb (driven, 1000.0, 0.5) - gainDb (driven, 100.0, 0.5);
     INFO ("peak " << peak << " dB, driven " << drivenPeak << " dB");
     CHECK (drivenPeak < peak - 6.0);
+}
+
+namespace
+{
+constexpr float diode = 5.0f;
+constexpr float sallenKey = 6.0f;
+
+// The gain of the analogue circuit a mode follows, in dB, at a frequency relative to its cutoff.
+[[nodiscard]] double circuitDb (float mode, double resonance, double frequency)
+{
+    const std::complex<double> s (0.0, frequency);
+
+    if (mode == diode)
+    {
+        // Stinchcombe's polynomial for the TB-303, with s in terms of the ladder's own cutoff: its resonance is at the
+        // fourth root of 2 of that.
+        const auto p = s * std::pow (2.0, 0.25);
+        const auto k = 0.95 * 17.0 * resonance;
+        const auto h = 1.0
+                       / (p * p * p * p + std::pow (2.0, 2.75) * p * p * p + 10.0 * std::sqrt (2.0) * p * p
+                          + std::pow (2.0, 3.25) * p + 1.0 + k);
+        return 20.0 * std::log10 (std::abs (h) * (1.0 + k) / (1.0 + k / 17.0));
+    }
+
+    return -20.0 * std::log10 (std::abs (s * s + (2.0 - 2.0 * resonance) * s + 1.0));
+}
+} // namespace
+
+TEST_CASE ("the Filter's Diode and Sallen-Key modes follow their circuits, and so does the curve of them",
+           "[filter][circuit]")
+{
+    for (const auto mode : { diode, sallenKey })
+        for (const auto resonance : { 0.0, 0.5, 0.9 })
+        {
+            const auto percent = static_cast<float> (100.0 * resonance);
+            const Effect filter (nodetype::filter,
+                                 { { "mode", mode }, { "cutoff", 1000.0f }, { "resonance", percent } });
+            const auto curve = effectResponse (nodetype::filter,
+                                               { { "mode", static_cast<double> (mode) },
+                                                 { "cutoff", 1000.0 },
+                                                 { "resonance", 100.0 * resonance },
+                                                 { "oversampling", 1.0 } },
+                                               rate);
+
+            for (const auto frequency : { 60.0, 250.0, 500.0, 1000.0, 1600.0, 4000.0 })
+            {
+                INFO ("mode " << mode << ", resonance " << percent << " %, " << frequency << " Hz");
+                const auto expected = circuitDb (mode, resonance, frequency / 1000.0);
+                CHECK_THAT (gainDb (filter, frequency, 0.001), WithinAbs (expected, 0.3));
+
+                // The curve is the digital filter's, a little lower far above the cutoff. Its nearest point will do.
+                const auto& x = *curve["x"].getArray();
+                auto nearest = 0;
+
+                for (int i = 1; i < x.size(); ++i)
+                    if (std::abs (static_cast<double> (x[i]) - frequency)
+                        < std::abs (static_cast<double> (x[nearest]) - frequency))
+                        nearest = i;
+
+                CHECK_THAT (static_cast<double> (curve["y"][nearest]),
+                            WithinAbs (circuitDb (mode, resonance, static_cast<double> (x[nearest]) / 1000.0), 0.3));
+            }
+        }
+}
+
+TEST_CASE ("Drive pushes the Diode's and the Sallen-Key's resonance back, and only the Diode loses bass to it",
+           "[filter][circuit]")
+{
+    for (const auto mode : { diode, sallenKey })
+    {
+        INFO ("mode " << mode);
+        const Effect plain (nodetype::filter, { { "mode", mode }, { "cutoff", 1000.0f }, { "resonance", 0.0f } });
+        const Effect resonant (nodetype::filter, { { "mode", mode }, { "cutoff", 1000.0f }, { "resonance", 90.0f } });
+        const Effect driven (nodetype::filter,
+                             { { "mode", mode }, { "cutoff", 1000.0f }, { "resonance", 90.0f }, { "drive", 24.0f } });
+
+        const auto peak = gainDb (resonant, 1000.0) - gainDb (resonant, 60.0);
+        const auto drivenPeak = gainDb (driven, 1000.0, 0.5) - gainDb (driven, 60.0, 0.5);
+        INFO ("peak " << peak << " dB, driven " << drivenPeak << " dB");
+        CHECK (peak > 12.0);
+        CHECK (drivenPeak < peak - 6.0);
+
+        const auto bassLost = gainDb (plain, 60.0) - gainDb (resonant, 60.0);
+        INFO ("bass lost " << bassLost << " dB");
+
+        if (mode == diode)
+            CHECK (bassLost > 4.0);
+        else
+            CHECK_THAT (bassLost, WithinAbs (0.0, 0.2));
+    }
+}
+
+TEST_CASE ("the Filter's circuit modes stay finite and bounded at every setting while the cutoff sweeps",
+           "[filter][circuit]")
+{
+    // A loud square, whose edges push hardest, with the cutoff thrown from end to end every 2 ms.
+    std::vector<float> square (24000);
+
+    for (size_t n = 0; n < square.size(); ++n)
+        square[n] = std::fmod (110.0 * static_cast<double> (n) / rate, 1.0) < 0.5 ? 1.0f : -1.0f;
+
+    std::vector<float> thrown (square.size());
+
+    for (size_t n = 0; n < thrown.size(); ++n)
+        thrown[n] = (n / 96) % 2 == 0 ? 20.0f : 20000.0f;
+
+    std::vector<float> glides (square.size());
+
+    for (size_t n = 0; n < glides.size(); ++n)
+        glides[n] =
+            static_cast<float> (20.0 * std::pow (1000.0, 0.5 + 0.5 * std::sin (40.0 * static_cast<double> (n) / rate)));
+
+    for (const auto mode : { 4.0f, diode, sallenKey })
+        for (const auto resonance : { 0.0f, 100.0f })
+            for (const auto drive : { 0.0f, 24.0f })
+                for (const auto oversampling : { 0.0f, 1.0f, 2.0f })
+                    for (const auto& cutoff : { thrown, glides })
+                    {
+                        const Effect filter (nodetype::filter, { { "mode", mode },
+                                                                 { "resonance", resonance },
+                                                                 { "drive", drive },
+                                                                 { "oversampling", oversampling } });
+                        const std::array modulated { ModulatedParam { 1, cutoff.data() } };
+                        const auto out = filter.run (square, modulated);
+                        INFO ("mode " << mode << ", resonance " << resonance << ", drive " << drive << ", oversampling "
+                                      << oversampling);
+                        CHECK (std::ranges::all_of (out, [] (float v) { return std::isfinite (v); }));
+
+                        // The input is held to 1, so the new modes' output is too, but for the resonance.
+                        if (mode != 4.0f)
+                            CHECK (std::ranges::all_of (out, [] (float v) { return std::abs (v) < 4.0f; }));
+                    }
+}
+
+TEST_CASE ("the Filter's Diode and Sallen-Key alias no more than its Ladder", "[filter][circuit]")
+{
+    // A sine on a whole number of cycles in the window, driven hard: what isn't one of its harmonics has folded down.
+    constexpr size_t window = 8192;
+    constexpr size_t cycles = 857; // 5021 Hz
+    const auto wave = sine (rate * static_cast<double> (cycles) / static_cast<double> (window), 0.5, 24000);
+
+    const auto foldedDb = [&] (float mode)
+    {
+        const Effect filter (nodetype::filter,
+                             { { "mode", mode }, { "cutoff", 9000.0f }, { "resonance", 80.0f }, { "drive", 18.0f } });
+        const auto out = filter.run (wave);
+        const std::span<const float> last (out.end() - window, out.end());
+        auto rest = 0.0;
+
+        for (const auto value : last)
+            rest += static_cast<double> (value) * static_cast<double> (value) / static_cast<double> (window);
+
+        const auto total = rest;
+
+        for (size_t harmonic = 0; harmonic * cycles <= window / 2; ++harmonic)
+        {
+            std::complex<double> sum;
+
+            for (size_t n = 0; n < window; ++n)
+                sum += static_cast<double> (last[n])
+                       * std::polar (1.0, -juce::MathConstants<double>::twoPi
+                                              * static_cast<double> (harmonic * cycles * n % window)
+                                              / static_cast<double> (window));
+
+            rest -= (harmonic == 0 ? 1.0 : 2.0) * std::norm (sum / static_cast<double> (window));
+        }
+
+        return 10.0 * std::log10 (std::max (rest, 1.0e-15) / total);
+    };
+
+    const auto ladder = foldedDb (4.0f);
+
+    for (const auto mode : { diode, sallenKey })
+    {
+        INFO ("Ladder " << ladder << " dB, mode " << mode << " " << foldedDb (mode) << " dB");
+        CHECK (foldedDb (mode) < ladder + 1.0);
+        CHECK (foldedDb (mode) < -40.0);
+    }
+}
+
+TEST_CASE ("the Filter's circuit modes come out the same in any block size", "[filter][circuit]")
+{
+    const auto wave = sine (220.0, 0.8, 4800);
+
+    for (const auto mode : { 4.0f, diode, sallenKey })
+    {
+        const auto settings = { std::pair { "mode", mode }, std::pair { "cutoff", 900.0f },
+                                std::pair { "resonance", 85.0f }, std::pair { "drive", 6.0f } };
+        const Effect whole (nodetype::filter, settings);
+        const Effect parts (nodetype::filter, settings);
+        const auto expected = whole.run (wave);
+        std::vector<float> out;
+
+        // Blocks of 48 to 480 samples, whole coefficient intervals, as the engine's are.
+        for (size_t from = 0, size = 48; from < wave.size(); size = size == 480 ? 48 : size + 48)
+        {
+            const auto end = std::min (from + size, wave.size());
+            const auto piece = parts.run ({ wave.begin() + static_cast<std::ptrdiff_t> (from),
+                                            wave.begin() + static_cast<std::ptrdiff_t> (end) });
+            out.insert (out.end(), piece.begin(), piece.end());
+            from = end;
+        }
+
+        INFO ("mode " << mode);
+        CHECK (out == expected);
+    }
 }
 
 TEST_CASE ("Comb's feedback peaks at its pitch's harmonics, and its feed-forward notches between", "[comb]")

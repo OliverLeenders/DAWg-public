@@ -811,9 +811,21 @@ private:
 // ladder instead: four zero-delay one-poles with the resonance fed back around them through a tanh, so driving it
 // harder squashes the resonance as the circuit does. It ignores Slope (it is always 24 dB/oct) and uses the plain
 // bilinear one-poles at whatever rate it runs; oversampled, the squeeze towards Nyquist lies above 20 kHz.
+//
+// The Diode and Sallen-Key modes (docs/design/sound-nodes.md, ND8) are two more such circuits, the low-passes of the
+// TB-303 (24 dB/oct) and the later MS-20 (12 dB/oct). They ignore Slope too.
 
-constexpr std::array<const char*, 5> filterModes { "Low-pass", "High-pass", "Band-pass", "Notch", "Ladder" };
+constexpr std::array<const char*, 7> filterModes { "Low-pass", "High-pass", "Band-pass", "Notch",
+                                                   "Ladder",   "Diode",     "Sallen-Key" };
 constexpr int ladderMode = 4;
+constexpr int diodeMode = 5;
+constexpr int sallenKeyMode = 6;
+
+// The modes modelled on a circuit, with their resonance in one loop, instead of state-variable stages.
+[[nodiscard]] constexpr bool isCircuitMode (int mode) noexcept
+{
+    return mode >= ladderMode;
+}
 
 constexpr std::array<const char*, 4> filterSlopes { "12 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct" };
 
@@ -821,7 +833,7 @@ constexpr std::array<const char*, 4> filterSlopes { "12 dB/oct", "24 dB/oct", "3
 constexpr std::array<const char*, 3> oversamplingChoices { "Off", "2x", "4x" };
 
 constexpr std::array<ParamInfo, 6> filterParams { {
-    { "mode", "Mode", 0.0f, 4.0f, 0.0f, ParamKind::choice, "", 0.0f, filterModes },
+    { "mode", "Mode", 0.0f, 6.0f, 0.0f, ParamKind::choice, "", 0.0f, filterModes },
     { "cutoff", "Cutoff", 20.0f, 20000.0f, 1000.0f, ParamKind::continuous, "Hz", 1000.0f },
     { "resonance", "Resonance", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "drive", "Drive", 0.0f, 24.0f, 0.0f, ParamKind::continuous, "dB" },
@@ -849,7 +861,7 @@ public:
         m_sampleRate = spec.sampleRate;
         m_cutoff.reset (spec.sampleRate, smoothingSeconds);
         m_modulatedCutoff.reset (spec.sampleRate, modulatedCutoffSeconds);
-        m_ladderGains.assign (static_cast<size_t> (std::max (spec.maxBlockSize, 1) / coefficientInterval) + 1, 0.0);
+        m_circuitGains.assign (static_cast<size_t> (std::max (spec.maxBlockSize, 1) / coefficientInterval) + 1, 0.0);
 
         for (auto& oversampler : m_oversamplers)
             oversampler.prepare (static_cast<size_t> (std::max (spec.maxBlockSize, 1)));
@@ -899,7 +911,7 @@ public:
         m_hasModulationInput.store (false, std::memory_order_relaxed);
         for (auto& stage : m_states)
             stage = {};
-        m_ladders = {};
+        m_circuits = {};
     }
 
     /**
@@ -908,6 +920,28 @@ public:
     [[nodiscard]] static double ladderFeedback (double resonance) noexcept
     {
         return 4.0 * std::clamp (resonance, 0.0, 100.0) / 100.0;
+    }
+
+    /**
+        The Diode mode's feedback k for a resonance. The ladder would self-oscillate at 17; at 100 % it stays 5 % below.
+    */
+    [[nodiscard]] static double diodeFeedback (double resonance) noexcept
+    {
+        return 0.95 * diodeOscillation * std::clamp (resonance, 0.0, 100.0) / 100.0;
+    }
+
+    /**
+        The Diode mode's output gain for a feedback. The feedback takes the passband down by 1 + k, which the Ladder makes
+        up for in full; here up to 6 dB of it stays, so the bass thins out as the resonance rises.
+    */
+    [[nodiscard]] static double diodeGain (double k) noexcept { return (1.0 + k) / (1.0 + k / diodeOscillation); }
+
+    /**
+        The Sallen-Key mode's feedback k for a resonance: 0 to 2, where the filter starts to self-oscillate.
+    */
+    [[nodiscard]] static double sallenKeyFeedback (double resonance) noexcept
+    {
+        return 2.0 * std::clamp (resonance, 0.0, 100.0) / 100.0;
     }
 
     /**
@@ -959,6 +993,11 @@ public:
 
 private:
     static constexpr int coefficientInterval = 16;
+    static constexpr double diodeOscillation = 17.0;
+
+    // The level the Diode and Sallen-Key modes hold their feedback to, over an input held to 1: high enough for the
+    // resonance to stand out from a full signal, low enough for Drive to push it back.
+    static constexpr double feedbackLimit = 2.0;
 
     // A modulated cutoff follows its per-sample value (ModulatedParam) with only this much smoothing, so an LFO's
     // or envelope's jump stays a sharp attack. Manual and automated changes arrive once per block and keep the
@@ -970,79 +1009,205 @@ private:
     [[nodiscard]] int effectiveChoice() const noexcept { return m_inLoop.load() ? 0 : choice(); }
 
     /**
-        The Ladder mode (E1), per channel: four zero-delay-feedback one-poles (Zavalishin, "The Art of VA Filter Design",
-        chapter 5), the feedback solved linearly and then sent through a tanh with the driven input. The output is
-        scaled by 1 + k, so the passband stays at the level of the other modes while the resonance rises.
-
-        `numSamples` base samples, each 1 << `shift` samples at the running rate, with the one-poles' g for each
-        coefficientInterval of them in m_ladderGains. What follows from g alone is worked out once an interval, and the
-        state is kept in locals for the block. Each sample is one long chain of dependent steps, so two channels run
-        side by side in the same loop, where the processor overlaps their chains.
+        The state of a circuit mode, per channel. The Sallen-Key uses the first two.
     */
-    template <size_t Channels>
-    void renderLadder (const std::array<const float*, 2>& source, const std::array<float*, 2>& destination,
-                       int numSamples, int shift, double k, double drive) noexcept
+    struct Poles
     {
-        struct Poles
-        {
-            double s0, s1, s2, s3;
-        };
+        double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+    };
 
+    /**
+        The Ladder mode (E1): four zero-delay-feedback one-poles (Zavalishin, "The Art of VA Filter Design", chapter 5),
+        the feedback solved linearly and then sent through a tanh with the driven input. The output is scaled by 1 + k,
+        so the passband stays at the level of the other modes while the resonance rises.
+    */
+    struct LadderCircuit
+    {
+        LadderCircuit (double g, double feedback) noexcept
+            : k (feedback),
+              gain (1.0 + feedback),
+              big (g / (1.0 + g)),
+              big2 (big * big),
+              big3 (big2 * big),
+              big4 (big2 * big2),
+              rest (1.0 - big),
+              solve (1.0 / (1.0 + feedback * big4))
+        {
+        }
+
+        [[nodiscard]] double process (double x, Poles& p) const noexcept
+        {
+            const auto estimate = (big4 * x + rest * (big3 * p.s0 + big2 * p.s1 + big * p.s2 + p.s3)) * solve;
+            auto u = ladderTanh (x - k * estimate);
+
+            auto v = (u - p.s0) * big;
+            u = v + p.s0;
+            p.s0 = u + v;
+            v = (u - p.s1) * big;
+            u = v + p.s1;
+            p.s1 = u + v;
+            v = (u - p.s2) * big;
+            u = v + p.s2;
+            p.s2 = u + v;
+            v = (u - p.s3) * big;
+            u = v + p.s3;
+            p.s3 = u + v;
+            return u * gain;
+        }
+
+        double k, gain, big, big2, big3, big4, rest, solve;
+    };
+
+    /**
+        The Diode mode (ND8): the TB-303's ladder, whose stages load each other (Zavalishin, section 5.10; T. Stinchcombe,
+        "Diode Ladder Filters"). With the first capacitor half the others:
+
+            y1' = u - (y1 - y2),  yn' = ((yn-1 - yn) - (yn - yn+1)) / 2,  y5 = 0,
+
+        which is 1 / (8 (s + 1)^4 - 8 (s + 1)^2 + 1). It would self-oscillate at s = j / sqrt 2 with k = 17, so g is
+        sqrt 2 times the prewarped cutoff to put the resonance there. The chain is solved from its far end: each output
+        is a rest from the states, r, plus a share, e, of the one before it. The input and the feedback go through a
+        tanh each, so what comes in is bounded and everything after it is linear.
+    */
+    struct DiodeCircuit
+    {
+        DiodeCircuit (double cutoffG, double feedback) noexcept
+            : gain (diodeGain (feedback)),
+              g (cutoffG * juce::MathConstants<double>::sqrt2),
+              half (0.5 * g),
+              d3 (1.0 / (1.0 + g)),
+              d2 (1.0 / (1.0 + g - half * half * d3)),
+              d1 (1.0 / (1.0 + g - half * half * d2)),
+              d0 (1.0 / (1.0 + g - g * half * d1)),
+              e1 (half * d1),
+              e2 (half * d2),
+              e3 (half * d3),
+              through (g * d0 * e1 * e2 * e3),
+              solve (feedback / (1.0 + feedback * through))
+        {
+        }
+
+        [[nodiscard]] double process (double driven, Poles& p) const noexcept
+        {
+            const auto x = ladderTanh (driven);
+            const auto r3 = d3 * p.s3;
+            const auto r2 = d2 * (p.s2 + half * r3);
+            const auto r1 = d1 * (p.s1 + half * r2);
+            const auto r0 = d0 * (p.s0 + g * r1);
+            const auto held = r3 + e3 * (r2 + e2 * (r1 + e1 * r0));
+            const auto u = x - limited ((held + through * x) * solve);
+
+            const auto y0 = r0 + d0 * g * u;
+            const auto y1 = r1 + e1 * y0;
+            const auto y2 = r2 + e2 * y1;
+            const auto y3 = r3 + e3 * y2;
+            p = { 2.0 * y0 - p.s0, 2.0 * y1 - p.s1, 2.0 * y2 - p.s2, 2.0 * y3 - p.s3 };
+            return y3 * gain;
+        }
+
+        double gain, g, half, d3, d2, d1, d0, e1, e2, e3, through, solve;
+    };
+
+    /**
+        The Sallen-Key mode (ND8): the later MS-20's low-pass, with the clipping diodes in the resonance path
+        (T. Stinchcombe, "A Study of the Korg MS10 & MS20 Filters", sections 2.1 and 5). Two one-poles, with k times the
+        output fed back to the foot of the first one's capacitor:
+
+            y1' = x - y1 + k y2',  y2' = y1 - y2,  which is 1 / (s^2 + (2 - k) s + 1).
+
+        The feedback only reaches the band around the cutoff, so the bass keeps its level at any resonance.
+    */
+    struct SallenKeyCircuit
+    {
+        SallenKeyCircuit (double cutoffG, double feedback) noexcept
+            : g (cutoffG),
+              one (1.0 / (1.0 + g)),
+              through (g * one * one),
+              solve (feedback / (1.0 - feedback * through))
+        {
+        }
+
+        [[nodiscard]] double process (double driven, Poles& p) const noexcept
+        {
+            const auto in = g * ladderTanh (driven) + p.s0;
+            const auto back = limited ((through * in + one * p.s1) * solve);
+            const auto y0 = (in + back) * one;
+            const auto y1 = (g * y0 + p.s1) * one;
+            p.s0 = 2.0 * (y0 - back) - p.s0;
+            p.s1 = 2.0 * y1 - p.s1;
+            return y1;
+        }
+
+        double g, one, through, solve;
+    };
+
+    // The feedback of the Diode and Sallen-Key modes, held to feedbackLimit.
+    [[nodiscard]] static double limited (double feedback) noexcept
+    {
+        return feedbackLimit * ladderTanh (feedback * (1.0 / feedbackLimit));
+    }
+
+    /**
+        Runs a circuit mode over `numSamples` base samples, each 1 << `shift` samples at the running rate, with the
+        cutoff's g for each coefficientInterval of them in m_circuitGains. What follows from g alone is worked out once an
+        interval, and the state is kept in locals for the block. Each sample is one long chain of dependent steps, so two
+        channels run side by side in the same loop, where the processor overlaps their chains.
+    */
+    template <typename Circuit, size_t Channels>
+    void renderCircuit (const std::array<const float*, 2>& source, const std::array<float*, 2>& destination,
+                        int numSamples, int shift, double k, double drive) noexcept
+    {
         std::array<Poles, Channels> poles {};
 
         for (size_t ch = 0; ch < Channels; ++ch)
-            poles[ch] = { m_ladders[ch][0], m_ladders[ch][1], m_ladders[ch][2], m_ladders[ch][3] };
-
-        const auto gain = 1.0 + k;
+            poles[ch] = m_circuits[ch];
 
         for (int from = 0; from < numSamples; from += coefficientInterval)
         {
-            const auto g = m_ladderGains[static_cast<size_t> (from / coefficientInterval)];
-            const auto big = g / (1.0 + g);
-            const auto big2 = big * big;
-            const auto big3 = big2 * big;
-            const auto big4 = big2 * big2;
-            const auto rest = 1.0 - big;
-            const auto solve = 1.0 / (1.0 + k * big4);
+            const Circuit circuit (m_circuitGains[static_cast<size_t> (from / coefficientInterval)], k);
             const auto end = std::min (from + coefficientInterval, numSamples) << shift;
-
-            const auto step = [&] (double input, Poles& p) noexcept
-            {
-                const auto x = drive * input;
-                const auto estimate = (big4 * x + rest * (big3 * p.s0 + big2 * p.s1 + big * p.s2 + p.s3)) * solve;
-                auto u = ladderTanh (x - k * estimate);
-
-                auto v = (u - p.s0) * big;
-                u = v + p.s0;
-                p.s0 = u + v;
-                v = (u - p.s1) * big;
-                u = v + p.s1;
-                p.s1 = u + v;
-                v = (u - p.s2) * big;
-                u = v + p.s2;
-                p.s2 = u + v;
-                v = (u - p.s3) * big;
-                u = v + p.s3;
-                p.s3 = u + v;
-                return static_cast<float> (u * gain);
-            };
 
             for (auto i = from << shift; i < end; ++i)
             {
-                const auto left = step (static_cast<double> (source[0][i]), poles[0]);
+                const auto left =
+                    static_cast<float> (circuit.process (drive * static_cast<double> (source[0][i]), poles[0]));
 
                 if constexpr (Channels == 2)
-                {
-                    const auto right = step (static_cast<double> (source[1][i]), poles[1]);
-                    destination[1][i] = right;
-                }
+                    destination[1][i] =
+                        static_cast<float> (circuit.process (drive * static_cast<double> (source[1][i]), poles[1]));
 
                 destination[0][i] = left;
             }
         }
 
         for (size_t ch = 0; ch < Channels; ++ch)
-            m_ladders[ch] = { poles[ch].s0, poles[ch].s1, poles[ch].s2, poles[ch].s3 };
+            m_circuits[ch] = poles[ch];
+    }
+
+    template <typename Circuit>
+    void renderCircuit (const std::array<const float*, 2>& source, const std::array<float*, 2>& destination,
+                        size_t channels, int numSamples, int shift, double k, double drive) noexcept
+    {
+        if (channels == 2)
+            renderCircuit<Circuit, 2> (source, destination, numSamples, shift, k, drive);
+        else
+            renderCircuit<Circuit, 1> (source, destination, numSamples, shift, k, drive);
+    }
+
+    // Runs one of the circuit modes over a block, at the gains worked out for it.
+    void renderCircuitMode (int mode, const std::array<const float*, 2>& source,
+                            const std::array<float*, 2>& destination, size_t channels, int numSamples, int shift,
+                            double resonance, double drive) noexcept
+    {
+        if (mode == diodeMode)
+            renderCircuit<DiodeCircuit> (source, destination, channels, numSamples, shift, diodeFeedback (resonance),
+                                         drive);
+        else if (mode == sallenKeyMode)
+            renderCircuit<SallenKeyCircuit> (source, destination, channels, numSamples, shift,
+                                             sallenKeyFeedback (resonance), drive);
+        else
+            renderCircuit<LadderCircuit> (source, destination, channels, numSamples, shift, ladderFeedback (resonance),
+                                          drive);
     }
 
     // The coefficients for a cutoff, at the oversampling in use. A held cutoff (and a loop's 16-sample pieces of it) keeps
@@ -1058,9 +1223,9 @@ private:
         m_svfKey = key;
         const auto rate = m_sampleRate * static_cast<double> (1 << m_active);
 
-        if (mode == ladderMode)
+        if (isCircuitMode (mode))
         {
-            m_ladderG = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
+            m_circuitG = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
             return;
         }
 
@@ -1111,8 +1276,7 @@ private:
         const auto saturate = driveDb > 0.01f;
         const auto slope = std::clamp (static_cast<int> (std::lround (param (4))), 0, static_cast<int> (maxStages - 1));
         const auto numStages = slope + 1;
-        const auto ladder = mode == ladderMode;
-        const auto ladderK = ladderFeedback (resonance);
+        const auto circuit = isCircuitMode (mode);
 
         // A new oversampling starts from silence, as a new slope does.
         if (const auto chosen = m_choice.load(); chosen != m_active)
@@ -1172,17 +1336,16 @@ private:
 
             updateCoefficients (cutoffSmoother.skip (length), resonance, mode, numStages);
 
-            if (ladder)
-                m_ladderGains[static_cast<size_t> (s / coefficientInterval)] = m_ladderG;
+            if (circuit)
+                m_circuitGains[static_cast<size_t> (s / coefficientInterval)] = m_circuitG;
             else
                 renderStages (source, destination, channels, s << shift, (s + length) << shift, numStages,
                               saturate ? &drive : nullptr);
         }
 
-        if (ladder && channels == 2)
-            renderLadder<2> (source, destination, context.numSamples, shift, ladderK, static_cast<double> (drive));
-        else if (ladder)
-            renderLadder<1> (source, destination, context.numSamples, shift, ladderK, static_cast<double> (drive));
+        if (circuit)
+            renderCircuitMode (mode, source, destination, channels, context.numSamples, shift, resonance,
+                               static_cast<double> (drive));
 
         if (oversampler != nullptr)
             oversampler->down ({ out[0], out[1] }, channels, count);
@@ -1194,7 +1357,7 @@ private:
             for (auto& stage : m_states)
                 stage[1] = stage[0];
 
-            m_ladders[1] = m_ladders[0];
+            m_circuits[1] = m_circuits[0];
         }
 
         m_activeCutoff.store (cutoffSmoother.getCurrentValue(), std::memory_order_relaxed);
@@ -1203,6 +1366,33 @@ private:
         m_activeSlope.store (static_cast<float> (slope), std::memory_order_relaxed);
         m_activeMode.store (static_cast<float> (mode), std::memory_order_relaxed);
         m_hasModulationInput.store (modulated != nullptr, std::memory_order_relaxed);
+    }
+
+    // A circuit mode's response at low level, where its tanhs are linear, at a point z^-1 of the unit circle.
+    [[nodiscard]] static std::complex<double> circuitResponse (int mode, double resonance, double g,
+                                                               std::complex<double> z1) noexcept
+    {
+        if (mode == ladderMode)
+        {
+            // (1 + k) G^4 / (1 + k G^4), G the bilinear one-pole.
+            const auto one = g * (1.0 + z1) / ((1.0 + g) - (1.0 - g) * z1);
+            const auto four = one * one * one * one;
+            const auto k = ladderFeedback (resonance);
+            return (1.0 + k) * four / (1.0 + k * four);
+        }
+
+        // The analogue circuits' responses at the bilinear transform's s, in terms of the cutoff.
+        const auto s = (1.0 - z1) / (g * (1.0 + z1));
+
+        if (mode == diodeMode)
+        {
+            const auto k = diodeFeedback (resonance);
+            const auto stage = s / juce::MathConstants<double>::sqrt2 + 1.0;
+            const auto squared = stage * stage;
+            return diodeGain (k) / (8.0 * squared * (squared - 1.0) + 1.0 + k);
+        }
+
+        return 1.0 / (s * s + (2.0 - sallenKeyFeedback (resonance)) * s + 1.0);
     }
 
 public:
@@ -1219,14 +1409,11 @@ public:
         const auto z1 = std::polar (1.0, -2.0 * pi * std::min (frequency, 0.4999 * sampleRate) / rate);
         double db = 0.0;
 
-        // The Ladder at low level, where the tanh is linear: (1 + k) G^4 / (1 + k G^4), G the bilinear one-pole.
-        if (mode == ladderMode)
+        if (isCircuitMode (mode))
         {
             const auto g = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
-            const auto one = g * (1.0 + z1) / ((1.0 + g) - (1.0 - g) * z1);
-            const auto four = one * one * one * one;
-            const auto k = ladderFeedback (static_cast<double> (resonance));
-            return 20.0 * std::log10 (std::max (std::abs ((1.0 + k) * four / (1.0 + k * four)), 1.0e-9));
+            const auto h = circuitResponse (mode, static_cast<double> (resonance), g, z1);
+            return 20.0 * std::log10 (std::max (std::abs (h), 1.0e-9));
         }
 
         for (int stage = 0; stage < count; ++stage)
@@ -1311,9 +1498,9 @@ private:
     std::array<SvfCoefficients, maxStages> m_svfs {};
     SvfKey m_svfKey;
     std::array<std::array<SvfState, 2>, maxStages> m_states {}; // per stage, then channel
-    std::array<std::array<double, 4>, 2> m_ladders {};          // the Ladder mode's one-poles, per channel
-    std::vector<double> m_ladderGains;                          // its g for each coefficientInterval of a block
-    double m_ladderG = 0.0;                                     // its one-poles' g, with the coefficients
+    std::array<Poles, 2> m_circuits {};                         // the circuit modes' states, per channel
+    std::vector<double> m_circuitGains;                         // its g for each coefficientInterval of a block
+    double m_circuitG = 0.0;                                    // its one-poles' g, with the coefficients
     std::atomic<float> m_activeCutoff { 1000.0f };
     std::atomic<float> m_activeResonance { 20.0f };
     std::atomic<float> m_activeDrive { 0.0f };

@@ -427,6 +427,20 @@ Its controls are Tone, Hammer, Body and Space.
 
 * It is modelled, not sampled, so it isn't what SL12 rules out.
 
+### The second round: two filters
+
+Made 2026-12-29 with the Filter's new modes (sound-nodes.md, ND8); the owner heard several versions of each and
+chose these. Both are at −18.0 LUFS and play one voice.
+
+* **Rubber Acid** (Bass): a square through the Diode and then a distortion pedal, where Acid Line is a clean saw through the Ladder. A hard note
+  opens the filter further and rings more. Loud chord −14.5 dBFS; it takes 6 % of a core. The first version had no pedal, and the owner remembered
+  acid as dirtier: many of its records overdrive the 303. A tube curve alone changed little, because the low bass took all of the curve. With a
+  high-pass at 350 Hz before the curve, the filter's strongest overtone went from 11 dB below everything under 250 Hz to 7 dB above it.
+* **Screamer** (Leads): a quiet saw, and a pulse an octave below, through a high-pass, then the Sallen-Key at full resonance, then a tube curve.
+  The mod wheel opens it and adds vibrato, and both filters follow pitch bend. Loud chord −16.1 dBFS; it costs 1.7 times as much as Sync Lead.
+  The first version didn't scream, as the owner heard. It was fed 16 dB hotter with 6 dB of Drive, which holds the resonance back, so its strongest
+  overtone lay 10 dB below everything under 700 Hz. Fed quietly it lies 9 dB above, and the curve after the filter roughens it.
+
 ## 7. Tests
 
 An engine test reads **every file in `app/sounds`**, so a new sound is covered by being there:

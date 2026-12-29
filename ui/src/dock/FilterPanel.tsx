@@ -232,7 +232,8 @@ export function FilterPanel({ track, node, info }: PanelProps) {
             ))}
           </div>
           {slope && (
-            // The Ladder mode is always 24 dB/oct, so its slope is dimmed and locked (voice-instrument-roadmap.md, E1).
+            // The Ladder and the Diode are always 24 dB/oct and the Sallen-Key 12, so their slope is dimmed and locked
+            // (voice-instrument-roadmap.md, E1; sound-nodes.md, ND8).
             <label className={`field ${slopeActive ? '' : 'inactive'}`} inert={!slopeActive}>
               <span>Slope</span>
               <select

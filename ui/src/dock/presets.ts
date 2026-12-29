@@ -248,6 +248,18 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
       type: NODE_TYPES.filter,
       params: { mode: 0, cutoff: 5000, resonance: 5, drive: 0.0, slope: 0 },
     },
+    {
+      id: 'filter-diode-ladder',
+      name: 'Diode Ladder',
+      type: NODE_TYPES.filter,
+      params: { mode: 5, cutoff: 700, resonance: 85, drive: 4.0 },
+    },
+    {
+      id: 'filter-screaming-sallen-key',
+      name: 'Screaming Sallen-Key',
+      type: NODE_TYPES.filter,
+      params: { mode: 6, cutoff: 900, resonance: 100, drive: 0 },
+    },
   ],
 
   [NODE_TYPES.compressor]: [

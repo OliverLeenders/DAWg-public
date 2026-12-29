@@ -1,7 +1,7 @@
 # Design: nodes for the sounds we can't make yet
 
 Status: **steps 1 to 4 built** (2026-12-28): Stages, Resonators and String, each with two sounds that the owner listened to and kept, and
-the piano, which is in the library too. None of the nodes has been tried in the running app. The rest is proposed. The decisions are numbered ND1–ND11 and summarised in section 8; the
+the piano, which is in the library too. Step 5, two modes of the Filter, was built on 2026-12-29; its two sounds, Rubber Acid and Screamer, were each reworked after the owner heard them, and kept. None of this has been tried in the running app. The rest is proposed. The decisions are numbered ND1–ND11 and summarised in section 8; the
 questions for the owner are in section 9.
 
 ## 1. Goals and non-goals
@@ -243,7 +243,21 @@ the solver structure of the Ladder (E1), and Drive and Resonance as it does. Slo
 * **Diode:** the TB-303's ladder. Its stages load each other, so it is softer at the corner, and its resonance is thinner and
   stays below self-oscillation.
 * **Sallen-Key:** the MS-20's low-pass, 12 dB an octave, with the clipping inside the resonance path, which is what makes it scream.
-  Research found less about this one than about the diode ladder, so it starts with finding a good description.
+
+*Built 2026-12-29.* What they follow, and where they differ:
+
+* **The Diode** is 1 / (8 (s + 1)⁴ − 8 (s + 1)² + 1), which is Stinchcombe's polynomial for the 303 with the first capacitor half the others. It
+  would self-oscillate at a feedback of 17; 100 % is 5 % below that. The cutoff is where it resonates, so without resonance it is already 3 dB down
+  three octaves below, as the circuit is. The feedback takes the bass down by up to 25 dB; the Ladder makes up for all of that, and the
+  Diode for all but 6 dB. The 303's coupling capacitors, which add poles around 10 Hz, are left out.
+* **The Sallen-Key** is 1 / (s² + (2 − k) s + 1): the later MS-20's, whose diodes sit in the feedback path. In the first MS-20 they sit in the
+  path of the signal and distort everything, which a Saturator before the Filter does here. The bass keeps its level at any resonance. 100 % is k = 2,
+  where it starts to self-oscillate, as the Ladder's is; the real one goes a little past that.
+* In both, the input and the feedback go through a tanh each, the feedback's at twice the level. With one tanh around both, as in the Ladder, the
+  resonance all but vanished under a full signal. A loud input still holds it back, so a scream wants a quiet input and no Drive.
+* **Cost**, against the Ladder at the same setting: the Diode a third more, the Sallen-Key a sixth less.
+* **Old projects.** Lanes and links hold a mode as its place in the list, from 0 to 1, so a longer list would have moved them to other modes.
+  Project files are now version 20, and older ones are converted.
 
 Acid Line stays as it is, or gets the Diode by a separate decision.
 
@@ -268,7 +282,7 @@ example in its description.
 | 2 | Resonators, with a panel that shows the partials. *Done 2026-12-28; both sounds kept* | M | Church Bell, Gong |
 | 3 | String, with a panel. *Done 2026-12-28; the guitar kept, and the new Harp in place of the old* | M | A steel-string guitar; a Harp to compare with the stock one |
 | 4 | Piano, rough. Stop and decide. *Done 2026-12-28; refined five times, then kept* | M | the piano |
-| 5 | Filter: Diode, then Sallen-Key | M | A second acid bass, an MS-20-like lead |
+| 5 | Filter: Diode, then Sallen-Key. *Built 2026-12-29; both sounds kept* | M | A second acid bass, an MS-20-like lead |
 | 6 | Rotary | M | Drawbar Organ through it, to compare |
 | 7 | Vocoder | M–L | a preset |
 
@@ -324,5 +338,7 @@ The stock sounds' own tests cover the new sounds by themselves (sound-library.md
 * M. Mathews, J. O. Smith: ["Methods for synthesizing very high Q parametrically well behaved two pole filters"](https://ccrma.stanford.edu/~jos/smac03maxjos/),
   2003: the rotating pair of ND4.
 * V. Zavalishin: [The Art of VA Filter Design](https://www.native-instruments.com/fileadmin/ni_media/downloads/pdf/VAFilterDesign_2.1.0.pdf): the diode ladder.
+* T. Stinchcombe: [Diode ladder filters](http://www.timstinchcombe.co.uk/index.php?pge=diode), with the TB-303's transfer function, and
+  [A Study of the Korg MS10 & MS20 Filters](http://www.timstinchcombe.co.uk/synth/MS20_study.pdf), with both versions of the MS-20's.
 * The stiffness values B are typical ones, about 0.0005 at A0, 0.00015 at C3 and 0.01 at C7. Published figures differ widely, so they are
   to be set by ear.

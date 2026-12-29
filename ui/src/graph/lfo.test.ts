@@ -37,11 +37,11 @@ describe('parameters that apply', () => {
     expect(paramActive(lfo({ mode: 1 }), 'phase')).toBe(false);
   });
 
-  it("dims the Filter's slope in Ladder mode and Comb's damping when it feeds forward", () => {
+  it("dims the Filter's slope in the modes with one of their own and Comb's damping when it feeds forward", () => {
     const filter = (params: Record<string, number>): GraphNode => ({ ...oscillator(params), type: NODE_TYPES.filter });
     const comb = (params: Record<string, number>): GraphNode => ({ ...oscillator(params), type: NODE_TYPES.comb });
     expect(paramActive(filter({ mode: 3 }), 'slope')).toBe(true);
-    expect(paramActive(filter({ mode: 4 }), 'slope')).toBe(false);
+    for (const mode of [4, 5, 6]) expect(paramActive(filter({ mode }), 'slope')).toBe(false);
     expect(paramActive(comb({}), 'damping')).toBe(true);
     expect(paramActive(comb({ mode: 0 }), 'damping')).toBe(false);
   });

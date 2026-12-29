@@ -25,7 +25,7 @@ inline constexpr const char* formatName = "dawg-project";
 /**
     The format version written by write().
 */
-inline constexpr int version = 19;
+inline constexpr int version = 20;
 
 /**
     The oldest format version read() opens; older files are refused.

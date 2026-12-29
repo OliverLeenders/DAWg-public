@@ -451,6 +451,62 @@ TEST_CASE ("version 18 modulation, lanes and links of an ADSR's Decay and Releas
     }
 }
 
+TEST_CASE ("version 19 lanes and links on a Filter's mode keep their modes among more of them", "[file][filter]")
+{
+    auto project = apply ({}, "addTrack", {});
+    const auto trackId = project.tracks[0]->id;
+    const auto add = [&] (const char* type)
+    {
+        project = apply (project, "addNode", { { "trackId", trackId }, { "type", type } });
+        return project.tracks[0]->graph.nodes.back().id;
+    };
+    const auto address = [&] (ObjectId node, const char* param)
+    { return makeObject ({ { "trackId", trackId }, { "nodeId", node }, { "param", param } }); };
+
+    const auto filter = add (nodetype::filter);
+    const auto follower = add (nodetype::filter);
+    project = apply (project, "setNodeParam",
+                     { { "trackId", trackId }, { "nodeId", filter }, { "param", "mode" }, { "value", 4.0 } });
+    project = apply (project, "addAutomationLane",
+                     { { "trackId", trackId },
+                       { "target", makeObject ({ { "kind", "node" }, { "nodeId", filter }, { "param", "mode" } }) } });
+    project = apply (project, "addLink",
+                     { { "source", address (filter, "mode") },
+                       { "target", address (follower, "resonance") },
+                       { "mapping", makeObject ({ { "kind", "range" }, { "inMin", 0.25 }, { "outMax", 0.5 } }) } });
+
+    // As a version 19 file: a lane through all five modes, the ends of the list at 0 and 1.
+    auto json = toVar (project);
+    json["tracks"][juce::Identifier (juce::String (trackId))]["automation"]
+        .getDynamicObject()
+        ->getProperties()
+        .getValueAt (0)
+        .getDynamicObject()
+        ->setProperty ("points",
+                       array ({ array ({ 0, 0.0, 0, 0.0 }), array ({ 100, 0.25, 0, 0.0 }), array ({ 200, 0.5, 0, 0.0 }),
+                                array ({ 300, 0.75, 0, 0.0 }), array ({ 400, 1.0, 0, 0.0 }) }));
+
+    const auto migrated = projectfile::migrate (makeObject ({ { "format", projectfile::formatName },
+                                                              { "version", 19 },
+                                                              { "nextId", project.nextId },
+                                                              { "project", json } }));
+    const auto loaded = projectfile::fromVar (migrated, [] (const juce::String&) { return nullptr; }).project;
+    const auto& mode = NodeRegistry::builtin().find (nodetype::filter)->params[0];
+
+    CHECK_THAT (loaded.tracks[0]->findNode (filter)->params.at ("mode"), WithinAbs (4.0, 1e-9));
+    REQUIRE (loaded.tracks[0]->automation.size() == 1);
+    const auto& points = loaded.tracks[0]->automation[0].points;
+    REQUIRE (points.size() == 5);
+
+    for (size_t i = 0; i < points.size(); ++i)
+        CHECK_THAT (paramFromNormalised (mode, points[i].value), WithinAbs (static_cast<double> (i), 1e-6));
+
+    REQUIRE (loaded.links.size() == 1);
+    CHECK_THAT (loaded.links[0].mapping.inMin * 6.0, WithinAbs (1.0, 1e-9)); // the High-pass, as before
+    CHECK_THAT (loaded.links[0].mapping.inMax * 6.0, WithinAbs (4.0, 1e-9)); // the Ladder
+    CHECK_THAT (loaded.links[0].mapping.outMax, WithinAbs (0.5, 1e-9));
+}
+
 TEST_CASE ("the file is a zip with project.json and one entry per plugin state", "[file]")
 {
     const SavedProject saved;

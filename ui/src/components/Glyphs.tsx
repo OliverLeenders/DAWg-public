@@ -32,6 +32,9 @@ const BAND_PASS = 'M 1 11 C 4 11, 6 2, 8 2 S 12 11, 15 11';
 const NOTCH = 'M 1 3 L 5 3 C 7 3, 7 11, 8 11 S 9 3, 11 3 L 15 3';
 // The ladder: a low-pass with its resonant bump and a steeper fall.
 const LADDER = 'M 1 4 L 8 4 C 9.5 4, 10 1.5, 11 1.5 S 12 6, 13.5 11';
+// The diode ladder: its bass sinks under a thin peak. The Sallen-Key: a tall peak and a shallower fall.
+const DIODE = 'M 1 6.5 L 7 6.5 C 9.5 6.5, 10 1.5, 10.5 1.5 S 11.5 7, 13 11';
+const SALLEN_KEY = 'M 1 6 L 4 6 C 6 6, 6 1.5, 7 1.5 S 8.5 6, 15 11';
 // Quantiser staircases, output over input: a tread through the middle, or a riser.
 const MID_TREAD = 'M 1 10.5 H 3.5 V 8.25 H 6.5 V 6 H 9.5 V 3.75 H 12.5 V 1.5 H 15';
 const MID_RISE = 'M 1 10.5 H 4.5 V 7.5 H 8 V 4.5 H 11.5 V 1.5 H 15';
@@ -71,6 +74,10 @@ export function glyphFor(name: string): ReactNode {
       return <Glyph d={NOTCH} />;
     case 'Ladder':
       return <Glyph d={LADDER} />;
+    case 'Diode':
+      return <Glyph d={DIODE} />;
+    case 'Sallen-Key':
+      return <Glyph d={SALLEN_KEY} />;
     case 'Mid-tread':
       return <Glyph d={MID_TREAD} />;
     case 'Mid-rise':

@@ -1411,11 +1411,22 @@ constexpr std::array<ParamInfo, 2> version18EnvelopeTimes { {
     { "releaseMs", "Release", 0.0f, 10000.0f, 200.0f, ParamKind::continuous, "ms", 500.0f },
 } };
 
-[[nodiscard]] const ParamInfo* version18EnvelopeTime (const juce::String& param) noexcept
+// A parameter as it was in an older version, if its range has been widened since, or nullptr.
+using WidenedParam = const ParamInfo* (*) (const juce::String& type, const juce::String& param);
+
+[[nodiscard]] const ParamInfo* version18Param (const juce::String& type, const juce::String& param) noexcept
 {
     const auto found =
         std::ranges::find_if (version18EnvelopeTimes, [&param] (const ParamInfo& p) { return param == p.id; });
-    return found != version18EnvelopeTimes.end() ? &*found : nullptr;
+    return type == nodetype::adsr && found != version18EnvelopeTimes.end() ? &*found : nullptr;
+}
+
+// The Filter's mode in version 19, before the Diode and the Sallen-Key (docs/design/sound-nodes.md, ND8).
+constexpr ParamInfo version19FilterMode { "mode", "Mode", 0.0f, 4.0f, 0.0f, ParamKind::choice };
+
+[[nodiscard]] const ParamInfo* version19Param (const juce::String& type, const juce::String& param) noexcept
+{
+    return type == nodetype::filter && param == version19FilterMode.id ? &version19FilterMode : nullptr;
 }
 
 // A built-in node type's parameter as it is now, or nullptr.
@@ -1426,16 +1437,16 @@ constexpr std::array<ParamInfo, 2> version18EnvelopeTimes { {
     return index >= 0 ? &descriptor->params[static_cast<size_t> (index)] : nullptr;
 }
 
-// How far along version 19's range the end of version 18's lies. The curve below it is the same, so every normalised
-// value and depth scales by this.
-[[nodiscard]] double version18TimeScale (const ParamInfo& old)
+// How far along a widened parameter's range the end of its old one lies. The curve below it is the same, so every
+// normalised value and depth scales by this.
+[[nodiscard]] double widenedScale (const juce::String& type, const ParamInfo& old)
 {
-    return paramToNormalised (*currentParam (nodetype::adsr, old.id), old.maxValue);
+    return paramToNormalised (*currentParam (type, old.id), old.maxValue);
 }
 
-// Scales the modulation depths on a graph's Decays and Releases, and in the voice graphs and components in it, and
-// notes every node's type by its id.
-void migrateVersion18Graph (const juce::var& graph, std::map<juce::int64, juce::String>& types)
+// Scales the modulation depths on a graph's widened parameters, and in the voice graphs and components in it, and notes
+// every node's type by its id.
+void widenGraph (const juce::var& graph, std::map<juce::int64, juce::String>& types, WidenedParam widened)
 {
     const auto* nodes = graph["nodes"].getDynamicObject();
 
@@ -1448,20 +1459,20 @@ void migrateVersion18Graph (const juce::var& graph, std::map<juce::int64, juce::
         const auto type = node["type"].toString();
         types[static_cast<juce::int64> (node["id"])] = type;
 
-        if (const auto* slots = node["modulations"].getDynamicObject(); slots != nullptr && type == nodetype::adsr)
+        if (const auto* slots = node["modulations"].getDynamicObject())
             for (const auto& slot : slots->getProperties())
                 if (auto* fields = slot.value.getDynamicObject())
-                    if (const auto* old = version18EnvelopeTime (fields->getProperty ("param").toString()))
-                        fields->setProperty ("depth", version18TimeScale (*old)
+                    if (const auto* old = widened (type, fields->getProperty ("param").toString()))
+                        fields->setProperty ("depth", widenedScale (type, *old)
                                                           * static_cast<double> (fields->getProperty ("depth")));
 
-        migrateVersion18Graph (node["voice"], types);
-        migrateVersion18Graph (node["component"]["graph"], types);
+        widenGraph (node["voice"], types, widened);
+        widenGraph (node["component"]["graph"], types, widened);
     }
 }
 
-// Scales the points of a track's lanes on Decays and Releases. Free handles are relative to their segment, so they stay.
-void migrateVersion18Lanes (const juce::var& track, const std::map<juce::int64, juce::String>& types)
+// Scales the points of a track's lanes on widened parameters. Free handles are relative to their segment, so they stay.
+void widenLanes (const juce::var& track, const std::map<juce::int64, juce::String>& types, WidenedParam widened)
 {
     const auto* lanes = track["automation"].getDynamicObject();
 
@@ -1471,29 +1482,33 @@ void migrateVersion18Lanes (const juce::var& track, const std::map<juce::int64, 
     for (const auto& lane : lanes->getProperties())
     {
         const auto type = types.find (static_cast<juce::int64> (lane.value["nodeId"]));
-        const auto* old = version18EnvelopeTime (lane.value["param"].toString());
 
-        if (lane.value["kind"].toString() != "node" || type == types.end() || type->second != nodetype::adsr
-            || old == nullptr)
+        if (lane.value["kind"].toString() != "node" || type == types.end())
+            continue;
+
+        const auto* old = widened (type->second, lane.value["param"].toString());
+
+        if (old == nullptr)
             continue;
 
         if (auto* points = lane.value["points"].getArray())
             for (auto& point : *points)
                 if (auto* fields = point.getArray(); fields != nullptr && fields->size() > 1)
-                    fields->set (1, version18TimeScale (*old) * static_cast<double> ((*fields)[1]));
+                    fields->set (1, widenedScale (type->second, *old) * static_cast<double> ((*fields)[1]));
     }
 }
 
-// One end of a version 18 link: how much its normalised values scale by, and its parameter now, or nullptr for a
-// plugin's.
-struct Version18LinkEnd
+// One end of an old link: how much its normalised values scale by, its parameter before it was widened (nullptr if it
+// wasn't), and its parameter now, or nullptr for a plugin's.
+struct WidenedLinkEnd
 {
     double scale = 1.0;
+    const ParamInfo* old = nullptr;
     const ParamInfo* info = nullptr;
 };
 
-[[nodiscard]] Version18LinkEnd version18LinkEnd (const juce::var& address,
-                                                 const std::map<juce::int64, juce::String>& types)
+[[nodiscard]] WidenedLinkEnd widenedLinkEnd (const juce::var& address, const std::map<juce::int64, juce::String>& types,
+                                             WidenedParam widened)
 {
     const auto type = types.find (static_cast<juce::int64> (address["nodeId"]));
 
@@ -1501,17 +1516,17 @@ struct Version18LinkEnd
         return {};
 
     const auto param = address["param"].toString();
-    const auto* old = type->second == nodetype::adsr ? version18EnvelopeTime (param) : nullptr;
-    return { old != nullptr ? version18TimeScale (*old) : 1.0, currentParam (type->second, param) };
+    const auto* old = widened (type->second, param);
+    return { old != nullptr ? widenedScale (type->second, *old) : 1.0, old, currentParam (type->second, param) };
 }
 
-// Keeps a link to or from a Decay or Release mapping the same values. One that works in ms goes on as it is, around the
+// Keeps a link to or from a widened parameter mapping the same values. One that works in its units goes on as it is, around the
 // middle of the old range if it had none of its own. One in normalised terms becomes a range over the part of the old
 // range where its line lies in the target's, which is what clamping made it play.
-void migrateVersion18Link (const juce::var& link, const std::map<juce::int64, juce::String>& types)
+void widenLink (const juce::var& link, const std::map<juce::int64, juce::String>& types, WidenedParam widened)
 {
-    const auto source = version18LinkEnd (link["source"], types);
-    const auto target = version18LinkEnd (link["target"], types);
+    const auto source = widenedLinkEnd (link["source"], types, widened);
+    const auto target = widenedLinkEnd (link["target"], types, widened);
     auto* mapping = link["mapping"].getDynamicObject();
 
     if (mapping == nullptr || (source.scale >= 1.0 && target.scale >= 1.0))
@@ -1536,8 +1551,8 @@ void migrateVersion18Link (const juce::var& link, const std::map<juce::int64, ju
 
     if (linkDomain (source.info, target.info) != LinkDomain::normalised)
     {
-        if (turns && source.scale < 1.0 && ! mapping->hasProperty ("centre"))
-            mapping->setProperty ("centre", static_cast<double> (version18EnvelopeTimes[0].maxValue) / 2.0);
+        if (turns && source.old != nullptr && ! mapping->hasProperty ("centre"))
+            mapping->setProperty ("centre", static_cast<double> (source.old->maxValue) / 2.0);
 
         return;
     }
@@ -1583,9 +1598,9 @@ void migrateVersion18Link (const juce::var& link, const std::map<juce::int64, ju
     link.getDynamicObject()->setProperty ("mapping", juce::var (range.get()));
 }
 
-// Version 18 -> 19: the ADSR's Decay and Release reach a minute (docs/design/modulation.md, M9). The times stay; the
-// depths, lanes and links that aim at them are scaled to the longer range.
-[[nodiscard]] juce::var migrate18To19 (const juce::var& json)
+// To a version that widened a parameter's range: its values stay; the depths, lanes and links that aim at it are scaled to
+// the longer range.
+[[nodiscard]] juce::var migrateWidened (const juce::var& json, int toVersion, WidenedParam widened)
 {
     const auto model = json["project"].clone();
     std::map<juce::int64, juce::String> types;
@@ -1598,17 +1613,17 @@ void migrateVersion18Link (const juce::var& link, const std::map<juce::int64, ju
     tracks.push_back (model["master"]);
 
     for (const auto& track : tracks)
-        migrateVersion18Graph (track["graph"], types);
+        widenGraph (track["graph"], types, widened);
 
     for (const auto& track : tracks)
-        migrateVersion18Lanes (track, types);
+        widenLanes (track, types, widened);
 
     if (const auto* links = model["links"].getArray())
         for (const auto& link : *links)
-            migrateVersion18Link (link, types);
+            widenLink (link, types, widened);
 
     auto result = json.clone();
-    result.getDynamicObject()->setProperty ("version", 19);
+    result.getDynamicObject()->setProperty ("version", toVersion);
     result.getDynamicObject()->setProperty ("project", model);
     return result;
 }
@@ -1688,8 +1703,13 @@ juce::var migrate (const juce::var& json)
     if (static_cast<int> (result["version"]) == 17)
         result = migrate17To18 (result);
 
+    // The ADSR's Decay and Release reach a minute (docs/design/modulation.md, M9).
     if (static_cast<int> (result["version"]) == 18)
-        result = migrate18To19 (result);
+        result = migrateWidened (result, 19, version18Param);
+
+    // The Filter has two more modes. The modes stay; the lanes and links on them are scaled to the longer list.
+    if (static_cast<int> (result["version"]) == 19)
+        result = migrateWidened (result, 20, version19Param);
 
     return result;
 }
@@ -1931,7 +1951,7 @@ juce::var migrateSavedComponent (const juce::var& json)
     if (! result.hasProperty ("version"))
     {
         std::map<juce::int64, juce::String> types;
-        migrateVersion18Graph (result["graph"], types);
+        widenGraph (result["graph"], types, version18Param);
     }
 
     if (auto* object = result.getDynamicObject())
