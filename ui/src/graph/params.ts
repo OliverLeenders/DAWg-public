@@ -32,7 +32,7 @@ export function fromPosition(p: ParamDescriptor, position: number): number {
 
 /** The value as shown: choice labels, On/Off, or a number with its unit (kHz above 1000 Hz). */
 /** A modulation depth's span: how far a depth of 1 moves the parameter (modulation.md, M5), in octaves for a frequency,
-    in knob travel (1) for another skewed parameter, else in its units (macros-and-modulation-column.md, MC1, MC2). */
+    in knob travel (1) for another skewed parameter, in steps for a choice, else in its units (macros-and-modulation-column.md, MC1, MC2). */
 export const depthSpan = (p: ParamDescriptor) => p.modulationSpan;
 
 /** How a depth moves the parameter; 'linear' for descriptors that don't say. */
@@ -42,7 +42,7 @@ export const depthScale = (p: ParamDescriptor) => p.modulationScale ?? 'linear';
     integer linear parameter. */
 export function depthStep(p: ParamDescriptor) {
   const step = Math.pow(10, Math.floor(Math.log10(depthSpan(p) / 1000)));
-  return p.kind === 'integer' && depthScale(p) === 'linear' ? Math.max(1, step) : step;
+  return p.kind !== 'continuous' && depthScale(p) === 'linear' ? Math.max(1, step) : step;
 }
 
 /** A depth as the amount it moves the parameter, signed: "+1.5 oct" for a frequency, "+25%" of a skewed knob's travel,
@@ -53,6 +53,10 @@ export function formatDepth(p: ParamDescriptor, depth: number): string {
   const scale = depthScale(p);
   if (scale === 'octaves') return `${sign}${Math.abs(amount).toFixed(Math.abs(amount) >= 10 ? 1 : 2).replace(/\.?0+$/, '')} oct`;
   if (scale === 'travel') return `${sign}${(Math.abs(amount) * 100).toFixed(0)}%`;
+  if (p.kind === 'choice') {
+    const steps = Math.round(Math.abs(amount));
+    return `${steps === 0 ? '' : sign}${steps} ${steps === 1 ? 'step' : 'steps'}`;
+  }
   return `${sign}${formatParam(p, Math.abs(amount))}`;
 }
 
@@ -64,7 +68,7 @@ export function modulatedValue(p: ParamDescriptor, base: number, amount: number)
   if (scale === 'octaves') value = Math.max(base, p.min) * Math.pow(2, amount * depthSpan(p));
   else if (scale === 'travel') return fromPosition(p, toPosition(p, base) + amount);
   else value = base + amount * depthSpan(p);
-  if (p.kind === 'integer') value = Math.round(value);
+  if (p.kind !== 'continuous') value = Math.round(value);
   return Math.min(p.max, Math.max(p.min, value));
 }
 
@@ -107,8 +111,14 @@ export function formatParam(p: ParamDescriptor, value: number): string {
 
 /** A typed value for a continuous or integer parameter, clamped to its range, or null if it isn't a number. A unit
     may follow the number and is ignored, except "k" (and "kHz") for thousands: "1.5k", "1500 Hz" and "1.5 kHz" are
-    all 1500. A comma works as the decimal separator too. A frequency also takes a note name (takesNoteNames). */
+    all 1500. A comma works as the decimal separator too. A frequency also takes a note name (takesNoteNames), and a choice
+    the name of one of its values. */
 export function parseParam(p: ParamDescriptor, text: string): number | null {
+  if (p.kind === 'choice') {
+    const typed = text.trim().toLowerCase();
+    const index = p.choices.findIndex((choice) => choice.toLowerCase() === typed);
+    return index < 0 ? null : index;
+  }
   if (isPan(p)) {
     const side = /^\s*(?:(c)|([lr])\s*([\d.,]+))\s*%?\s*$/i.exec(text);
     if (side?.[1]) return 0;

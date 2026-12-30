@@ -276,6 +276,12 @@ span.osc-node-chip { cursor: default; }
    which gives it the height. */
 .stages-panel .adsr-knobs { flex-wrap: nowrap; }
 .mod-editor .stages-panel .adsr-knobs { flex-wrap: wrap; }
+/* The Steps source's bars (docs/design/sound-nodes.md, ND17): drawn in, and pulled wider at a step's end. */
+.steps-canvas { cursor: crosshair; }
+.steps-canvas.over-edge { cursor: ew-resize; }
+.steps-panel .adsr-fill { opacity: 0.3; }
+.steps-selected { fill: var(--mod); opacity: 0.1; }
+.steps-zero { stroke: var(--text-dim); stroke-width: 1; opacity: 0.6; }
 /* Choice slots fit their choice and keep their chevron; longer names end in an ellipsis, the full one in the tooltip
    (docs/ui-review-2026-11-10.md, 3.1). */
 .choice-slot { height: 32px; min-width: 58px; max-width: 104px; font-size: var(--text-xs); padding: 0 var(--space-6) 0 var(--space-3);

@@ -112,6 +112,8 @@ describe('sources', () => {
     expect(signalRange(node(1, NODE_TYPES.adsr), 0)).toEqual([0, 1]);
     expect(signalRange(node(1, NODE_TYPES.stages), 0)).toEqual([0, 1]);
     expect(signalRange(node(1, NODE_TYPES.envelopeFollower), 0)).toEqual([0, 1]);
+    expect(signalRange(node(1, NODE_TYPES.steps), 0)).toEqual([0, 1]);
+    expect(signalRange(node(1, NODE_TYPES.steps, { params: { steps: 2, value1: -50, value2: 25, value3: 100 } }), 0)).toEqual([-0.5, 0.25]);
     expect(signalRange(node(1, NODE_TYPES.macros, { params: { neutral3: 2 } }), 2)).toEqual([-1, 0]);
   });
 

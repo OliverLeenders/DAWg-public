@@ -319,6 +319,9 @@
 .eq-legend-side { color: var(--tone-side); }
 .filter-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
 .filter-header .field select { height: var(--control); font-size: var(--text-xs); }
+/* The Count stands where the Slope does, so its name is beside it too. */
+.filter-header .param-field { flex-direction: row; align-items: center; gap: var(--space-2); }
+.filter-header .param-field .number-box { width: 4em; }
 /* Under the curve: Threshold and Ratio wrap onto two lines rather than run into the knobs beside it. */
 /* The readout takes the curve's width rather than widening the column past it. */
 .compressor-panel .panel-readout { flex-wrap: wrap; row-gap: 0; font-size: var(--text-xs); width: 0; min-width: 100%; }
@@ -366,6 +369,10 @@ input.stepper-value { width: 34px; }
    its width. */
 :is(.dense-controls, .mod-editor > .device-panel) .knob { position: relative; width: auto; min-width: 44px; }
 :is(.dense-controls, .mod-editor > .device-panel) .knob svg { width: 24px; height: 24px; }
+/* In a knob's place, a menu of pictures keeps their size and is wide enough for the longest name. */
+:is(.dense-controls, .mod-editor > .device-panel, .knob) .picture-select > svg { width: 12px; height: 12px; cursor: inherit; }
+:is(.dense-controls, .mod-editor > .device-panel, .knob) .picture-select > .glyph { width: 16px; }
+.knob > .picture-select.choice-slot { width: 112px; max-width: none; padding: 0 var(--space-3); }
 :is(.dense-controls, .mod-editor > .device-panel) .knob-label { max-width: none; line-height: 14px; }
 :is(.dense-controls, .mod-editor > .device-panel) .midi-learnable:not(.contents) { line-height: 14px; }
 :is(.dense-controls, .mod-editor > .device-panel) .knob-value-text { display: none; position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); font-size: var(--text-xs);
@@ -470,6 +477,39 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
   .modfx-sections > .panel-section:last-child { grid-column: auto; }
 }
 
+/* OTT: a bar for how far each band is turned up or down, and a line for its level (docs/design/modern-bass.md, section 3). */
+.ott-display { cursor: ns-resize; }
+.ott-display.crossover { cursor: ew-resize; }
+.ott-band { fill: var(--tone); fill-opacity: 0.08; }
+.ott-change { fill: var(--tone); fill-opacity: 0.75; }
+.ott-level { stroke: var(--text); stroke-width: 1.5; stroke-opacity: 0.8; vector-effect: non-scaling-stroke; }
+.ott-name { position: absolute; top: 2px; padding: 0 var(--space-2); display: flex; flex-wrap: wrap; column-gap: var(--space-2); overflow: hidden; pointer-events: none; font-size: var(--text-xs); line-height: 14px; max-height: 28px; color: var(--text-dim); }
+.ott-name > span { font-family: var(--mono); white-space: nowrap; }
+@container (height < 124px) {
+  .ott-panel .partials-sections { grid-template-columns: none; grid-auto-flow: column; }
+}
+/* Frequency Shifter: a note's overtones, and where each side's go (docs/design/modern-bass.md, MB7). */
+.shifter-before { stroke: var(--text-dim); stroke-width: 1; stroke-opacity: 0.45; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
+.shifter-after { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.shifter-after.right { stroke: var(--signal-audio); }
+/* And the Pitch Shifter's: over the keys around the note that comes in (docs/design/sound-nodes.md, ND19). */
+.shifter-key { fill: var(--text); fill-opacity: 0.05; }
+.shifter-octave { stroke: var(--text-dim); stroke-width: 1; stroke-opacity: 0.3; vector-effect: non-scaling-stroke; }
+@container (height < 124px) {
+  .shifter-panel .partials-sections { grid-template-columns: none; grid-auto-flow: column; }
+}
+/* Low-pass Gate: a strike's low, middle and high tone, and the light there is now (docs/design/sound-nodes.md, ND14). */
+.response-curve.gate-tone-1 { stroke: var(--signal-audio); }
+.response-curve.gate-tone-2 { stroke: var(--text); }
+.response-label.gate-tones { left: auto; right: var(--space-4); display: flex; gap: var(--space-2); }
+.gate-tones > .gate-tone-0 { color: var(--accent); }
+.gate-tones > .gate-tone-1 { color: var(--signal-audio); }
+.gate-tones > .gate-tone-2 { color: var(--text); }
+.gate-light { fill: var(--accent); fill-opacity: 0.8; }
+.gate-panel .partials-sections { grid-template-columns: auto; }
+@container (height < 124px) {
+  .gate-panel .partials-sections { grid-template-columns: none; grid-auto-flow: column; }
+}
 /* Rotary: the cabinet from above, with what turns in it and the microphones (docs/design/sound-nodes.md, ND9). */
 .rotary-cabinet { fill: var(--bg-panel); stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .rotary-drum circle { fill: none; stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -505,7 +545,7 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .clipper-plot { position: relative; flex: 1 1 0; min-height: 0; display: flex; }
 .clipper-panel .panel-canvas { flex: 1 1 0; width: 100%; border: none; }
 .clipper-plot .upright-slider { position: absolute; top: 0; }
-.clipper-panel .panel-sections { flex: none; }
+.clipper-panel .panel-sections, .filter-panel .panel-sections { flex: none; }
 .clipper-panel .choice-menu { align-self: flex-start; }
 /* Bit Crusher panel: the graph (transfer curve and scope) beside two rows of sections (Bits and Rate over Output and
    Filters), one row when the body is too short for two rows of knobs (docs/design/bit-crusher.md, section 4). */
@@ -544,9 +584,9 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 /* Wide enough for the Shape and the oversampling on one row, so a short dock leaves the plot room. */
 .waveshaper-panel .panel-main { flex: 1 1 auto; min-width: 196px; }
 .waveshaper-panel .panel-sections { flex: none; }
-/* Clip and Output (Clipper), or the Waveshaper's sections, as two rows need about 185 px of body: shorter, one row. */
+/* Clip and Output (Clipper), Drive and FM (Filter), or the Waveshaper's sections, as two rows need about 185 px of body: shorter, one row. */
 @container (height < 186px) {
-  .clipper-panel .panel-sections, .waveshaper-panel .panel-sections { flex-direction: row; gap: var(--space-6); }
+  .clipper-panel .panel-sections, .filter-panel .panel-sections, .waveshaper-panel .panel-sections { flex-direction: row; gap: var(--space-6); }
 }
 /* Comb and Formant (VoiceFilterPanels.tsx): the response's picture, with the mode or the vowels over it, beside the
    controls in a column. The picture takes the card's spare width. */

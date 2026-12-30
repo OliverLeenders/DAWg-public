@@ -79,8 +79,8 @@ hit on the input. This is why going above 100 % has to be safe (R6).
 
 ### 2.6 A rising shimmer
 
-A pitch shifter (a Faust script or a plugin) and the Loop Reverb in the loop: each trip goes up an octave and gets washed out,
-so tails climb and fade. Here the plugin's and reverb's own latency become part of the loop's length (R4).
+A Pitch Shifter (sound-nodes.md, ND19) and the Loop Reverb in the loop: each trip goes up an octave and gets washed out,
+so tails climb and fade. Here the shifter's and reverb's own latency become part of the loop's length (R4).
 
 ### 2.7 A compressor listening to itself
 

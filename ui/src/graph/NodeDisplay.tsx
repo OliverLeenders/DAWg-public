@@ -23,6 +23,7 @@ import {
   type ShapePoint,
 } from './modShapes';
 import { toPosition } from './params';
+import { stepLine, stepParam, stepsOf } from './stepShape';
 
 // A small picture of what a node does, under its ports in the graph (docs/design/node-displays.md): the modulation
 // sources' shapes for now. It is drawn from the node's settings alone, so it costs nothing while the graph is open, and
@@ -67,6 +68,7 @@ export const hasDisplay = (type: string) =>
   type === NODE_TYPES.lfo ||
   type === NODE_TYPES.adsr ||
   type === NODE_TYPES.stages ||
+  type === NODE_TYPES.steps ||
   type === NODE_TYPES.modCurve ||
   type === NODE_TYPES.random ||
   type === NODE_TYPES.slew ||
@@ -292,6 +294,13 @@ export function displayFor(node: GraphNode, info: NodeTypeInfo | undefined): Dis
       shape: { line: stagesLine(points, levels, value('curve') >= 0.5).map(([x, y]): ShapePoint => [x / end, y]), zero: 0, marks: [] },
       fill: true,
       label: 'The envelope: three stages, the hold and the end',
+    };
+  }
+  if (node.type === NODE_TYPES.steps) {
+    return {
+      shape: { line: stepLine(stepsOf((id) => stepParam(node.params, id))).map(([x, y]): ShapePoint => [x, (y + 1) / 2]), zero: 0.5, marks: [] },
+      fill: true,
+      label: 'The steps, once round',
     };
   }
   if (node.type === NODE_TYPES.random) {

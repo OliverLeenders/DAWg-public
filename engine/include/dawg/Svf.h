@@ -72,15 +72,34 @@ struct SvfCoefficients
     [[nodiscard]] static SvfCoefficients bilinear (SvfMode mode, double cutoff, double k, double rate) noexcept
     {
         const auto g = std::tan (std::numbers::pi * std::min (cutoff, 0.45 * rate) / rate);
-        SvfCoefficients svf;
-        svf.k = static_cast<float> (k);
+        auto svf = weights (mode, k);
         svf.a1 = static_cast<float> (1.0 / (1.0 + g * (g + k)));
         svf.a2 = static_cast<float> (g) * svf.a1;
         svf.a3 = static_cast<float> (g) * svf.a2;
+        return svf;
+    }
+
+    /**
+        The part of the plain bilinear SVF that doesn't depend on the cutoff: setGain() adds the rest.
+    */
+    [[nodiscard]] static SvfCoefficients weights (SvfMode mode, double k) noexcept
+    {
+        SvfCoefficients svf;
+        svf.k = static_cast<float> (k);
         svf.high = mode == SvfMode::highPass || mode == SvfMode::notch ? 1.0f : 0.0f;
         svf.band = mode == SvfMode::bandPass ? 1.0f : 0.0f;
         svf.low = mode == SvfMode::lowPass || mode == SvfMode::notch ? 1.0f : 0.0f;
         return svf;
+    }
+
+    /**
+        Sets the cutoff, as g = tan (pi cutoff / rate).
+    */
+    void setGain (float g) noexcept
+    {
+        a1 = 1.0f / (1.0f + g * (g + k));
+        a2 = g * a1;
+        a3 = g * a2;
     }
 };
 

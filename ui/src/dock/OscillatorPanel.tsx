@@ -1,15 +1,11 @@
-import { FolderOpen, RotateCcw, Search } from 'lucide-react';
-import { useRef, useState } from 'react';
-import * as bridge from '../bridge/bridge';
-import { PATHS_MIME } from '../arrangement/importAudio';
+import { useRef } from 'react';
 import { LfoShapeEditor } from '../graph/LfoShapeEditor';
 import { formatParam } from '../graph/params';
 import { layout, useLayout } from '../store/layoutStore';
-import { dispatch, projectActions, reportError, useDawg } from '../store/store';
-import { IconButton } from '../ui/controls';
 import { ChoiceSlot, Knob, ParamField, SlotToggle } from './Knob';
+import { NodeFileSource } from './NodeFileSource';
 import type { PanelProps } from './panels';
-import { basicShapeAt, snapPosition, TABLES, waveShapeOf } from './oscillatorWave';
+import { namedShapeAt, peakText, snapPosition, TABLES, waveShapeOf } from './oscillatorWave';
 import { PositionSlider } from './ParamSlider';
 import { Section } from './Section';
 import { useParam } from './useParam';
@@ -28,13 +24,14 @@ import { WavetableLandscape } from './WavetableLandscape';
 // Position along the other, the value as height, so the crossfade between frames shapes the surface; each frame is as
 // the engine shapes it, Fold and Phase distortion included, and the cycle the Position plays is a line across it; a
 // click shows that cycle alone (2D). Dragging across it sets the Position, as the upright slider beside it does
-// (ParamSlider.tsx), and on Basic shapes snaps to the four pure shapes. The drawn cycle's picture is its curve in the
+// (ParamSlider.tsx), and on Basic shapes and Analog waves snaps to the shapes that have names. The drawn cycle's picture is its curve in the
 // LFO's curve editor.
 //
 // The controls in sections by what they do: Pitch a knob, where the note's pitch and other modulation land, then the
 // Transpose and Fine offsets as fields to type or drag; the unison voices with their detune and spread; FM amount and Feedback (C2), which set how far
 // the FM input and the oscillator's own output move its phase, Follow making the Feedback fall with the Level (the FM and Sync inputs themselves are cabled in the
-// graph, C2, C3); Fold and Phase distortion (C7); the level and the Quality (2x or 4x oversampling, A8); the start
+// graph, C2, C3); Fold (C7), Phase distortion and what it bends the cycle to, a peak's place shown on the picture
+// (docs/design/synthesis-review.md, SR10); the level and the Quality (2x or 4x oversampling, A8); the start
 // phase; the seed of the random phases, the same for a note on every play unless they're new per play
 // (docs/design/voice-instrument-roadmap.md, A3). What doesn't apply (Position on the one drawn cycle, the frame size
 // without a file, detune and spread with one voice, the phase when it runs free) is dimmed and locked in place, so
@@ -89,6 +86,7 @@ export function OscillatorPanel({ track, node, info }: PanelProps) {
           />
           {knob('fold')}
           {knob('phaseDistortion', 'Distort')}
+          <ChoiceSlot track={track} node={node} param={param('phaseShape')} label="Distort to" />
         </Section>
         <Section label="Phase">
           {knob('phase', 'Start')}
@@ -116,10 +114,12 @@ function OscillatorWave({ track, node, info }: PanelProps) {
   const landscape = useLayout((s) => s.oscillatorPanel3d);
   // The value being dragged shows at once, before the engine has it.
   const shown = { ...shape, position: position.value };
-  const pure = shown.table === TABLES.basic ? basicShapeAt(shown.position) : undefined;
-  const label = fileTable
+  const named = namedShapeAt(shown.table, shown.position);
+  const source = fileTable
     ? `File wavetable · ${formatParam(positionParam, shown.position)}`
-    : (pure?.name ?? `${positionParam.name} ${formatParam(positionParam, shown.position)}`);
+    : (named?.name ?? `${positionParam.name} ${formatParam(positionParam, shown.position)}`);
+  const peak = peakText(shown);
+  const label = peak ? `${source} · peak at ${peak}` : source;
   const end = (released: boolean) => {
     const d = drag.current;
     if (!d) return;
@@ -160,60 +160,22 @@ function OscillatorWave({ track, node, info }: PanelProps) {
   );
 }
 
-/** The wavetable's source: a built-in table or the drawn cycle, or a file with its frame size, which a dropped sound
-    replaces. */
+/** The wavetable's source: a built-in table or the drawn cycle, or a file with its frame size. */
 function WavetableSource({ track, node, info }: PanelProps) {
   const param = (id: string) => info.params.find((p) => p.id === id)!;
-  const files = useDawg((s) => s.project?.audioFiles);
-  const [dropping, setDropping] = useState(false);
-  const target = { trackId: track.id, nodeId: node.id };
-  const fileId = node.fileId ?? 0;
-  const file = fileId ? files?.[String(fileId)] : undefined;
-
-  const drop = {
-    onDragOver: (e: React.DragEvent) => {
-      if (!e.dataTransfer.types.includes(PATHS_MIME)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setDropping(true);
-    },
-    onDragLeave: () => setDropping(false),
-    onDrop: (e: React.DragEvent) => {
-      setDropping(false);
-      const paths = e.dataTransfer.getData(PATHS_MIME);
-      if (!paths) return;
-      e.preventDefault();
-      e.stopPropagation();
-      bridge.call('oscillator.importTable', { ...target, paths: JSON.parse(paths) as string[] }).catch(reportError);
-    },
-  };
-
   return (
-    <div className={`osc-table ${dropping ? 'dropping' : ''}`} {...drop} title="Drop a sound here to use it as the wavetable">
-      {fileId === 0 ? (
-        <ChoiceSlot track={track} node={node} param={param('table')} />
-      ) : (
-        <span className={`osc-table-name ${file === undefined ? 'missing' : ''}`} title={file?.path}>
-          {file?.name ?? 'Missing file'}
-        </span>
-      )}
-      {fileId !== 0 && file === undefined && (
-        <IconButton title="Locate the missing file" onClick={() => projectActions.locateAudio(fileId)}>
-          <Search size={12} />
-        </IconButton>
-      )}
-      <IconButton title="Load a wavetable" onClick={() => bridge.call('oscillator.importTableDialog', target).catch(reportError)}>
-        <FolderOpen size={12} />
-      </IconButton>
-      {fileId !== 0 && (
-        <IconButton
-          title="Back to the built-in tables and the drawn cycle"
-          onClick={() => dispatch({ command: 'setNodeFile', args: { ...target, fileId: 0 } })}
-        >
-          <RotateCcw size={12} />
-        </IconButton>
-      )}
-      <ChoiceSlot track={track} node={node} param={param('frameSize')} label="Frame" />
-    </div>
+    <NodeFileSource
+      track={track}
+      node={node}
+      builtin={<ChoiceSlot track={track} node={node} param={param('table')} />}
+      extra={<ChoiceSlot track={track} node={node} param={param('frameSize')} label="Frame" />}
+      drop="oscillator.importTable"
+      dialog="oscillator.importTableDialog"
+      titles={{
+        drop: 'Drop a wavetable or a recording of one held note here',
+        load: 'Load a wavetable',
+        back: 'Back to the built-in tables and the drawn cycle',
+      }}
+    />
   );
 }

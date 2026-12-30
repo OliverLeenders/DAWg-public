@@ -1,18 +1,24 @@
 #include "TestUtils.h"
+#include "dawg/AllocationGuard.h"
 #include "dawg/BuiltinNodes.h"
 #include "dawg/NodeRegistry.h"
+#include "dawg/SectionBank.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <functional>
+#include <numeric>
 #include <span>
 #include <vector>
 
 // The voice instrument's filters (docs/design/voice-instrument-roadmap.md, phase E): the Filter's Ladder mode, Comb and
-// Formant; and its Diode and Sallen-Key modes (docs/design/sound-nodes.md, ND8).
+// Formant; its Diode and Sallen-Key modes and its FM input (docs/design/sound-nodes.md, ND8, ND13); and its Notches and Disperser
+// (docs/design/modern-bass.md, MB5).
 
 using namespace dawg;
 using namespace dawg::test;
@@ -508,4 +514,362 @@ TEST_CASE ("the Filter runs twin channels once and plays what it plays on each a
 
         CHECK (same);
     }
+}
+
+namespace
+{
+constexpr float notches = 7.0f;
+constexpr float disperser = 8.0f;
+} // namespace
+
+TEST_CASE ("the Filter's Notches lie half an octave apart around the cutoff, and so does the curve of them",
+           "[filter][bank]")
+{
+    for (const auto count : { 1, 4, 7 })
+    {
+        const Effect filter (nodetype::filter, { { "mode", notches },
+                                                 { "cutoff", 1000.0f },
+                                                 { "resonance", 50.0f },
+                                                 { "count", static_cast<float> (count) } });
+        const auto curve = effectResponse (
+            nodetype::filter,
+            { { "mode", 7.0 }, { "cutoff", 1000.0 }, { "resonance", 50.0 }, { "count", static_cast<double> (count) } },
+            rate);
+        const auto& x = *curve["x"].getArray();
+
+        const auto check = [&] (double frequency, double low, double high)
+        {
+            INFO (count << " notches, " << frequency << " Hz");
+            const auto measured = gainDb (filter, frequency);
+            CHECK (measured > low);
+            CHECK (measured < high);
+            const auto nearest = std::ranges::min_element (x, {}, [&] (const juce::var& v)
+                                                           { return std::abs (static_cast<double> (v) - frequency); });
+            const auto drawn = static_cast<double> (curve["y"][static_cast<int> (nearest - x.begin())]);
+            CHECK (drawn > low - 0.5);
+            CHECK (drawn < high + 0.5);
+        };
+
+        for (int i = 0; i < count; ++i)
+        {
+            const auto at = 1000.0 * std::pow (2.0, 0.5 * (i - 0.5 * (count - 1)));
+            CHECK_THAT (SectionBank::notchFrequency (1000.0, count, i), WithinAbs (at, 1e-9));
+            check (at, -200.0, -30.0);
+
+            // Halfway to the next one the signal is nearly untouched.
+            check (at * std::pow (2.0, 0.25), -2.0, 0.1);
+        }
+
+        check (50.0, -0.5, 0.1);
+        check (12000.0, -0.5, 0.1);
+    }
+}
+
+TEST_CASE ("more Resonance makes the Filter's notches narrower", "[filter][bank]")
+{
+    auto last = -100.0;
+
+    for (const auto resonance : { 0.0f, 50.0f, 100.0f })
+    {
+        const Effect filter (
+            nodetype::filter,
+            { { "mode", notches }, { "cutoff", 1000.0f }, { "resonance", resonance }, { "count", 1.0f } });
+        const auto beside = gainDb (filter, 1050.0);
+        INFO ("resonance " << resonance << ": " << beside << " dB");
+        CHECK (beside > last + 1.0);
+        last = beside;
+    }
+}
+
+TEST_CASE ("the Filter's Disperser holds back what is near the cutoff and leaves every level as it is",
+           "[filter][bank]")
+{
+    // The time that a burst's middle comes later, in ms.
+    const auto delayMs = [] (const Effect& filter, double frequency)
+    {
+        std::vector<float> burst (24000);
+
+        for (size_t n = 0; n < burst.size(); ++n)
+        {
+            const auto t = (static_cast<double> (n) - 6000.0) / rate;
+            burst[n] = static_cast<float> (std::exp (-t * t / (2.0 * 0.025 * 0.025))
+                                           * std::sin (juce::MathConstants<double>::twoPi * frequency * t));
+        }
+
+        const auto middle = [] (const std::vector<float>& samples)
+        {
+            auto sum = 0.0;
+            auto weighted = 0.0;
+
+            for (size_t n = 0; n < samples.size(); ++n)
+            {
+                const auto energy = static_cast<double> (samples[n]) * static_cast<double> (samples[n]);
+                sum += energy;
+                weighted += energy * static_cast<double> (n);
+            }
+
+            return weighted / sum;
+        };
+
+        return 1000.0 * (middle (filter.run (burst)) - middle (burst)) / rate;
+    };
+
+    for (const auto count : { 2, 8 })
+        for (const auto resonance : { 0.0f, 50.0f })
+        {
+            const Effect filter (nodetype::filter, { { "mode", disperser },
+                                                     { "cutoff", 1000.0f },
+                                                     { "resonance", resonance },
+                                                     { "oversampling", 0.0f },
+                                                     { "count", static_cast<float> (count) } });
+            INFO ("count " << count << ", resonance " << resonance);
+
+            for (const auto frequency : { 60.0, 500.0, 1000.0, 1300.0, 6000.0 })
+                CHECK_THAT (gainDb (filter, frequency), WithinAbs (0.0, 0.05));
+
+            // Each all-pass holds back its own frequency by 4 / (k w).
+            const auto k = std::sqrt (2.0) * std::pow (0.1, static_cast<double> (resonance) / 100.0);
+            const auto expected = 1000.0 * 4.0 * count * 4.0 / (k * juce::MathConstants<double>::twoPi * 1000.0);
+            CHECK_THAT (delayMs (filter, 1000.0), WithinAbs (expected, 0.05 * expected));
+            CHECK (delayMs (filter, 8000.0) < 0.1 * expected);
+        }
+}
+
+TEST_CASE ("the Filter's Notches and Disperser stay finite and bounded while the cutoff sweeps", "[filter][bank]")
+{
+    std::vector<float> square (48000);
+    std::vector<float> thrown (square.size());
+    std::vector<float> glides (square.size());
+
+    for (size_t n = 0; n < square.size(); ++n)
+    {
+        const auto t = static_cast<double> (n) / rate;
+        square[n] = std::fmod (110.0 * t, 1.0) < 0.5 ? 1.0f : -1.0f;
+        thrown[n] = (n / 96) % 2 == 0 ? 20.0f : 20000.0f;
+        glides[n] = static_cast<float> (20.0 * std::pow (1000.0, 0.5 + 0.5 * std::sin (40.0 * t)));
+    }
+
+    for (const auto mode : { notches, disperser })
+        for (const auto resonance : { 0.0f, 100.0f })
+            for (const auto count : { 1.0f, 16.0f })
+                for (const auto* cutoff : { &thrown, &glides })
+                {
+                    const Effect filter (nodetype::filter,
+                                         { { "mode", mode }, { "resonance", resonance }, { "count", count } });
+                    const std::array modulated { ModulatedParam { 1, cutoff->data() } };
+                    const auto out = filter.run (square, modulated);
+                    const auto peak =
+                        std::abs (*std::ranges::max_element (out, {}, [] (float value) { return std::abs (value); }));
+                    INFO ("mode " << mode << ", resonance " << resonance << ", count " << count
+                                  << (cutoff == &thrown ? ", thrown" : ", gliding") << ": peak " << peak);
+                    CHECK (std::ranges::all_of (out, [] (float value) { return std::isfinite (value); }));
+                    CHECK (peak < 8.0f);
+                }
+}
+
+TEST_CASE ("the Filter's Notches and Disperser come out the same in any block size", "[filter][bank]")
+{
+    const auto wave = sine (220.0, 0.8, 4800);
+
+    for (const auto mode : { notches, disperser })
+    {
+        INFO ("mode " << mode);
+        const auto settings = { std::pair { "mode", mode }, std::pair { "cutoff", 300.0f },
+                                std::pair { "resonance", 40.0f }, std::pair { "drive", 6.0f } };
+        const Effect whole (nodetype::filter, settings);
+        const Effect parts (nodetype::filter, settings);
+        const auto expected = whole.run (wave);
+        std::vector<float> joined;
+
+        for (size_t from = 0; from < wave.size(); from += 160)
+        {
+            const auto begin = wave.begin() + static_cast<std::ptrdiff_t> (from);
+            const auto piece = parts.run ({ begin, begin + 160 });
+            joined.insert (joined.end(), piece.begin(), piece.end());
+        }
+
+        CHECK (std::ranges::equal (joined, expected, [] (float a, float b) { return std::abs (a - b) < 1.0e-5f; }));
+    }
+}
+
+TEST_CASE ("one of the Filter's notches leaves quietly at the top of the range", "[filter][bank]")
+{
+    // From 18 to 20 kHz a notch fades away; past that there is none, at any sample rate.
+    CHECK (SectionBank::notchesDb (17000.0, 0.0, 1, 96000.0, 17000.0) < -40.0);
+    CHECK_THAT (SectionBank::notchesDb (19000.0, 0.0, 1, 96000.0, 19000.0), WithinAbs (-6.0, 0.1));
+    CHECK_THAT (SectionBank::notchesDb (25000.0, 0.0, 1, 96000.0, 20000.0), WithinAbs (0.0, 1e-9));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The Filter's FM input (docs/design/sound-nodes.md, ND13)
+
+namespace
+{
+// Runs a mono signal through a Filter with something at its FM input, in blocks of `block` samples. An empty `fm` is no
+// cable, for which the engine passes silence.
+[[nodiscard]] std::vector<float> runFm (const Effect& filter, const std::vector<float>& input,
+                                        const std::vector<float>& fm, int block = 480)
+{
+    const auto total = static_cast<int> (input.size());
+    const std::vector<float> silence (input.size(), 0.0f);
+    const auto& moved = fm.empty() ? silence : fm;
+    const auto ports = filter.node->descriptor().inputs.size();
+    std::vector<float> result;
+    result.reserve (input.size());
+
+    for (int from = 0; from < total; from += block)
+    {
+        const auto count = std::min (block, total - from);
+        StereoBuffer out (count);
+        std::vector<AudioInput> inputs (ports, AudioInput { silence.data(), silence.data() });
+        inputs.front() = { input.data() + from, input.data() + from };
+        inputs.back() = { moved.data() + from, moved.data() + from };
+        std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0], out.channels()[1] } };
+        ProcessContext context;
+        context.numSamples = count;
+        context.audioInputs = inputs;
+        context.audioOutputs = outputs;
+
+        const auto allocations = allocationViolationCount();
+        {
+            const ScopedNoAllocation guard;
+            filter.node->process (context);
+        }
+        CHECK (allocationViolationCount() == allocations);
+        CHECK (out.left() == out.right());
+        const auto left = out.left();
+        result.insert (result.end(), left.begin(), left.end());
+    }
+
+    return result;
+}
+
+[[nodiscard]] double loudest (const std::vector<float>& samples)
+{
+    return std::accumulate (samples.begin(), samples.end(), 0.0, [] (double most, float value)
+                            { return std::max (most, std::abs (static_cast<double> (value))); });
+}
+
+// How much of a frequency there is in the second half of a signal, as an amplitude.
+[[nodiscard]] double amplitudeAt (const std::vector<float>& samples, double frequency)
+{
+    std::complex<double> sum;
+    const auto from = samples.size() / 2;
+
+    for (auto n = from; n < samples.size(); ++n)
+        sum += static_cast<double> (samples[n])
+               * std::polar (1.0, -juce::MathConstants<double>::twoPi * frequency * static_cast<double> (n) / rate);
+
+    return 2.0 * std::abs (sum) / static_cast<double> (samples.size() - from);
+}
+} // namespace
+
+TEST_CASE ("the Filter's FM input comes after its modulation slots", "[filter][fm]")
+{
+    const auto inputs = NodeRegistry::builtin().find (nodetype::filter)->inputs;
+
+    // Saved graphs name a slot by its port, and port 1 is where a key input is looked for.
+    REQUIRE (inputs.size() == 2 + maxModulationInputs);
+    CHECK (inputs[1].type == PortType::modulation);
+    CHECK (inputs[maxModulationInputs].type == PortType::modulation);
+    CHECK (inputs.back().type == PortType::audio);
+    CHECK (inputs.back().channels == 1);
+}
+
+TEST_CASE ("the Filter's FM input moves the cutoff in octaves", "[filter][fm]")
+{
+    const auto mode = GENERATE (0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f);
+    const auto oversampling = GENERATE (0.0f, 1.0f, 2.0f);
+    const auto octaves = GENERATE (-1.0f, 1.0f);
+    INFO ("mode " << mode << ", oversampling " << oversampling << ", octaves " << octaves);
+
+    const auto settings = [&] (float cutoff)
+    {
+        return Effect (nodetype::filter, { { "mode", mode },
+                                           { "cutoff", cutoff },
+                                           { "resonance", 40.0f },
+                                           { "slope", 1.0f },
+                                           { "drive", 3.0f },
+                                           { "oversampling", oversampling },
+                                           { "fmAmount", 2.0f } });
+    };
+
+    // Half of full scale at two octaves is one, whichever way: the filter an octave away with nothing at its input.
+    const auto tone = sine (700.0, 0.1);
+    const auto moved = runFm (settings (800.0f), tone, std::vector<float> (tone.size(), 0.5f * octaves));
+    const auto there = runFm (settings (octaves > 0.0f ? 1600.0f : 400.0f), tone, {});
+    std::vector<float> difference (tone.size());
+    std::ranges::transform (moved, there, difference.begin(), std::minus<> {});
+
+    // Without oversampling, the filter without FM is of a design that keeps closer to the analogue one near Nyquist.
+    CHECK (rmsAfter (difference, 12000) < (oversampling > 0.0f ? 0.001 : 0.02) * rmsAfter (there, 12000));
+}
+
+TEST_CASE ("the Filter at its FM input makes sidebands", "[filter][fm]")
+{
+    const Effect filter (nodetype::filter, { { "cutoff", 1000.0f }, { "resonance", 50.0f }, { "fmAmount", 2.0f } });
+    const auto tone = sine (1200.0, 0.2);
+    const auto still = runFm (filter, tone, {});
+    (*filter.node).reset();
+    const auto moved = runFm (filter, tone, sine (300.0, 0.5));
+
+    for (const auto frequency : { 600.0, 900.0, 1500.0, 1800.0 })
+    {
+        INFO (frequency << " Hz");
+        CHECK (amplitudeAt (still, frequency) < 1.0e-4);
+        CHECK (amplitudeAt (moved, frequency) > 0.005);
+    }
+
+    // At no amount the input does nothing.
+    const Effect none (nodetype::filter, { { "cutoff", 1000.0f }, { "resonance", 50.0f }, { "fmAmount", 0.0f } });
+    const auto unmoved = runFm (none, tone, sine (300.0, 0.5));
+    CHECK (std::abs (amplitudeAt (unmoved, 1200.0) - amplitudeAt (still, 1200.0)) < 1.0e-4);
+    CHECK (amplitudeAt (unmoved, 1500.0) < 1.0e-4);
+}
+
+TEST_CASE ("the Filter's FM does not depend on the block size", "[filter][fm]")
+{
+    const auto mode = GENERATE (0.0f, 4.0f);
+    const Effect filter (nodetype::filter, { { "mode", mode }, { "cutoff", 900.0f }, { "resonance", 70.0f } });
+    const auto tone = sine (220.0, 0.5, 9600);
+    const auto fm = sine (331.0, 0.7, 9600);
+    const auto whole = runFm (filter, tone, fm, 9600);
+    (*filter.node).reset();
+    CHECK (runFm (filter, tone, fm, 64) == whole);
+    (*filter.node).reset();
+    CHECK (runFm (filter, tone, fm, 16) == whole); // the pieces of a feedback loop
+}
+
+TEST_CASE ("the Filter stays bounded under any FM", "[filter][fm]")
+{
+    const auto mode = GENERATE (0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f);
+    const auto oversampling = GENERATE (0.0f, 1.0f, 2.0f);
+    const Effect filter (nodetype::filter, { { "mode", mode },
+                                             { "cutoff", 1000.0f },
+                                             { "resonance", 100.0f },
+                                             { "slope", 3.0f },
+                                             { "oversampling", oversampling },
+                                             { "fmAmount", 10.0f } });
+    juce::Random random (7);
+    std::vector<float> noise (24000);
+    std::ranges::generate (noise, [&random] { return 4.0f * random.nextFloat() - 2.0f; });
+
+    for (const auto& fm : { sine (1000.0, 1.0), sine (50.0, 4.0), noise })
+    {
+        (*filter.node).reset();
+        const auto peak = loudest (runFm (filter, sine (500.0, 0.5), fm));
+        INFO ("mode " << mode << ", oversampling " << oversampling << ", peak " << peak);
+        CHECK (std::isfinite (peak));
+        CHECK (peak < 100.0); // four stages with 28 dB of resonance between them reach this at a held cutoff
+    }
+}
+
+TEST_CASE ("the Filter's Notches and Disperser do not use the FM input", "[filter][fm]")
+{
+    const auto mode = GENERATE (7.0f, 8.0f);
+    const Effect filter (nodetype::filter, { { "mode", mode }, { "cutoff", 900.0f } });
+    const auto tone = sine (700.0, 0.2);
+    const auto plain = runFm (filter, tone, {});
+    (*filter.node).reset();
+    CHECK (runFm (filter, tone, sine (300.0, 1.0)) == plain);
 }

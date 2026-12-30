@@ -1,9 +1,11 @@
 #include "dawg/BuiltinNodes.h"
 #include "dawg/CompiledEngine.h"
+#include "dawg/FastMath.h"
 #include "dawg/HalfBand.h"
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
 #include "dawg/Random.h"
+#include "dawg/VarUtils.h"
 #include "dawg/Wavetable.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -17,6 +19,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -37,8 +40,9 @@
 // A rising zero crossing on Sync restarts every copy at its start phase, with a polyBLEP correction for the step it
 // makes. Once either input carries a signal, or Feedback is up, the copies render at least at 2x until the next reset.
 //
-// Shaping (C7): Phase distortion bends the phase each copy is read at, as Casio's phase distortion does, and Fold sends
-// each copy through a sine wavefolder. Both add harmonics, so they too make the copies render at least at 2x.
+// Shaping (C7): Phase distortion bends the phase each copy is read at, as Casio's phase distortion does, in one of four
+// ways (Phase shape; docs/design/synthesis-review.md, SR10), and Fold sends each copy through a sine wavefolder. Both add
+// harmonics, so they too make the copies render at least at 2x.
 //
 // Without any of these, each copy renders in a plain loop of its own. With them, the copies' phases move four at a
 // time in SIMD lanes (docs/design/voice-instrument-roadmap.md, section 7), and the table is read for each in turn.
@@ -52,16 +56,40 @@ constexpr double twoPi = juce::MathConstants<double>::twoPi;
 constexpr size_t maxUnison = 8;
 constexpr float toggleThreshold = 0.5f;
 
-// The Table choice: the built-in tables, then the drawn cycle. A loaded file plays instead of any of them.
-constexpr std::array<const char*, 5> tableChoices { "Basic shapes", "Pulse width", "Harmonics", "Sync", "Drawn" };
+// The Table choice: the built-in tables and the drawn cycle, which keeps the place it had when there were four of them. A
+// loaded file plays instead of any of them.
+constexpr std::array<const char*, 13> tableChoices { "Basic shapes",  "Pulse width",  "Harmonics",   "Sync",
+                                                     "Drawn",         "Growl",        "Vowels",      "Ladder sweep",
+                                                     "Driven ladder", "Analog waves", "Chopped saw", "Acid square",
+                                                     "Folded sine" };
 static_assert (tableChoices.size() == wavetable::builtinNames.size() + 1);
-constexpr int drawnTable = static_cast<int> (wavetable::builtinNames.size());
+constexpr int drawnTable = 4;
 
-constexpr std::array<const char*, 5> frameSizeChoices { "256", "512", "1024", "2048", "4096" };
+// Which of the built-in tables a choice is, for one that isn't the drawn cycle.
+[[nodiscard]] constexpr int builtinOf (int choice) noexcept
+{
+    return choice > drawnTable ? choice - 1 : choice;
+}
+
+// The frame lengths a file can be cut at, and then at each cycle of a recorded note.
+constexpr std::array<const char*, 6> frameSizeChoices { "256", "512", "1024", "2048", "4096", "Each cycle" };
+static_assert (frameSizeChoices.size() == wavetable::fileFrameLengths.size() + 1);
 constexpr std::array<const char*, 3> qualityChoices { "1x", "2x", "4x" };
 
+// What Phase distortion does to the cycle (SR10): leans it towards a saw, squeezes it into a pulse, or reads it several
+// times faster under a window that restarts with each cycle, which makes a peak at a harmonic or at a fixed frequency.
+constexpr std::array<const char*, 4> phaseShapeChoices { "Saw", "Pulse", "Resonant", "Formant" };
+
+enum class PhaseShape
+{
+    saw,
+    pulse,
+    resonant,
+    formant,
+};
+
 // Position starts on Basic shapes' saw: its frames 0, 21, 42 and 63 of 64 are the pure sine, triangle, saw and square.
-constexpr std::array<ParamInfo, 21> oscillatorParams { {
+constexpr std::array<ParamInfo, 22> oscillatorParams { {
     { "table", "Table", 0.0f, static_cast<float> (tableChoices.size() - 1), 0.0f, ParamKind::choice, "", 0.0f,
       tableChoices },
     // Pitch spans pitchSignalRange so the note's pitch signal lands on it one to one (Modulation.h): far too wide to
@@ -79,13 +107,16 @@ constexpr std::array<ParamInfo, 21> oscillatorParams { {
     { "free", "Free phase", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
     { "seed", "Seed", 0.0f, 999.0f, 0.0f, ParamKind::integer },
     { "newPerPlay", "New per play", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
-    { "frameSize", "Frame size", 0.0f, 4.0f, 3.0f, ParamKind::choice, "", 0.0f, frameSizeChoices },
+    { "frameSize", "Frame size", 0.0f, static_cast<float> (frameSizeChoices.size() - 1), 3.0f, ParamKind::choice, "",
+      0.0f, frameSizeChoices },
     { "quality", "Quality", 0.0f, 2.0f, 0.0f, ParamKind::choice, "", 0.0f, qualityChoices },
     { "fmAmount", "FM amount", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "feedback", "Feedback", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "fold", "Fold", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "phaseDistortion", "Phase distortion", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "feedbackLevel", "Feedback follows Level", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
+    { "phaseShape", "Phase shape", 0.0f, static_cast<float> (phaseShapeChoices.size() - 1), 0.0f, ParamKind::choice, "",
+      0.0f, phaseShapeChoices },
 } };
 
 enum OscillatorParam : size_t
@@ -111,6 +142,7 @@ enum OscillatorParam : size_t
     foldParam,
     phaseDistortionParam,
     feedbackLevelParam,
+    phaseShapeParam,
 };
 
 // The phase offset, in cycles, that an FM input of 1 at 100 % moves a copy by (a modulation index of 4 pi), and that
@@ -124,6 +156,23 @@ constexpr double foldWetRate = 4.0;
 
 // Phase distortion at 100 % reads the first half of the cycle in 2 % of it (C7).
 constexpr double kneeRange = 0.48;
+
+// The other phase shapes at 100 % (SR10): Pulse reads the whole cycle in 4 % of it, Resonant has its peak at the 32nd
+// harmonic, and Formant at 12.8 kHz, from 100 Hz at 0 %. The peaks move by the same share of an octave for each percent.
+constexpr double pulseRange = 0.96;
+constexpr float resonantOctaves = 5.0f;
+constexpr double formantLowest = 100.0;
+constexpr float formantOctaves = 7.0f;
+
+// Resonant is fully wet from 12.5 % on, so that turning it up from 0 doesn't jump.
+constexpr double resonantWetRate = 8.0;
+
+// Where Resonant starts to read the cycle: at a sine's lowest point.
+constexpr double resonantStart = 0.75;
+
+// None of them reads a cycle faster than this, in cycles a sample at the rate the copies render at: 16 kHz at 2x and
+// 48 kHz.
+constexpr double fastestRead = 1.0 / 6.0;
 
 constexpr std::array<PortInfo, 2> fmAndSyncInputs { {
     { PortType::audio, "FM" },
@@ -263,6 +312,16 @@ static_assert (laneCount == 4);
     sum = sum * x2 + splat (-1.6666667e-1f);
     sum = sum * x2 + splat (1.0f);
     return x * sum;
+}
+
+[[nodiscard]] double upToOne (double x) noexcept
+{
+    return std::min (x, 1.0);
+}
+
+[[nodiscard]] forcedinline Lanes JUCE_VECTOR_CALLTYPE upToOne (Lanes x) noexcept
+{
+    return Lanes::min (x, splat (1.0f));
 }
 
 [[nodiscard]] float dbToGain (float db) noexcept
@@ -516,7 +575,7 @@ private:
         const auto fmOn = any (signals.fmAmount) || params().get (fmAmountParam) > 0.0f;
         const auto feedbackOn = any (signals.feedback) || params().get (feedbackParam) > 0.0f;
         const auto shapingOn = any (signals.fold) || params().get (foldParam) > 0.0f || any (signals.distortion)
-                               || params().get (phaseDistortionParam) > 0.0f;
+                               || params().get (phaseDistortionParam) > 0.0f || phaseShape() == PhaseShape::formant;
         m_modulated = (fmOn && any (fm)) || feedbackOn || any (sync) || shapingOn;
     }
 
@@ -551,7 +610,13 @@ private:
         return std::pair { static_cast<int> (before) + 1, at - before };
     }
 
-    // Phase distortion (C7): the first half of the cycle is read in the part of it up to `knee`, the second half in
+    [[nodiscard]] PhaseShape phaseShape() const noexcept
+    {
+        return static_cast<PhaseShape> (std::clamp (static_cast<int> (std::lround (params().get (phaseShapeParam))), 0,
+                                                    static_cast<int> (phaseShapeChoices.size()) - 1));
+    }
+
+    // Phase distortion (C7) towards a saw: the first half of the cycle is read in the part of it up to `knee`, the second half in
     // the rest, so a sine leans towards a saw. A knee of 0.5 leaves the phase as it is.
     [[nodiscard]] static double distort (double t, double knee) noexcept
     {
@@ -609,7 +674,6 @@ private:
         for (size_t i = 0; i < unison.count; ++i)
         {
             auto phase = m_phases[i];
-            double read = m_reads[i];
             double last = m_lastValues[i];
             auto previous = last;
             const auto [leftGain, rightGain] = unison.gains[i];
@@ -648,7 +712,6 @@ private:
 
                     if (! mono)
                         render[1][index] += static_cast<float> (value) * rightGain;
-                    read = phase;
                     phase += step; // a step is below half a cycle: one subtraction wraps it
 
                     if (phase >= 1.0)
@@ -659,7 +722,6 @@ private:
             }
 
             m_phases[i] = phase;
-            m_reads[i] = static_cast<float> (read);
             m_lastValues[i] = static_cast<float> (last);
             m_feedback[i] = static_cast<float> (0.5 * (last + previous));
         }
@@ -671,14 +733,13 @@ private:
         return signal != nullptr ? signal[sample] : own;
     }
 
-    // How far FM, Feedback and shaping go at a sample: FM and Feedback in cycles, Fold 0 to 1, Phase distortion as the
-    // knee distort() takes.
+    // How far FM, Feedback and shaping go at a sample: FM and Feedback in cycles, Fold and Phase distortion 0 to 1.
     struct Depths
     {
         double fm = 0.0;
         double feedback = 0.0;
         double fold = 0.0;
-        double knee = 0.5;
+        double distortion = 0.0;
     };
 
     [[nodiscard]] static forcedinline Depths depthsAt (const Signals& signals, const Fixed& fixed, int s) noexcept
@@ -688,25 +749,164 @@ private:
         const auto foldAmount = static_cast<double> (valueAt (signals.fold, s, fixed.fold));
         const auto distortion = static_cast<double> (valueAt (signals.distortion, s, fixed.distortion));
         return { fmCycles * fmAmount / 100.0, feedbackCycles * feedback / 100.0,
-                 std::clamp (foldAmount / 100.0, 0.0, 1.0),
-                 0.5 - kneeRange * std::clamp (distortion / 100.0, 0.0, 1.0) };
+                 std::clamp (foldAmount / 100.0, 0.0, 1.0), std::clamp (distortion / 100.0, 0.0, 1.0) };
+    }
+
+    // How a copy's cycle is read at a sample: Phase distortion, worked out for its shape.
+    template <typename Value>
+    struct Bend
+    {
+        PhaseShape shape = PhaseShape::saw;
+        double knee = 0.5; // Saw: distort()'s
+        double wet = 0.0;  // Resonant: its share, the plain cycle the rest
+        Value ratio {};    // the others: how many times faster than the phase the cycle is read
+        Value base {};     // Pulse: the mean to take off; Resonant: the cycle's value at resonantStart
+    };
+
+    // A cycle read through one of the phase shapes but Saw (SR10), at phase `t`; `read` gives its value at a phase.
+    // Value is a double, or four lanes.
+    //
+    // Pulse reads the whole cycle early and then rests on its first value. Resonant reads it over and over at `ratio`
+    // times the speed, from its lowest point and measured from there, under a window that falls from 1 to 0 over the
+    // cycle: a saw whose harmonics end in a peak, as a resonant low-pass filter leaves one. The window closes before the
+    // next cycle starts, so the ratio need not be whole. Formant has the window (4t (1 - t))^2, which opens and closes
+    // softly, and nothing under the peak: a band around it.
+    template <typename Value, typename Read>
+    [[nodiscard]] static forcedinline Value throughShape (const Bend<Value>& bend, Value t, const Read& read) noexcept
+    {
+        using Scalar = std::conditional_t<std::is_same_v<Value, double>, double, float>;
+
+        if (bend.shape == PhaseShape::pulse)
+            return read (upToOne (t * bend.ratio)) - bend.base;
+
+        if (bend.shape == PhaseShape::formant)
+        {
+            const auto root = (t - t * t) * Scalar { 4 };
+            return root * root * read (wrap ((t - Scalar { 0.5 }) * bend.ratio));
+        }
+
+        if (bend.wet <= 0.0)
+            return read (t);
+
+        // The window's mean is a half, which leaves half the base as an offset to take off; and two thirds keep the
+        // value within -1 and 1.
+        const auto window = t * Scalar { -1 } + Scalar { 1 };
+        const auto from = read (wrap (t * bend.ratio + static_cast<Scalar> (resonantStart)));
+        const auto resonant =
+            (window * (from - bend.base) + bend.base * Scalar { 0.5 }) * static_cast<Scalar> (2.0 / 3.0);
+
+        if (bend.wet >= 1.0)
+            return resonant;
+
+        const auto plain = read (t);
+        return plain + (resonant - plain) * static_cast<Scalar> (bend.wet);
     }
 
     // The copies' state, kept local for the block: members could be overwritten by the stores to the output, as far as
     // the compiler knows, so it would load and store them every sample. Lanes past the last copy play nothing: zero
     // gains, and a step of zero.
+    JUCE_BEGIN_IGNORE_WARNINGS_MSVC (4324) // padded for its alignment, as meant
     struct Copies
     {
         alignas (16) std::array<double, maxUnison> phases {};
         alignas (16) std::array<double, maxUnison> steps {};
-        alignas (16) CopyFloats reads {};
         alignas (16) CopyFloats feedback {};
         alignas (16) CopyFloats lastValues {};
         alignas (16) CopyFloats leftGains {};
         alignas (16) CopyFloats rightGains {};
         std::array<int, maxUnison> levels {};
         std::array<wavetable::Frames, maxUnison> frames {};
+
+        // Phase distortion, as Bend has it: the ratio and base differ between copies.
+        PhaseShape shape = PhaseShape::saw;
+        double knee = 0.5;
+        double wet = 0.0;
+        alignas (16) CopyFloats ratios {};
+        alignas (16) CopyFloats bases {};
+
+        [[nodiscard]] forcedinline Bend<double> bendOf (size_t i) const noexcept
+        {
+            return { shape, knee, wet, static_cast<double> (ratios[i]), static_cast<double> (bases[i]) };
+        }
     };
+    JUCE_END_IGNORE_WARNINGS_MSVC
+
+    // The copies' phase steps at a frequency, and the table levels they read at.
+    static void tuneCopies (Copies& copies, const Unison& unison, double frequency, double rate) noexcept
+    {
+        for (size_t i = 0; i < unison.count; ++i)
+        {
+            copies.steps[i] = std::min (0.49, frequency * unison.ratios[i] / rate);
+            copies.levels[i] = wavetable::levelFor (copies.steps[i], rate);
+        }
+    }
+
+    // How many times faster than its phase a phase shape other than Saw reads the cycle at an amount of Phase distortion;
+    // for Formant, the cycles it reads in a sample.
+    [[nodiscard]] static double peakOf (PhaseShape shape, double amount, double rate) noexcept
+    {
+        const auto exponent = static_cast<float> (amount);
+
+        if (shape == PhaseShape::resonant)
+            return static_cast<double> (fastExp2 (resonantOctaves * exponent));
+
+        if (shape == PhaseShape::formant)
+            return static_cast<double> (fastExp2 (formantOctaves * exponent)) * formantLowest / rate;
+
+        return 1.0 / (1.0 - pulseRange * amount);
+    }
+
+    // Works out how the copies read their cycles with a phase shape other than Saw, and the table levels that take: a
+    // cycle read faster needs fewer harmonics. The level is chosen for the next of four steps an octave, so a sweep works
+    // it out only when it passes one. Returns whether a level changed.
+    [[nodiscard]] static bool bendCopies (Copies& copies, size_t count, double amount, double rate,
+                                          CopyFloats& levelRatios) noexcept
+    {
+        auto levelsChanged = false;
+        copies.wet = std::min (1.0, resonantWetRate * amount);
+        const auto peak = peakOf (copies.shape, amount, rate);
+
+        for (size_t i = 0; i < count; ++i)
+        {
+            const auto wanted = copies.shape == PhaseShape::formant ? peak / copies.steps[i] : peak;
+            const auto ratio = static_cast<float> (std::max (1.0, std::min (wanted, fastestRead / copies.steps[i])));
+            copies.ratios[i] = ratio;
+
+            // Rounded up to two bits after the point.
+            constexpr std::uint32_t belowStep = (1u << 21u) - 1u;
+            const auto stepped = std::bit_cast<float> ((std::bit_cast<std::uint32_t> (ratio) + belowStep) & ~belowStep);
+
+            if (! juce::exactlyEqual (stepped, levelRatios[i]))
+            {
+                levelRatios[i] = stepped;
+                const auto level = wavetable::levelFor (copies.steps[i] * static_cast<double> (levelRatios[i]), rate);
+                levelsChanged = levelsChanged || level != copies.levels[i];
+                copies.levels[i] = level;
+            }
+        }
+
+        return levelsChanged;
+    }
+
+    // The part of the bend that depends on the cycles (Bend::base).
+    static void setBases (Copies& copies, size_t count) noexcept
+    {
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (copies.shape == PhaseShape::pulse)
+                copies.bases[i] = wavetable::read (copies.frames[i], 0.0) * (1.0f - 1.0f / copies.ratios[i]);
+            else if (copies.shape == PhaseShape::resonant)
+                copies.bases[i] = wavetable::read (copies.frames[i], resonantStart);
+        }
+    }
+
+    // A copy's value at phase `t`, before Fold.
+    [[nodiscard]] static forcedinline double throughBend (const wavetable::Frames& frames, const Bend<double>& bend,
+                                                          double t) noexcept
+    {
+        const auto read = [&frames] (double at) { return static_cast<double> (wavetable::read (frames, at)); };
+        return bend.shape == PhaseShape::saw ? read (distort (t, bend.knee)) : throughShape (bend, t, read);
+    }
 
     // What the copies add up to at a subsample.
     struct Stereo
@@ -718,10 +918,10 @@ private:
     // The step a restart makes, `fraction` of the way from the last subsample to this one, which reads at `phase`: what
     // the copy would have read at that instant, against what it reads there from its start.
     [[nodiscard]] static double restartJump (const wavetable::Frames& frames, double fraction, double phase,
-                                             double start, double step, double offset, double knee) noexcept
+                                             double start, double step, double offset,
+                                             const Bend<double>& bend) noexcept
     {
-        const auto at = [&] (double p)
-        { return static_cast<double> (wavetable::read (frames, distort (wrap (p + offset), knee))); };
+        const auto at = [&] (double p) { return throughBend (frames, bend, wrap (p + offset)); };
         return at (start) - at (phase + (fraction - 1.0) * step);
     }
 
@@ -737,7 +937,7 @@ private:
         for (size_t i = 0; i < unison.count; ++i)
         {
             const auto jump = restartJump (copies.frames[i], fraction, copies.phases[i], starts[i], copies.steps[i],
-                                           fmOffset + depths.feedback * copies.feedback[i], depths.knee);
+                                           fmOffset + depths.feedback * copies.feedback[i], copies.bendOf (i));
             const auto early = static_cast<float> (jump / 2.0 * y * y);
             sum.left += early * unison.gains[i][0];
             sum.right += early * unison.gains[i][1];
@@ -758,7 +958,7 @@ private:
         {
             const auto value =
                 restart (copies.frames[i], fraction, copies.phases[i], starts[i], copies.steps[i],
-                         fmOffset + depths.feedback * copies.feedback[i], depths.knee, depths.fold, copies.reads[i]);
+                         fmOffset + depths.feedback * copies.feedback[i], copies.bendOf (i), depths.fold);
             copies.feedback[i] = static_cast<float> (0.5 * (value + copies.lastValues[i]));
             copies.lastValues[i] = static_cast<float> (value);
             sum.left += static_cast<float> (value) * unison.gains[i][0];
@@ -772,8 +972,8 @@ private:
     [[nodiscard]] static forcedinline Stereo playOne (Copies& copies, const Unison& unison, const Depths& depths,
                                                       double fmOffset) noexcept
     {
-        const auto value = copyAt (copies.frames[0], copies.phases[0], copies.reads[0],
-                                   fmOffset + depths.feedback * copies.feedback[0], depths.knee, depths.fold);
+        const auto value = copyAt (copies.frames[0], copies.phases[0], fmOffset + depths.feedback * copies.feedback[0],
+                                   copies.bendOf (0), depths.fold);
         copies.phases[0] = wrap (copies.phases[0] + copies.steps[0]);
         copies.feedback[0] = static_cast<float> (0.5 * (value + copies.lastValues[0]));
         copies.lastValues[0] = static_cast<float> (value);
@@ -789,10 +989,9 @@ private:
         for (size_t first = 0; first < count; first += laneCount)
         {
             const auto phase = advance (copies.phases.data() + first, copies.steps.data() + first);
-            const auto value =
-                copiesAt (copies.frames, phase, Lanes::fromRawArray (copies.feedback.data() + first),
-                          static_cast<float> (fmOffset), static_cast<float> (depths.feedback), depths.knee, depths.fold,
-                          first, std::min (laneCount, count - first), copies.reads.data() + first);
+            const auto value = copiesAt (copies, phase, Lanes::fromRawArray (copies.feedback.data() + first),
+                                         static_cast<float> (fmOffset), static_cast<float> (depths.feedback),
+                                         depths.fold, first, std::min (laneCount, count - first));
             const auto last = Lanes::fromRawArray (copies.lastValues.data() + first);
             (splat (0.5f) * (value + last)).copyToRawArray (copies.feedback.data() + first);
             value.copyToRawArray (copies.lastValues.data() + first);
@@ -812,7 +1011,6 @@ private:
         const auto [fm, sync] = inputs;
         Copies copies;
         copies.phases = m_phases;
-        copies.reads = m_reads;
         copies.feedback = m_feedback;
         copies.lastValues = m_lastValues;
 
@@ -830,6 +1028,12 @@ private:
         Recent pitch;
         auto framesPosition = -1.0;
 
+        // How the cycles are read, worked out again when the pitch or the Phase distortion changes.
+        copies.shape = phaseShape();
+        Recent bend;
+        CopyFloats levelRatios {};
+        auto bendStale = false;
+
         const auto feedbackFollows = params().get (feedbackLevelParam) >= toggleThreshold;
         Recent level;
         auto levelGain = 1.0;
@@ -841,15 +1045,26 @@ private:
 
             if (pitch.changed (pitchValue, fineValue))
             {
-                const auto frequency = frequencyOf (pitchValue, fineValue);
-
-                for (size_t i = 0; i < unison.count; ++i)
-                {
-                    copies.steps[i] = std::min (0.49, frequency * unison.ratios[i] / rate);
-                    copies.levels[i] = wavetable::levelFor (copies.steps[i], rate);
-                }
-
+                tuneCopies (copies, unison, frequencyOf (pitchValue, fineValue), rate);
                 framesPosition = -1.0;
+                levelRatios = {};
+                bendStale = true;
+            }
+
+            auto depths = depthsAt (signals, fixed, s);
+            auto basesStale = false;
+
+            if (copies.shape == PhaseShape::saw)
+            {
+                copies.knee = 0.5 - kneeRange * depths.distortion;
+            }
+            else if (bend.changed (static_cast<float> (depths.distortion), 0.0f) || bendStale)
+            {
+                if (bendCopies (copies, unison.count, depths.distortion, rate, levelRatios))
+                    framesPosition = -1.0;
+
+                bendStale = false;
+                basesStale = true;
             }
 
             shape.position =
@@ -861,9 +1076,12 @@ private:
 
                 for (size_t i = 0; i < unison.count; ++i)
                     copies.frames[i] = framesOf (shape, copies.levels[i]);
+
+                basesStale = true;
             }
 
-            auto depths = depthsAt (signals, fixed, s);
+            if (basesStale)
+                setBases (copies, unison.count);
 
             if (feedbackFollows)
             {
@@ -915,7 +1133,6 @@ private:
         }
 
         m_phases = copies.phases;
-        m_reads = copies.reads;
         m_feedback = copies.feedback;
         m_lastValues = copies.lastValues;
         m_lastFm = lastFm;
@@ -960,29 +1177,45 @@ private:
     }
 
     // Four copies' values at one subsample of the full path, `count` of them real: each read at its phase moved by the
-    // FM and its feedback, bent by Phase distortion, then folded. Their read points go to `readsOut`. The phases move in
-    // the lanes; the table is read for one copy at a time.
-    [[nodiscard]] static Lanes copiesAt (const std::array<wavetable::Frames, maxUnison>& frames, Lanes phase,
-                                         Lanes feedback, float fmOffset, float feedbackDepth, double knee,
-                                         double foldAmount, size_t first, size_t count, float* readsOut) noexcept
+    // FM and its feedback, bent by Phase distortion, then folded. The phases move in the lanes; the table is read for
+    // one copy at a time.
+    [[nodiscard]] static Lanes copiesAt (const Copies& copies, Lanes phase, Lanes feedback, float fmOffset,
+                                         float feedbackDepth, double foldAmount, size_t first, size_t count) noexcept
     {
-        auto t = wrap (phase + splat (fmOffset) + feedback * feedbackDepth);
-
-        if (knee < 0.5)
+        const auto readAll = [&] (Lanes at)
         {
-            const auto k = static_cast<float> (knee);
-            const auto half = splat (0.5f);
-            t = select (Lanes::lessThan (t, splat (k)), t * (0.5f / k), half + (t - splat (k)) * (0.5f / (1.0f - k)));
+            alignas (16) std::array<float, laneCount> points {};
+            alignas (16) std::array<float, laneCount> values {};
+            at.copyToRawArray (points.data());
+
+            for (size_t k = 0; k < count; ++k)
+                values[k] = wavetable::read (copies.frames[first + k], static_cast<double> (points[k]));
+
+            return Lanes::fromRawArray (values.data());
+        };
+
+        auto t = wrap (phase + splat (fmOffset) + feedback * feedbackDepth);
+        auto value = splat (0.0f);
+
+        if (copies.shape != PhaseShape::saw)
+        {
+            const Bend<Lanes> bend { copies.shape, copies.knee, copies.wet,
+                                     Lanes::fromRawArray (copies.ratios.data() + first),
+                                     Lanes::fromRawArray (copies.bases.data() + first) };
+            value = throughShape (bend, t, readAll);
         }
+        else
+        {
+            if (copies.knee < 0.5)
+            {
+                const auto k = static_cast<float> (copies.knee);
+                const auto half = splat (0.5f);
+                t = select (Lanes::lessThan (t, splat (k)), t * (0.5f / k),
+                            half + (t - splat (k)) * (0.5f / (1.0f - k)));
+            }
 
-        t.copyToRawArray (readsOut);
-
-        alignas (16) std::array<float, laneCount> values {};
-
-        for (size_t k = 0; k < count; ++k)
-            values[k] = wavetable::read (frames[first + k], static_cast<double> (readsOut[k]));
-
-        auto value = Lanes::fromRawArray (values.data());
+            value = readAll (t);
+        }
 
         if (foldAmount > 0.0)
         {
@@ -994,28 +1227,23 @@ private:
         return value;
     }
 
-    // copiesAt() for one copy, in double: its folded value; moves its read point on.
-    [[nodiscard]] static double copyAt (const wavetable::Frames& frames, double phase, float& read, double offset,
-                                        double knee, double foldAmount) noexcept
+    // copiesAt() for one copy, in double: its folded value.
+    [[nodiscard]] static double copyAt (const wavetable::Frames& frames, double phase, double offset,
+                                        const Bend<double>& bend, double foldAmount) noexcept
     {
-        const auto t = distort (wrap (phase + offset), knee);
-        read = static_cast<float> (t);
-        return fold (static_cast<double> (wavetable::read (frames, t)), foldAmount);
+        return fold (throughBend (frames, bend, wrap (phase + offset)), foldAmount);
     }
 
     // A copy at the subsample Sync restarts it in: its naive value carries on from the start, and polyBLEP rounds the
-    // step off, here and in the subsample before (beforeRestart). Returns the folded value; moves the phase and read
-    // point on.
+    // step off, here and in the subsample before (beforeRestart). Returns the folded value; moves the phase on.
     [[nodiscard]] static double restart (const wavetable::Frames& frames, double fraction, double& phase, double start,
-                                         double step, double offset, double knee, double foldAmount,
-                                         float& read) noexcept
+                                         double step, double offset, const Bend<double>& bend,
+                                         double foldAmount) noexcept
     {
-        const auto jump = restartJump (frames, fraction, phase, start, step, offset, knee);
+        const auto jump = restartJump (frames, fraction, phase, start, step, offset, bend);
         phase = wrap (start + (1.0 - fraction) * step);
-        const auto t = distort (wrap (phase + offset), knee);
         const auto x = 1.0 - fraction; // samples since the step
-        const auto value = static_cast<double> (wavetable::read (frames, t)) + jump / 2.0 * (x + x - x * x - 1.0);
-        read = static_cast<float> (t);
+        const auto value = throughBend (frames, bend, wrap (phase + offset)) + jump / 2.0 * (x + x - x * x - 1.0);
         phase = wrap (phase + step);
         return fold (value, foldAmount);
     }
@@ -1024,11 +1252,12 @@ private:
     // file from the builder, which is asked only for a new recipe. Message thread.
     void requestTable()
     {
-        const auto choice = std::clamp (static_cast<int> (std::lround (params().get (tableParam))), 0, drawnTable);
+        const auto choice = std::clamp (static_cast<int> (std::lround (params().get (tableParam))), 0,
+                                        static_cast<int> (tableChoices.size()) - 1);
 
-        if (! m_hasFile && choice < drawnTable)
+        if (! m_hasFile && choice != drawnTable)
         {
-            m_builtin.store (wavetable::builtinTable (choice));
+            m_builtin.store (wavetable::builtinTable (builtinOf (choice)));
             return;
         }
 
@@ -1039,9 +1268,9 @@ private:
         {
             recipe.kind = wavetable::Kind::file;
             recipe.source = m_source;
-            const auto size = std::clamp (static_cast<int> (std::lround (params().get (frameSizeParam))), 0,
-                                          static_cast<int> (wavetable::fileFrameLengths.size()) - 1);
-            recipe.fileFrameLength = wavetable::fileFrameLengths[static_cast<size_t> (size)];
+            const auto size = static_cast<size_t> (std::max (std::lround (params().get (frameSizeParam)), 0L));
+            recipe.fileFrameLength =
+                size < wavetable::fileFrameLengths.size() ? wavetable::fileFrameLengths[size] : wavetable::eachCycle;
         }
         else
         {
@@ -1131,7 +1360,6 @@ private:
             const auto value = static_cast<double> (phases.unit());
             m_phases[i] = free ? value : wrap (start + golden * static_cast<double> (i) + randomness * value);
             m_starts[i] = m_phases[i];
-            m_reads[i] = static_cast<float> (m_phases[i]);
         }
     }
 
@@ -1145,9 +1373,8 @@ private:
     double m_sampleRate = 48000.0;
     std::array<double, maxUnison> m_phases {};
     std::array<double, maxUnison> m_starts {}; // where each copy started, which Sync restarts it at (C3)
-    // Per copy, in float for the full path's lanes: where it was last read, phase modulation included (C2), its
-    // feedback signal (its last two outputs' average) and its last output.
-    CopyFloats m_reads {};
+    // Per copy, in float for the full path's lanes: its feedback signal (its last two outputs' average) and its last
+    // output.
     CopyFloats m_feedback {};
     CopyFloats m_lastValues {};
     std::vector<double> m_frequencies; // the plain copies' frequency at each sample of a block
@@ -1180,6 +1407,40 @@ private:
     bool m_hasFile = false;
 };
 } // namespace
+
+juce::var oscillatorTable (const std::map<juce::String, double>& params)
+{
+    // 64 harmonics on 128 values.
+    constexpr int level = 3;
+    constexpr int stride = 16;
+    static_assert (wavetable::topHarmonics >> level == wavetable::frameLength / stride / 2);
+
+    const auto found = params.find ("table");
+    const auto choice = found == params.end() ? 0
+                                              : std::clamp (static_cast<int> (std::lround (found->second)), 0,
+                                                            static_cast<int> (tableChoices.size()) - 1);
+
+    if (choice == drawnTable)
+        return {};
+
+    const auto& table = *wavetable::builtinTable (builtinOf (choice));
+    juce::Array<juce::var> positions;
+    juce::Array<juce::var> cycles;
+    positions.ensureStorageAllocated (table.frames);
+    cycles.ensureStorageAllocated (table.frames * wavetable::frameLength / stride);
+
+    for (int frame = 0; frame < table.frames; ++frame)
+    {
+        positions.add (100.0 * frame / std::max (table.frames - 1, 1));
+        const auto* cycle = table.cycle (frame, level);
+
+        // Three decimals are all a picture can show.
+        for (int i = 0; i < wavetable::frameLength; i += stride)
+            cycles.add (std::round (1000.0 * static_cast<double> (cycle[i])) / 1000.0);
+    }
+
+    return makeObject ({ { "x", positions }, { "y", cycles } });
+}
 
 void registerOscillator (NodeRegistry& registry)
 {

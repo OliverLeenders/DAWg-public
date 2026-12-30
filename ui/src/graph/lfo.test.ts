@@ -37,13 +37,19 @@ describe('parameters that apply', () => {
     expect(paramActive(lfo({ mode: 1 }), 'phase')).toBe(false);
   });
 
-  it("dims the Filter's slope in the modes with one of their own and Comb's damping when it feeds forward", () => {
+  it("dims the Filter's slope in the modes with one of their own, its FM amount in those without FM, Comb's damping when it feeds forward and the Low-pass Gate's resonance outside Low-pass", () => {
     const filter = (params: Record<string, number>): GraphNode => ({ ...oscillator(params), type: NODE_TYPES.filter });
     const comb = (params: Record<string, number>): GraphNode => ({ ...oscillator(params), type: NODE_TYPES.comb });
     expect(paramActive(filter({ mode: 3 }), 'slope')).toBe(true);
-    for (const mode of [4, 5, 6]) expect(paramActive(filter({ mode }), 'slope')).toBe(false);
+    for (const mode of [4, 5, 6, 7, 8]) expect(paramActive(filter({ mode }), 'slope')).toBe(false);
+    for (const mode of [0, 6]) expect(paramActive(filter({ mode }), 'count')).toBe(false);
+    for (const mode of [7, 8]) expect(paramActive(filter({ mode }), 'count')).toBe(true);
+    for (const mode of [0, 6]) expect(paramActive(filter({ mode }), 'fmAmount')).toBe(true);
+    for (const mode of [7, 8]) expect(paramActive(filter({ mode }), 'fmAmount')).toBe(false);
     expect(paramActive(comb({}), 'damping')).toBe(true);
     expect(paramActive(comb({ mode: 0 }), 'damping')).toBe(false);
+    const gate = (mode: number): GraphNode => ({ ...oscillator({ mode }), type: NODE_TYPES.lowPassGate });
+    expect([0, 1, 2].map((mode) => paramActive(gate(mode), 'resonance'))).toEqual([false, true, false]);
   });
 
   it("shows the oscillator's unison spread and phase only when they do something", () => {

@@ -52,7 +52,17 @@ set(DAWG_ENGINE_SOURCES
     "${DAWG_ENGINE_DIR}/src/Resonators.cpp"
     "${DAWG_ENGINE_DIR}/src/String.cpp"
     "${DAWG_ENGINE_DIR}/src/Pipe.cpp"
+    "${DAWG_ENGINE_DIR}/src/Lips.cpp"
+    "${DAWG_ENGINE_DIR}/src/Partials.cpp"
+    "${DAWG_ENGINE_DIR}/src/Steps.cpp"
+    "${DAWG_ENGINE_DIR}/src/Reed.cpp"
     "${DAWG_ENGINE_DIR}/src/Rotary.cpp"
+    "${DAWG_ENGINE_DIR}/src/FrequencyShifter.cpp"
+    "${DAWG_ENGINE_DIR}/src/PitchShifterNode.cpp"
+    "${DAWG_ENGINE_DIR}/src/LowPassGate.cpp"
+    "${DAWG_ENGINE_DIR}/src/Ott.cpp"
+    "${DAWG_ENGINE_DIR}/src/GrainMaterial.cpp"
+    "${DAWG_ENGINE_DIR}/src/Grains.cpp"
     "${DAWG_ENGINE_DIR}/src/ParamLinks.cpp"
     "${DAWG_ENGINE_DIR}/src/Recording.cpp"
     "${DAWG_ENGINE_DIR}/src/RemotePlugin.cpp"
@@ -78,6 +88,10 @@ set(DAWG_ENGINE_SOURCES
     "${DAWG_ENGINE_DIR}/src/Vibrato.cpp"
     "${DAWG_ENGINE_DIR}/src/VoiceAllocator.cpp"
     "${DAWG_ENGINE_DIR}/src/VoiceNodes.cpp"
+    "${DAWG_ENGINE_DIR}/src/AnalogTables.cpp"
+    "${DAWG_ENGINE_DIR}/src/CycleCutter.cpp"
+    "${DAWG_ENGINE_DIR}/src/LadderTables.cpp"
+    "${DAWG_ENGINE_DIR}/src/VoicedTables.cpp"
     "${DAWG_ENGINE_DIR}/src/Wavetable.cpp")
 
 # Extra nodes kept outside the repository (DAWG_PRIVATE_NODES_DIR). The folder's DawgPrivateNodes.cmake sets

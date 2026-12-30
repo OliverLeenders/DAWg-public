@@ -7,6 +7,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <complex>
+#include <numeric>
 #include <optional>
 
 using namespace dawg;
@@ -322,7 +323,7 @@ TEST_CASE ("random phase starts each note's unison copies at new phases, the sam
         for (ObjectId note = 1; note <= 3; ++note)
         {
             osc.node->seedForNote (note);
-            osc.node->reset();
+            (*osc.node).reset();
             result.push_back (osc.render (64).left());
         }
 
@@ -663,6 +664,242 @@ TEST_CASE ("Fold and Phase distortion add harmonics to a sine without moving its
     const auto light = shaped ("fold", 10.0f);
     CHECK (powerAt (light, 1440.0) > 100.0 * powerAt (plain, 1440.0));
     CHECK (powerAt (folded, 2400.0) > 10.0 * powerAt (light, 2400.0));
+}
+
+// The phase shapes (docs/design/synthesis-review.md, SR10), in the order of the choice.
+namespace
+{
+constexpr float pulseShape = 1.0f;
+constexpr float resonantShape = 2.0f;
+constexpr float formantShape = 3.0f;
+
+// The Phase distortion that puts Resonant's peak at a harmonic, and Formant's at a frequency.
+[[nodiscard]] float peakAtHarmonic (double harmonic)
+{
+    return static_cast<float> (100.0 * std::log2 (harmonic) / 5.0);
+}
+
+[[nodiscard]] float peakAtFrequency (double frequency)
+{
+    return static_cast<float> (100.0 * std::log2 (frequency / 100.0) / 7.0);
+}
+
+// A sine through a phase shape, at a level of 0 dB, always at 2x, as the shapes play.
+[[nodiscard]] std::vector<float> bentSine (float shape, float amount, double frequency, int count = 24000)
+{
+    const Oscillator osc ({ { "position", 0.0f },
+                            { "level", 0.0f },
+                            { "quality", 1.0f },
+                            { "pitch", pitchOf (frequency) },
+                            { "phaseShape", shape },
+                            { "phaseDistortion", amount } });
+    return osc.render (count).left();
+}
+
+// The loudest of a sound's harmonics from `first` to `last`.
+[[nodiscard]] int loudestHarmonic (const std::vector<float>& samples, double frequency, int first, int last)
+{
+    auto best = first;
+
+    for (int h = first; h <= last; ++h)
+        if (powerAt (samples, h * frequency) > powerAt (samples, best * frequency))
+            best = h;
+
+    return best;
+}
+
+[[nodiscard]] double meanOf (const std::vector<float>& samples)
+{
+    return std::accumulate (samples.begin(), samples.end(), 0.0) / static_cast<double> (samples.size());
+}
+} // namespace
+
+TEST_CASE ("Pulse and Resonant leave the cycle as it is at 0 % of Phase distortion", "[oscillator][dsp][shaping]")
+{
+    const auto plain = bentSine (0.0f, 0.0f, 480.0);
+    CHECK (bentSine (pulseShape, 0.0f, 480.0) == plain);
+    CHECK (bentSine (resonantShape, 0.0f, 480.0) == plain);
+
+    // And a little of it changes a little.
+    for (const auto shape : { pulseShape, resonantShape })
+    {
+        const auto bent = bentSine (shape, 0.1f, 480.0);
+        float largest = 0.0f;
+
+        for (size_t n = 200; n < bent.size(); ++n)
+            largest = std::max (largest, std::abs (bent[n] - plain[n]));
+
+        CHECK (largest < 0.03f);
+    }
+}
+
+TEST_CASE ("every phase shape keeps the pitch, the range and no offset", "[oscillator][dsp][shaping]")
+{
+    // At 480 Hz a period is exactly 100 samples.
+    for (const auto shape : { pulseShape, resonantShape, formantShape })
+    {
+        for (const auto amount : { 30.0f, 55.0f, 100.0f })
+        {
+            const auto out = bentSine (shape, amount, 480.0);
+            float difference = 0.0f;
+            float peak = 0.0f;
+
+            for (size_t n = 4800; n + 100 < out.size(); ++n)
+            {
+                difference = std::max (difference, std::abs (out[n] - out[n + 100]));
+                peak = std::max (peak, std::abs (out[n]));
+            }
+
+            INFO ("shape " << shape << ", " << amount << " %");
+            CHECK (difference < 2.0e-3f);
+            CHECK (peak < 1.05f);
+            CHECK (peak > 0.3f);
+            CHECK (std::abs (meanOf (out)) < 0.02);
+        }
+    }
+}
+
+TEST_CASE ("Resonant puts a peak on a saw, at the harmonic Phase distortion sets", "[oscillator][dsp][shaping]")
+{
+    for (const auto harmonic : { 4, 8, 16 })
+    {
+        const auto out = bentSine (resonantShape, peakAtHarmonic (harmonic), 240.0);
+        INFO ("harmonic " << harmonic);
+        CHECK (loudestHarmonic (out, 240.0, 3, 40) == harmonic);
+
+        // Under the peak a saw's harmonics, each half the last octave's level, and far above it next to nothing.
+        CHECK (powerAt (out, 240.0) > 2.0 * powerAt (out, 480.0));
+        CHECK (powerAt (out, 240.0 * harmonic) > 300.0 * powerAt (out, 240.0 * harmonic * 3));
+    }
+
+    // Between two harmonics, both share it.
+    const auto between = bentSine (resonantShape, peakAtHarmonic (8.5), 240.0);
+    const auto ratio = powerAt (between, 240.0 * 8) / powerAt (between, 240.0 * 9);
+    CHECK (ratio > 0.4);
+    CHECK (ratio < 2.5);
+}
+
+TEST_CASE ("Formant's peak stays at its frequency over the keyboard", "[oscillator][dsp][shaping]")
+{
+    for (const auto note : { 110.0, 220.0, 330.0 })
+    {
+        const auto out = bentSine (formantShape, peakAtFrequency (1000.0), note);
+        const auto loudest = loudestHarmonic (out, note, 1, 30);
+        INFO ("note " << note << ", harmonic " << loudest);
+        CHECK (std::abs (loudest * note - 1000.0) <= 0.51 * note);
+
+        // A band around it: hardly anything an octave and a half below, at a low note.
+        if (note < 120.0)
+            CHECK (powerAt (out, note * 9) > 1.0e4 * powerAt (out, note * 3));
+    }
+
+    // A note above the peak plays at its own pitch.
+    const auto high = bentSine (formantShape, 0.0f, 960.0);
+    CHECK (loudestHarmonic (high, 960.0, 1, 10) == 1);
+}
+
+TEST_CASE ("Pulse gets narrower with Phase distortion", "[oscillator][dsp][shaping]")
+{
+    // The sine's cycle in a quarter of the time has its strongest harmonics around the third.
+    const auto quarter = bentSine (pulseShape, 78.125f, 240.0);
+    CHECK (loudestHarmonic (quarter, 240.0, 1, 12) == 3);
+    const auto narrow = bentSine (pulseShape, 100.0f, 240.0);
+    CHECK (loudestHarmonic (narrow, 240.0, 1, 60) > 15);
+}
+
+TEST_CASE ("the phase shapes hardly alias", "[oscillator][dsp][shaping]")
+{
+    // At a note whose folded harmonics fall between its own, what lies halfway between harmonics is what aliased.
+    constexpr double note = 1760.0 * 1.0093;
+
+    for (const auto shape : { pulseShape, resonantShape, formantShape })
+    {
+        const auto out = bentSine (shape, 100.0f, note);
+        double harmonics = 0.0;
+        double folded = 0.0;
+
+        for (int h = 1; h * note < 18000.0; ++h)
+            harmonics += powerAt (out, h * note);
+
+        for (double f = 60.0; f < 18000.0; f += 40.0)
+            if (std::abs (f / note - std::round (f / note)) * note > 30.0)
+                folded = std::max (folded, powerAt (out, f));
+
+        INFO ("shape " << shape << ", folded " << 10.0 * std::log10 (folded / harmonics) << " dB");
+        CHECK (folded < 1.0e-4 * harmonics);
+    }
+}
+
+TEST_CASE ("several voices play the phase shapes as one does", "[oscillator][dsp][shaping]")
+{
+    // Two voices without detune or spread: the second starts a golden ratio of a cycle on.
+    for (const auto table : { 0.0f, 1.0f })
+    {
+        for (const auto shape : { 0.0f, pulseShape, resonantShape, formantShape })
+        {
+            for (const auto amount : { 6.0f, 60.0f })
+            {
+                const auto voices = [&] (float count, float phase)
+                {
+                    const Oscillator osc ({ { "table", table },
+                                            { "level", 0.0f },
+                                            { "pitch", -9.0f },
+                                            { "phaseShape", shape },
+                                            { "phaseDistortion", amount },
+                                            { "unison", count },
+                                            { "detune", 0.0f },
+                                            { "spread", 0.0f },
+                                            { "phase", phase } });
+                    return osc.render (4800).left();
+                };
+                const auto both = voices (2.0f, 0.0f);
+                const auto first = voices (1.0f, 0.0f);
+                const auto second = voices (1.0f, 222.4922f);
+                float difference = 0.0f;
+
+                for (size_t n = 0; n < both.size(); ++n)
+                    difference = std::max (difference, std::abs (both[n] - (first[n] + second[n]) / std::sqrt (2.0f)));
+
+                INFO ("table " << table << ", shape " << shape << ", " << amount << " %");
+                CHECK (difference < 3.0e-3f);
+            }
+        }
+    }
+}
+
+TEST_CASE ("a phase shape swept by modulation moves without clicks", "[oscillator][dsp][shaping]")
+{
+    // A slow sweep over the whole range changes the wave by no more from one sample to the next than its fastest sine
+    // does.
+    for (const auto shape : { resonantShape, formantShape })
+    {
+        const Oscillator osc (
+            { { "position", 0.0f }, { "level", 0.0f }, { "pitch", -27.0f }, { "phaseShape", shape } });
+        const auto index = osc.node->descriptor().indexOfParam ("phaseDistortion");
+        std::vector<float> sweep (48000);
+
+        for (size_t n = 0; n < sweep.size(); ++n)
+            sweep[n] = 60.0f * static_cast<float> (n) / static_cast<float> (sweep.size());
+
+        const std::array modulated { ModulatedParam { static_cast<size_t> (index), sweep.data() } };
+        StereoBuffer out (48000);
+        std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0], out.channels()[1] } };
+        ProcessContext context;
+        context.numSamples = 48000;
+        context.audioOutputs = outputs;
+        context.modulatedParams = modulated;
+        osc.node->process (context);
+        const auto samples = out.left();
+        const auto fastest = shape > 2.5f ? 100.0 * std::exp2 (7.0 * 0.6) : 55.0 * std::exp2 (5.0 * 0.6);
+        const auto allowed = static_cast<float> (juce::MathConstants<double>::twoPi * fastest / sampleRate * 1.3);
+        float largest = 0.0f;
+
+        for (size_t n = 1; n < samples.size(); ++n)
+            largest = std::max (largest, std::abs (samples[n] - samples[n - 1]));
+
+        INFO ("shape " << shape << ", largest " << largest << ", allowed " << allowed);
+        CHECK (largest < allowed);
+    }
 }
 
 TEST_CASE ("a plain oscillator plays what the full path plays", "[oscillator][dsp]")

@@ -143,7 +143,7 @@ export function ParamSlider({ track, node, param, className, style, snap, locked
   );
 }
 
-/** The Oscillator's Position beside its wave: on Basic shapes it snaps to the pure shapes; on the drawn cycle, which has
+/** The Oscillator's Position beside its wave: on Basic shapes and Analog waves it snaps to the shapes that have names; on the drawn cycle, which has
     one frame, it is locked. */
 export function PositionSlider({ track, node, param, className }: { track: Track; node: GraphNode; param: ParamDescriptor; className?: string }) {
   const table = Math.round(node.params.table ?? TABLES.basic);

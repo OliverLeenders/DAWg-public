@@ -1,0 +1,848 @@
+{
+  "name": "Phase Choir",
+  "graph": {
+    "nodes": {
+      "24": {
+        "id": 24,
+        "type": "dawg.componentInput",
+        "params": {
+        },
+        "x": 0.0,
+        "y": 0.0,
+        "bypassed": false,
+        "modulations": {
+        },
+        "modulationShape": []
+      },
+      "25": {
+        "id": 25,
+        "type": "dawg.voiceInstrument",
+        "params": {
+          "voices": 10.0
+        },
+        "x": 240.0,
+        "y": 0.0,
+        "bypassed": false,
+        "modulations": {
+        },
+        "modulationShape": [],
+        "voice": {
+          "nodes": {
+            "1": {
+              "id": 1,
+              "type": "dawg.voiceInput",
+              "params": {
+              },
+              "x": 0.0,
+              "y": 0.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "2": {
+              "id": 2,
+              "type": "dawg.noteExpression",
+              "params": {
+              },
+              "x": 230.0,
+              "y": -680.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "3": {
+              "id": 3,
+              "type": "dawg.mix",
+              "params": {
+              },
+              "x": 920.0,
+              "y": 0.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "4": {
+              "id": 4,
+              "type": "dawg.controller",
+              "params": {
+                "cc": 1.0,
+                "kind": 0.0
+              },
+              "x": 230.0,
+              "y": -510.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "5": {
+              "id": 5,
+              "type": "dawg.math",
+              "params": {
+                "combine": 0.0,
+                "offset": 0.0,
+                "scale": 100.0
+              },
+              "x": 460.0,
+              "y": -340.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "6": {
+              "id": 6,
+              "type": "dawg.oscillator",
+              "params": {
+                "detune": 16.0,
+                "level": -7.0,
+                "phaseDistortion": 42.857142857142854,
+                "phaseShape": 3.0,
+                "position": 0.0,
+                "randomPhase": 100.0,
+                "seed": 0.0,
+                "spread": 75.0,
+                "unison": 4.0
+              },
+              "x": 690.0,
+              "y": -340.0,
+              "bypassed": false,
+              "modulations": {
+                "2": {
+                  "param": "pitch",
+                  "depth": 1.0,
+                  "active": true
+                },
+                "3": {
+                  "param": "phaseDistortion",
+                  "depth": -0.185651468836987,
+                  "active": true
+                },
+                "4": {
+                  "param": "phaseDistortion",
+                  "depth": 0.012,
+                  "active": true
+                }
+              },
+              "modulationShape": []
+            },
+            "7": {
+              "id": 7,
+              "type": "dawg.controller",
+              "params": {
+                "kind": 1.0
+              },
+              "x": 230.0,
+              "y": -340.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "8": {
+              "id": 8,
+              "type": "dawg.math",
+              "params": {
+                "combine": 0.0,
+                "offset": 0.0,
+                "scale": 0.833333333333333
+              },
+              "x": 460.0,
+              "y": -170.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "9": {
+              "id": 9,
+              "type": "dawg.lfo",
+              "params": {
+                "rateMs": 178.0
+              },
+              "x": 230.0,
+              "y": -170.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "10": {
+              "id": 10,
+              "type": "dawg.math",
+              "params": {
+                "combine": 2.0,
+                "offset": 0.0,
+                "scale": 0.104166666666667
+              },
+              "x": 460.0,
+              "y": 0.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "11": {
+              "id": 11,
+              "type": "dawg.lfo",
+              "params": {
+                "delayMs": 350.0,
+                "fadeMs": 900.0,
+                "rateMs": 178.0
+              },
+              "x": 230.0,
+              "y": 0.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "12": {
+              "id": 12,
+              "type": "dawg.math",
+              "params": {
+                "combine": 0.0,
+                "offset": 0.0,
+                "scale": 0.075
+              },
+              "x": 460.0,
+              "y": 170.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "13": {
+              "id": 13,
+              "type": "dawg.random",
+              "params": {
+                "mode": 2.0,
+                "rateMs": 900.0,
+                "seed": 0.0
+              },
+              "x": 230.0,
+              "y": 170.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "14": {
+              "id": 14,
+              "type": "dawg.oscillator",
+              "params": {
+                "detune": 16.0,
+                "level": -10.0,
+                "phaseDistortion": 50.336599372243043,
+                "phaseShape": 3.0,
+                "position": 0.0,
+                "randomPhase": 100.0,
+                "seed": 3.0,
+                "spread": 75.0,
+                "unison": 4.0
+              },
+              "x": 690.0,
+              "y": -170.0,
+              "bypassed": false,
+              "modulations": {
+                "2": {
+                  "param": "pitch",
+                  "depth": 1.0,
+                  "active": true
+                },
+                "3": {
+                  "param": "phaseDistortion",
+                  "depth": -0.102315290571344,
+                  "active": true
+                },
+                "4": {
+                  "param": "phaseDistortion",
+                  "depth": 0.012,
+                  "active": true
+                }
+              },
+              "modulationShape": []
+            },
+            "15": {
+              "id": 15,
+              "type": "dawg.random",
+              "params": {
+                "mode": 2.0,
+                "rateMs": 1160.0,
+                "seed": 1.0
+              },
+              "x": 230.0,
+              "y": 340.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "16": {
+              "id": 16,
+              "type": "dawg.oscillator",
+              "params": {
+                "detune": 16.0,
+                "level": -24.0,
+                "phaseDistortion": 69.399728501822452,
+                "phaseShape": 3.0,
+                "position": 0.0,
+                "randomPhase": 100.0,
+                "seed": 6.0,
+                "spread": 75.0,
+                "unison": 1.0
+              },
+              "x": 690.0,
+              "y": 0.0,
+              "bypassed": false,
+              "modulations": {
+                "2": {
+                  "param": "pitch",
+                  "depth": 1.0,
+                  "active": true
+                },
+                "3": {
+                  "param": "phaseDistortion",
+                  "depth": -0.028130787902946,
+                  "active": true
+                },
+                "4": {
+                  "param": "phaseDistortion",
+                  "depth": 0.012,
+                  "active": true
+                }
+              },
+              "modulationShape": []
+            },
+            "17": {
+              "id": 17,
+              "type": "dawg.random",
+              "params": {
+                "mode": 2.0,
+                "rateMs": 1420.0,
+                "seed": 2.0
+              },
+              "x": 230.0,
+              "y": 510.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "18": {
+              "id": 18,
+              "type": "dawg.oscillator",
+              "params": {
+                "level": -19.0,
+                "phaseDistortion": 45.0,
+                "position": 0.0,
+                "randomPhase": 100.0,
+                "seed": 11.0
+              },
+              "x": 690.0,
+              "y": 170.0,
+              "bypassed": false,
+              "modulations": {
+                "2": {
+                  "param": "pitch",
+                  "depth": 1.0,
+                  "active": true
+                }
+              },
+              "modulationShape": []
+            },
+            "19": {
+              "id": 19,
+              "type": "dawg.gain",
+              "params": {
+                "amplitude": 0.0,
+                "gainDb": -10.300000000000001
+              },
+              "x": 1150.0,
+              "y": 0.0,
+              "bypassed": false,
+              "modulations": {
+                "1": {
+                  "param": "amplitude",
+                  "depth": 0.5,
+                  "active": true
+                }
+              },
+              "modulationShape": []
+            },
+            "20": {
+              "id": 20,
+              "type": "dawg.adsr",
+              "params": {
+                "attackMs": 180.0,
+                "decayHandleLevel": 82.0,
+                "decayHandleTime": 18.0,
+                "decayMs": 800.0,
+                "releaseHandleLevel": 82.0,
+                "releaseHandleTime": 18.0,
+                "releaseMs": 700.0,
+                "sustain": 90.0
+              },
+              "x": 230.0,
+              "y": 680.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "21": {
+              "id": 21,
+              "type": "dawg.math",
+              "params": {
+                "combine": 0.0,
+                "offset": 45.0,
+                "scale": 55.000000000000007
+              },
+              "x": 460.0,
+              "y": 340.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "22": {
+              "id": 22,
+              "type": "dawg.math",
+              "params": {
+                "combine": 2.0,
+                "offset": 0.0,
+                "scale": 100.0
+              },
+              "x": 690.0,
+              "y": 340.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            },
+            "23": {
+              "id": 23,
+              "type": "dawg.voiceOutput",
+              "params": {
+              },
+              "x": 1380.0,
+              "y": 0.0,
+              "bypassed": false,
+              "modulations": {
+              },
+              "modulationShape": []
+            }
+          },
+          "connections": {
+            "1:0>2:0": {
+              "fromNode": 1,
+              "fromPort": 0,
+              "toNode": 2,
+              "toPort": 0
+            },
+            "1:0>4:0": {
+              "fromNode": 1,
+              "fromPort": 0,
+              "toNode": 4,
+              "toPort": 0
+            },
+            "4:0>5:0": {
+              "fromNode": 4,
+              "fromPort": 0,
+              "toNode": 5,
+              "toPort": 0
+            },
+            "1:0>7:0": {
+              "fromNode": 1,
+              "fromPort": 0,
+              "toNode": 7,
+              "toPort": 0
+            },
+            "7:0>8:0": {
+              "fromNode": 7,
+              "fromPort": 0,
+              "toNode": 8,
+              "toPort": 0
+            },
+            "1:0>9:0": {
+              "fromNode": 1,
+              "fromPort": 0,
+              "toNode": 9,
+              "toPort": 0
+            },
+            "9:0>10:0": {
+              "fromNode": 9,
+              "fromPort": 0,
+              "toNode": 10,
+              "toPort": 0
+            },
+            "4:0>10:1": {
+              "fromNode": 4,
+              "fromPort": 0,
+              "toNode": 10,
+              "toPort": 1
+            },
+            "1:0>11:0": {
+              "fromNode": 1,
+              "fromPort": 0,
+              "toNode": 11,
+              "toPort": 0
+            },
+            "11:0>12:0": {
+              "fromNode": 11,
+              "fromPort": 0,
+              "toNode": 12,
+              "toPort": 0
+            },
+            "2:0>6:2": {
+              "fromNode": 2,
+              "fromPort": 0,
+              "toNode": 6,
+              "toPort": 2
+            },
+            "8:0>6:2": {
+              "fromNode": 8,
+              "fromPort": 0,
+              "toNode": 6,
+              "toPort": 2
+            },
+            "10:0>6:2": {
+              "fromNode": 10,
+              "fromPort": 0,
+              "toNode": 6,
+              "toPort": 2
+            },
+            "12:0>6:2": {
+              "fromNode": 12,
+              "fromPort": 0,
+              "toNode": 6,
+              "toPort": 2
+            },
+            "5:0>6:3": {
+              "fromNode": 5,
+              "fromPort": 0,
+              "toNode": 6,
+              "toPort": 3
+            },
+            "1:0>13:0": {
+              "fromNode": 1,
+              "fromPort": 0,
+              "toNode": 13,
+              "toPort": 0
+            },
+            "13:0>6:4": {
+              "fromNode": 13,
+              "fromPort": 0,
+              "toNode": 6,
+              "toPort": 4
+            },
+            "6:0>3:0": {
+              "fromNode": 6,
+              "fromPort": 0,
+              "toNode": 3,
+              "toPort": 0
+            },
+            "2:0>14:2": {
+              "fromNode": 2,
+              "fromPort": 0,
+              "toNode": 14,
+              "toPort": 2
+            },
+            "8:0>14:2": {
+              "fromNode": 8,
+              "fromPort": 0,
+              "toNode": 14,
+              "toPort": 2
+            },
+            "10:0>14:2": {
+              "fromNode": 10,
+              "fromPort": 0,
+              "toNode": 14,
+              "toPort": 2
+            },
+            "12:0>14:2": {
+              "fromNode": 12,
+              "fromPort": 0,
+              "toNode": 14,
+              "toPort": 2
+            },
+            "5:0>14:3": {
+              "fromNode": 5,
+              "fromPort": 0,
+              "toNode": 14,
+              "toPort": 3
+            },
+            "1:0>15:0": {
+              "fromNode": 1,
+              "fromPort": 0,
+              "toNode": 15,
+              "toPort": 0
+            },
+            "15:0>14:4": {
+              "fromNode": 15,
+              "fromPort": 0,
+              "toNode": 14,
+              "toPort": 4
+            },
+            "14:0>3:1": {
+              "fromNode": 14,
+              "fromPort": 0,
+              "toNode": 3,
+              "toPort": 1
+            },
+            "2:0>16:2": {
+              "fromNode": 2,
+              "fromPort": 0,
+              "toNode": 16,
+              "toPort": 2
+            },
+            "8:0>16:2": {
+              "fromNode": 8,
+              "fromPort": 0,
+              "toNode": 16,
+              "toPort": 2
+            },
+            "10:0>16:2": {
+              "fromNode": 10,
+              "fromPort": 0,
+              "toNode": 16,
+              "toPort": 2
+            },
+            "12:0>16:2": {
+              "fromNode": 12,
+              "fromPort": 0,
+              "toNode": 16,
+              "toPort": 2
+            },
+            "5:0>16:3": {
+              "fromNode": 5,
+              "fromPort": 0,
+              "toNode": 16,
+              "toPort": 3
+            },
+            "1:0>17:0": {
+              "fromNode": 1,
+              "fromPort": 0,
+              "toNode": 17,
+              "toPort": 0
+            },
+            "17:0>16:4": {
+              "fromNode": 17,
+              "fromPort": 0,
+              "toNode": 16,
+              "toPort": 4
+            },
+            "16:0>3:2": {
+              "fromNode": 16,
+              "fromPort": 0,
+              "toNode": 3,
+              "toPort": 2
+            },
+            "2:0>18:2": {
+              "fromNode": 2,
+              "fromPort": 0,
+              "toNode": 18,
+              "toPort": 2
+            },
+            "8:0>18:2": {
+              "fromNode": 8,
+              "fromPort": 0,
+              "toNode": 18,
+              "toPort": 2
+            },
+            "10:0>18:2": {
+              "fromNode": 10,
+              "fromPort": 0,
+              "toNode": 18,
+              "toPort": 2
+            },
+            "12:0>18:2": {
+              "fromNode": 12,
+              "fromPort": 0,
+              "toNode": 18,
+              "toPort": 2
+            },
+            "18:0>3:3": {
+              "fromNode": 18,
+              "fromPort": 0,
+              "toNode": 3,
+              "toPort": 3
+            },
+            "3:0>19:0": {
+              "fromNode": 3,
+              "fromPort": 0,
+              "toNode": 19,
+              "toPort": 0
+            },
+            "1:0>20:0": {
+              "fromNode": 1,
+              "fromPort": 0,
+              "toNode": 20,
+              "toPort": 0
+            },
+            "2:3>21:0": {
+              "fromNode": 2,
+              "fromPort": 3,
+              "toNode": 21,
+              "toPort": 0
+            },
+            "20:0>22:0": {
+              "fromNode": 20,
+              "fromPort": 0,
+              "toNode": 22,
+              "toPort": 0
+            },
+            "21:0>22:1": {
+              "fromNode": 21,
+              "fromPort": 0,
+              "toNode": 22,
+              "toPort": 1
+            },
+            "22:0>19:1": {
+              "fromNode": 22,
+              "fromPort": 0,
+              "toNode": 19,
+              "toPort": 1
+            },
+            "19:0>23:0": {
+              "fromNode": 19,
+              "fromPort": 0,
+              "toNode": 23,
+              "toPort": 0
+            }
+          }
+        }
+      },
+      "26": {
+        "id": 26,
+        "type": "dawg.filter",
+        "params": {
+          "cutoff": 7000.0,
+          "mode": 0.0
+        },
+        "x": 860.0,
+        "y": 0.0,
+        "bypassed": false,
+        "modulations": {
+        },
+        "modulationShape": []
+      },
+      "27": {
+        "id": 27,
+        "type": "dawg.chorus",
+        "params": {
+          "mix": 30.0
+        },
+        "x": 1100.0,
+        "y": 0.0,
+        "bypassed": false,
+        "modulations": {
+        },
+        "modulationShape": []
+      },
+      "28": {
+        "id": 28,
+        "type": "dawg.loopReverb",
+        "params": {
+          "damp": 45.0,
+          "feedback": 60.0,
+          "mix": 28.0,
+          "size": 65.0
+        },
+        "x": 1340.0,
+        "y": 0.0,
+        "bypassed": false,
+        "modulations": {
+        },
+        "modulationShape": []
+      },
+      "29": {
+        "id": 29,
+        "type": "dawg.componentOutput",
+        "params": {
+        },
+        "x": 1620.0,
+        "y": 0.0,
+        "bypassed": false,
+        "modulations": {
+        },
+        "modulationShape": []
+      }
+    },
+    "connections": {
+      "24:0>25:0": {
+        "fromNode": 24,
+        "fromPort": 0,
+        "toNode": 25,
+        "toPort": 0
+      },
+      "25:0>26:0": {
+        "fromNode": 25,
+        "fromPort": 0,
+        "toNode": 26,
+        "toPort": 0
+      },
+      "26:0>27:0": {
+        "fromNode": 26,
+        "fromPort": 0,
+        "toNode": 27,
+        "toPort": 0
+      },
+      "27:0>28:0": {
+        "fromNode": 27,
+        "fromPort": 0,
+        "toNode": 28,
+        "toPort": 0
+      },
+      "28:0>29:0": {
+        "fromNode": 28,
+        "fromPort": 0,
+        "toNode": 29,
+        "toPort": 0
+      }
+    }
+  },
+  "inputs": [
+    {
+      "type": "events",
+      "name": "Notes"
+    }
+  ],
+  "outputs": [
+    {
+      "type": "audio",
+      "name": "Out"
+    }
+  ],
+  "exposed": [
+    {
+      "nodeId": 26,
+      "param": "cutoff",
+      "name": "Tone"
+    },
+    {
+      "nodeId": 5,
+      "param": "offset",
+      "name": "Vowel"
+    },
+    {
+      "nodeId": 27,
+      "param": "mix",
+      "name": "Width"
+    },
+    {
+      "nodeId": 28,
+      "param": "mix",
+      "name": "Space"
+    }
+  ],
+  "version": 21,
+  "sound": {
+    "category": "Pads",
+    "description": "Three sines with peaks that stay where a voice has its formants, whatever the note; the mod wheel closes \"ah\" to \"oo\"",
+    "effects": true
+  }
+}

@@ -1,12 +1,13 @@
 import { TICKS_PER_BEAT, type GraphNode } from '../bridge/protocol';
 import { SINE } from '../graph/LfoShapeEditor';
 import { evaluateCurve } from '../pianoroll/geometry';
+import { useEngineTable } from './engineTables';
 import { TABLES, waveCycle, waveShapeOf } from './oscillatorWave';
 
 // The Oscillator's wave in 2D (its graph node and its panel): the one cycle it plays, its table's frames at the
 // Position crossfaded, or its drawn curve.
 
-const POINTS = 128;
+const POINTS = 256;
 
 /** One cycle of what the oscillator plays at `position`, -1..1; none for a file's table, whose frames the UI hasn't. */
 export function cycleOf(node: GraphNode, position: number, count = POINTS): number[] | undefined {
@@ -19,6 +20,7 @@ export function cycleOf(node: GraphNode, position: number, count = POINTS): numb
 
 /** The cycle as a line around zero, filling its box, or "File" for a file's table. */
 export function WaveCycle({ node, position, className }: { node: GraphNode; position: number; className?: string }) {
+  useEngineTable(node.fileId ? TABLES.basic : waveShapeOf(node.params).table);
   const values = cycleOf(node, position);
   const path = values
     ? [...values, values[0]].map((v, i) => `${i ? 'L' : 'M'}${((i / values.length) * 100).toFixed(2)} ${(15 - v * 12).toFixed(2)}`).join('')

@@ -1,9 +1,13 @@
 import type { ComponentType } from 'react';
 import { NODE_TYPES, type GraphNode, type NodeTypeInfo, type Track } from '../bridge/protocol';
 import { AdsrPanel } from './AdsrPanel';
+import { PartialsPanel } from './PartialsPanel';
 import { PipePanel } from './PipePanel';
+import { ReedPanel } from './ReedPanel';
+import { LipsPanel } from './LipsPanel';
 import { ResonatorsPanel } from './ResonatorsPanel';
 import { StagesPanel } from './StagesPanel';
+import { StepsPanel } from './StepsPanel';
 import { StringPanel } from './StringPanel';
 import { BitCrusherPanel } from './BitCrusherPanel';
 import { ClipperPanel } from './ClipperPanel';
@@ -29,6 +33,11 @@ import { OscilloscopePanel } from './OscilloscopePanel';
 import { RingModPanel } from './RingModPanel';
 import { StepSequencerPanel } from './StepSequencerPanel';
 import { ChorusPanel, FlangerPanel, PhaserPanel } from './ModulationEffectPanels';
+import { FrequencyShifterPanel } from './FrequencyShifterPanel';
+import { GrainsPanel } from './GrainsPanel';
+import { LowPassGatePanel } from './LowPassGatePanel';
+import { OttPanel } from './OttPanel';
+import { PitchShifterPanel } from './PitchShifterPanel';
 import { RotaryPanel } from './RotaryPanel';
 import { SamplerPanel } from './SamplerPanel';
 import { SaturatorPanel } from './SaturatorPanel';
@@ -71,9 +80,14 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.flanger]: FlangerPanel,
   [NODE_TYPES.phaser]: PhaserPanel,
   [NODE_TYPES.rotary]: RotaryPanel,
+  [NODE_TYPES.ott]: OttPanel,
+  [NODE_TYPES.frequencyShifter]: FrequencyShifterPanel,
+  [NODE_TYPES.pitchShifter]: PitchShifterPanel,
+  [NODE_TYPES.lowPassGate]: LowPassGatePanel,
   [NODE_TYPES.lfo]: LfoPanel,
   [NODE_TYPES.adsr]: AdsrPanel,
   [NODE_TYPES.stages]: StagesPanel,
+  [NODE_TYPES.steps]: StepsPanel,
   [NODE_TYPES.component]: ComponentPanel,
   [NODE_TYPES.arpeggiator]: ArpeggiatorPanel,
   [NODE_TYPES.chord]: ChordPanel,
@@ -82,11 +96,15 @@ const PANELS: Record<string, ComponentType<PanelProps>> = {
   [NODE_TYPES.stepSequencer]: StepSequencerPanel,
   [NODE_TYPES.oscillator]: OscillatorPanel,
   [NODE_TYPES.noise]: NoisePanel,
+  [NODE_TYPES.grains]: GrainsPanel,
+  [NODE_TYPES.partials]: PartialsPanel,
   [NODE_TYPES.ringMod]: RingModPanel,
   [NODE_TYPES.comb]: CombPanel,
   [NODE_TYPES.resonators]: ResonatorsPanel,
   [NODE_TYPES.string]: StringPanel,
   [NODE_TYPES.pipe]: PipePanel,
+  [NODE_TYPES.reed]: ReedPanel,
+  [NODE_TYPES.lips]: LipsPanel,
   [NODE_TYPES.formant]: FormantPanel,
   [NODE_TYPES.voiceInstrument]: VoiceInstrumentPanel,
   [NODE_TYPES.controller]: ControllerPanel,

@@ -36,6 +36,17 @@ constexpr std::array<const char*, 3> lfoZeroChoices { "0%", "50%", "100%" };
 
 constexpr float quarterNoteCycle = 13.0f; // "1/4", the default
 
+// The synced cycle, whose note lengths go from short to long, so modulation can move it in whole steps: three of them
+// double or halve a length (docs/design/modern-bass.md, MB8).
+[[nodiscard]] constexpr ParamInfo lfoCycleInfo()
+{
+    ParamInfo info { "cycle",          "Cycle",           0.0f, static_cast<float> (lfoCycleChoices.size() - 1),
+                     quarterNoteCycle, ParamKind::choice, "",   0.0f,
+                     lfoCycleChoices };
+    info.ordered = true;
+    return info;
+}
+
 constexpr std::array<const char*, 2> lfoModeChoices { "Loop", "Envelope" };
 
 // Envelope mode (docs/design/voice-instrument-roadmap.md, B6) plays the shape once from each trigger, taking the rate or
@@ -45,8 +56,7 @@ constexpr std::array<const char*, 2> lfoModeChoices { "Loop", "Envelope" };
 constexpr std::array<ParamInfo, 10> lfoParams { {
     { "sync", "Tempo sync", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
     { "rateMs", "Rate", minRateMs, 10000.0f, 500.0f, ParamKind::continuous, "ms", 500.0f },
-    { "cycle", "Cycle", 0.0f, static_cast<float> (lfoCycleChoices.size() - 1), quarterNoteCycle, ParamKind::choice, "",
-      0.0f, lfoCycleChoices },
+    lfoCycleInfo(),
     { "retrigger", "Retrigger", 0.0f, 1.0f, 1.0f, ParamKind::toggle },
     { "phase", "Phase", 0.0f, 1.0f, 0.0f, ParamKind::continuous, "cycles" },
     { "zero", "Zero", 0.0f, 2.0f, 1.0f, ParamKind::choice, "", 0.0f, lfoZeroChoices },
@@ -70,8 +80,11 @@ enum LfoParam : size_t
     lfoFadeParam,
 };
 
-const NodeDescriptor lfoDescriptor { nodetype::lfo, "LFO", modulationSourceInputs, modulationOutput,
-                                     lfoParams,     true,  NodeCategory::utility };
+// Its modulation slots come after the notes and the trigger, so another source can move its Cycle or Rate.
+constexpr auto lfoInputs = withModulationInputs (modulationSourceInputs);
+
+const NodeDescriptor lfoDescriptor { nodetype::lfo,        "LFO", lfoInputs, modulationOutput, lfoParams, true,
+                                     NodeCategory::utility };
 
 // Attack, decay and release are each a free curve segment (CurveShape::free): a cubic Bezier whose handles point at
 // its tension point, which sits anywhere in the rectangle between the segment's ends. The handle's time and level are
@@ -337,6 +350,7 @@ public:
     void prepare (const ProcessSpec& spec) override
     {
         m_sampleRate = spec.sampleRate;
+        m_jumpSamples = std::max (1, static_cast<int> (std::lround (jumpSeconds * spec.sampleRate)));
         reset();
     }
 
@@ -344,6 +358,10 @@ public:
     {
         m_started = false;
         m_triggered = false;
+        m_startPhase = 0.0;
+        m_beats = 0.0;
+        m_cycle = noCycle;
+        m_jumpLeft = 0;
         m_envelopePhase = 0.0;
         m_envelopeStarted = false;
         m_sinceTrigger = fadedIn;
@@ -377,13 +395,8 @@ public:
         const auto& transport = *context.transport;
         const auto* shape = m_shape.acquire();
         const auto sync = params().get (syncParam) >= toggleThreshold;
-        const auto rateMs = std::max (minRateMs, params().get (rateParam));
-        const auto cycleIndex =
-            std::clamp (static_cast<size_t> (std::max (0L, std::lround (params().get (cycleParam)))), size_t { 0 },
-                        lfoCycleBeats.size() - 1);
-        const auto syncBeats = lfoCycleBeats[cycleIndex];
         const auto retrigger = params().get (retriggerParam) >= toggleThreshold;
-        const auto phaseOffset = static_cast<double> (params().get (phaseParam));
+        const auto phases = follow (context, phaseParam);
         const auto zero = static_cast<int> (std::lround (params().get (zeroParam)));
 
         const auto* triggerInput = context.audioInputs.size() > 1 ? &context.audioInputs[1] : nullptr;
@@ -391,8 +404,9 @@ public:
         size_t nextEvent = 0;
         const auto ticksPerSample =
             context.numSamples > 0 ? (transport.endTick - transport.startTick) / context.numSamples : 0.0;
-        const auto freeIncrement = m_sampleRate > 0.0 ? 1.0 / (m_sampleRate * rateMs / msPerSecond) : 0.0;
-        const auto syncIncrement = ticksPerSample / static_cast<double> (ticksPerBeat) / syncBeats;
+        const auto beatsPerSample = ticksPerSample / static_cast<double> (ticksPerBeat);
+        const Speed speed { follow (context, cycleParam), follow (context, rateParam), sync, beatsPerSample,
+                            m_sampleRate };
         const auto samplesOf = [this] (size_t param)
         {
             return static_cast<juce::int64> (
@@ -404,14 +418,15 @@ public:
         if (params().get (lfoModeParam) >= toggleThreshold)
         {
             const auto sustain = std::clamp (static_cast<double> (params().get (lfoSustainParam)) / 100.0, 0.0, 1.0);
-            playEnvelope (context, shape, events, sync ? syncIncrement : freeIncrement, sustain, zero);
+            playEnvelope (context, shape, events, speed, sustain, zero);
             return;
         }
 
         // The compiler applies the parameters after prepare(), so the start phase is read on the first block.
         if (! m_started)
         {
-            m_phase = std::fmod (phaseOffset, 1.0);
+            m_phase = std::fmod (static_cast<double> (phases.at (0)), 1.0);
+            m_startPhase = m_phase;
             m_started = true;
         }
 
@@ -419,6 +434,7 @@ public:
 
         for (int s = 0; s < context.numSamples; ++s)
         {
+            const auto phaseOffset = static_cast<double> (phases.at (s));
             phase = takeEvents (events, nextEvent, s, retrigger ? phaseOffset : phase, phase);
 
             const auto trigger = triggerInput != nullptr ? triggerLevel (*triggerInput, s) : 0.0f;
@@ -432,28 +448,146 @@ public:
 
             m_triggered = audioTrigger;
 
+            if (retrigger && m_sinceTrigger == 0)
+            {
+                m_startPhase = phase;
+                m_beats = 0.0;
+            }
+
             // A tempo-synced LFO without retriggering follows the timeline. MIDI or audio retriggering, and free
             // running, advance from the phase instead.
             const auto timeline = sync && ! retrigger && ! audioTrigger;
             const auto beats = (transport.startTick + ticksPerSample * s) / static_cast<double> (ticksPerBeat);
-            const auto cycle = std::fmod (timeline ? phaseOffset + beats / syncBeats : phase, 1.0);
-            const auto value = lfoValue (shape, cycle, zero) * fadeGain();
+            const auto level = timeline ? levelAt (shape, zero, speed.cycleAt (s), phaseOffset, beats, true, phase)
+                                        : levelAt (shape, zero, sync ? speed.cycleAt (s) : noCycle, m_startPhase,
+                                                   m_beats, false, phase);
+            const auto value = level * fadeGain();
 
             out[0][s] = value;
             out[1][s] = value;
 
             if (! timeline)
-                phase = std::fmod (phase + (sync ? syncIncrement : freeIncrement), 1.0);
+                phase = std::fmod (phase + speed.incrementAt (s), 1.0);
+
+            m_beats += beatsPerSample;
         }
 
         m_phase = phase;
     }
 
 private:
+    // The synced cycle's index in lfoCycleBeats for a parameter value.
+    [[nodiscard]] static size_t cycleStep (float value) noexcept
+    {
+        return std::min (static_cast<size_t> (std::max (0L, std::lround (value))), lfoCycleBeats.size() - 1);
+    }
+
+    // A parameter's value at each sample of a block: as modulation moves it, or still.
+    struct Followed
+    {
+        const float* values = nullptr;
+        float still = 0.0f;
+
+        [[nodiscard]] float at (int s) const noexcept { return values != nullptr ? values[s] : still; }
+    };
+
+    [[nodiscard]] Followed follow (const ProcessContext& context, size_t param) const noexcept
+    {
+        for (const auto& modulated : context.modulatedParams)
+            if (modulated.param == param)
+                return { modulated.values, 0.0f };
+
+        return { nullptr, params().get (param) };
+    }
+
+    // How fast the shape plays at each sample of a block. Without modulation that is worked out once.
+    class Speed
+    {
+    public:
+        Speed (Followed cycles, Followed rates, bool sync, double beatsPerSample, double sampleRate) noexcept
+            : m_cycles (cycles),
+              m_rates (rates),
+              m_sync (sync),
+              m_beatsPerSample (beatsPerSample),
+              m_sampleRate (sampleRate),
+              m_cycle (cycleStep (cycles.at (0))),
+              m_increment (increment (m_cycle, rates.at (0)))
+        {
+        }
+
+        [[nodiscard]] size_t cycleAt (int s) const noexcept
+        {
+            return m_cycles.values != nullptr ? cycleStep (m_cycles.values[s]) : m_cycle;
+        }
+
+        [[nodiscard]] double incrementAt (int s) const noexcept
+        {
+            return (m_sync ? m_cycles : m_rates).values != nullptr ? increment (cycleAt (s), m_rates.at (s))
+                                                                   : m_increment;
+        }
+
+    private:
+        [[nodiscard]] double increment (size_t cycle, float rateMs) const noexcept
+        {
+            if (m_sync)
+                return m_beatsPerSample / lfoCycleBeats[cycle];
+
+            return m_sampleRate > 0.0 ? 1.0 / (m_sampleRate * std::max (minRateMs, rateMs) / msPerSecond) : 0.0;
+        }
+
+        Followed m_cycles;
+        Followed m_rates;
+        bool m_sync = false;
+        double m_beatsPerSample = 0.0;
+        double m_sampleRate = 0.0;
+        size_t m_cycle = 0;
+        double m_increment = 0.0;
+    };
+
+    // What is left of the step a new cycle length made: it fades out, so a change between two beats doesn't click. On a
+    // beat both lengths begin a cycle, and there is no step.
+    [[nodiscard]] float jump() const noexcept
+    {
+        return m_jumpLeft > 0 ? m_jump * static_cast<float> (m_jumpLeft) / static_cast<float> (m_jumpSamples) : 0.0f;
+    }
+
+    // The shape's level with the synced cycle `cycle` (noCycle when it runs free). `phase` is where the shape is; on the
+    // timeline that is worked out from `start`, the phase at beat 0, and `beats`. A new cycle length takes the place it would
+    // have had if it had run since `start`, the last trigger or the beginning of the timeline, so its cycles stay on the
+    // beat (docs/design/modern-bass.md, MB8).
+    [[nodiscard]] float levelAt (const Curve* shape, int zero, size_t cycle, double start, double beats, bool timeline,
+                                 double& phase) noexcept
+    {
+        const auto place = [start, beats] (size_t length)
+        { return std::fmod (start + beats / lfoCycleBeats[length], 1.0); };
+
+        const auto changed = cycle != noCycle && m_cycle != noCycle && cycle != m_cycle;
+        const auto before = changed ? lfoValue (shape, timeline ? place (m_cycle) : phase, zero) + jump() : 0.0f;
+        m_cycle = cycle;
+
+        if (timeline || changed)
+            phase = place (cycle);
+
+        const auto level = lfoValue (shape, phase, zero);
+
+        if (changed)
+        {
+            m_jump = before - level;
+            m_jumpLeft = m_jumpSamples;
+        }
+
+        if (m_jumpLeft == 0)
+            return level;
+
+        const auto faded = std::clamp (level + jump(), zero == 2 ? 0.0f : -1.0f, zero == 0 ? 0.0f : 1.0f);
+        --m_jumpLeft;
+        return faded;
+    }
+
     // Envelope mode (B6): the shape once from each note-on or audio trigger, holding at the sustain point while the
     // gate is held. Before the first trigger it rests at the start.
     void playEnvelope (const ProcessContext& context, const Curve* shape, std::span<const NoteEvent> events,
-                       double increment, double sustain, int zero) noexcept
+                       const Speed& speed, double sustain, int zero) noexcept
     {
         const auto& out = context.audioOutputs[0];
         const auto* triggerInput = context.audioInputs.size() > 1 ? &context.audioInputs[1] : nullptr;
@@ -485,7 +619,7 @@ private:
             const auto stop = held && phase <= sustain ? sustain : 1.0;
 
             if (m_envelopeStarted)
-                phase = std::min (phase + increment, std::max (stop, phase));
+                phase = std::min (phase + speed.incrementAt (s), std::max (stop, phase));
         }
 
         m_envelopePhase = phase;
@@ -528,6 +662,14 @@ private:
 
     double m_sampleRate = 48000.0;
     double m_phase = 0.0;
+    double m_startPhase = 0.0; // where the last trigger put m_phase
+    double m_beats = 0.0;      // since that trigger
+    static constexpr size_t noCycle = std::numeric_limits<size_t>::max();
+    size_t m_cycle = noCycle; // the synced cycle playing, an index into lfoCycleBeats
+    static constexpr double jumpSeconds = 0.005;
+    float m_jump = 0.0f; // see jump()
+    int m_jumpSamples = 1;
+    int m_jumpLeft = 0;
     double m_envelopePhase = 0.0;   // Envelope mode's place in the shape, 0..1
     bool m_envelopeStarted = false; // whether it has been triggered since reset()
     bool m_started = false;         // whether m_phase has been set from the phase parameter

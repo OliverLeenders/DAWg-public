@@ -11,9 +11,9 @@ export function hasKeyDetector(type: string) {
   return type === NODE_TYPES.compressor || type === NODE_TYPES.gate || type === NODE_TYPES.expander;
 }
 
-/** Whether a type is a modulation source with an audio trigger (docs/design/modulation.md, M3, M4; sound-nodes.md, ND1). */
+/** Whether a type is a modulation source with an audio trigger (docs/design/modulation.md, M3, M4; sound-nodes.md, ND1, ND17). */
 export function isTriggered(type: string) {
-  return type === NODE_TYPES.lfo || type === NODE_TYPES.adsr || type === NODE_TYPES.stages || type === NODE_TYPES.random;
+  return type === NODE_TYPES.lfo || type === NODE_TYPES.adsr || type === NODE_TYPES.stages || type === NODE_TYPES.steps || type === NODE_TYPES.random;
 }
 
 /** Whether a node can be keyed: a dynamics processor, an effect plugin with a sidechain bus, a modulation source's

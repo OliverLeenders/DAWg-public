@@ -20,6 +20,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 #include <atomic>
+#include <functional>
 #include <future>
 #include <map>
 #include <optional>
@@ -134,8 +135,17 @@ private:
     void importSamples (std::vector<juce::File> files, ObjectId trackId, ObjectId nodeId, const juce::var& options);
     void importSfz (const juce::File& patch, ObjectId trackId, ObjectId nodeId);
     void importImpulse (juce::File file, ObjectId trackId, ObjectId nodeId);
-    void importWavetable (juce::File file, ObjectId trackId, ObjectId nodeId);
-    void importNodeFile (juce::File file, ObjectId trackId, ObjectId nodeId, const juce::Array<juce::var>& after);
+    void importWavetable (const juce::File& file, ObjectId trackId, ObjectId nodeId);
+    void importGrains (const juce::File& file, ObjectId trackId, ObjectId nodeId);
+
+    /**
+        Copies a file into the pool and gives it to a node.
+
+        @param label  What the step is called, in Undo.
+        @param after  Called with the file's length in frames; the commands it returns are applied in the same step.
+    */
+    void importNodeFile (juce::File file, ObjectId trackId, ObjectId nodeId, const juce::String& label,
+                         const std::function<juce::Array<juce::var> (juce::int64 frames)>& after);
     void locateMissing (ObjectId fileId);
     void registerRecordHandlers();
     void registerExplorerHandlers();

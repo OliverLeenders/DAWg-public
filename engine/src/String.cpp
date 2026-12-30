@@ -32,7 +32,7 @@ constexpr size_t laneCount = Lanes::size();
 static_assert (laneCount == 4);
 
 constexpr size_t mostStrings = 3;
-constexpr size_t mostAllPasses = 8;
+constexpr size_t mostAllPasses = 16;
 constexpr int coefficientInterval = 16;
 constexpr double pi = juce::MathConstants<double>::pi;
 constexpr double twoPi = juce::MathConstants<double>::twoPi;
@@ -166,15 +166,21 @@ constexpr double lossFrequency = 4000.0;
     return most * std::expm1 (steepness * amount) / std::expm1 (steepness);
 }
 
-// The coefficient that puts a partial three quarters of the way up, among those that are heard most, where the stiffness wants
-// it, which leaves the others about as close as they get. `from` is a good guess, as the last one is.
+// Notes below this one, a little under B3, get all the all-passes.
+constexpr double lowNote = 240.0;
+
+// The coefficient that puts one partial where the stiffness wants it. Among those that are heard most it lies three quarters of
+// the way up, which leaves the others about as close as they get. A low note has so many that the ones that count, near its
+// bottom, would be stretched too far: an octave below lowNote and further down it lies halfway up. `from` is a good guess, as
+// the last one is.
 [[nodiscard]] double allPassFor (const Loop& loop, double stiffness, double sampleRate, double from) noexcept
 {
     constexpr double heardUpTo = 4000.0;
     constexpr double partialsHeard = 40.0;
     constexpr double most = 0.985;
     constexpr int steps = 8;
-    const auto n = std::max (2.0, 0.75 * std::min (partialsHeard, heardUpTo / loop.frequency));
+    const auto low = std::clamp (std::log2 (lowNote / loop.frequency), 0.0, 1.0);
+    const auto n = std::max (2.0, std::lerp (0.75, 0.55, low) * std::min (partialsHeard, heardUpTo / loop.frequency));
     const auto ratio = ratioOf (n, stiffness);
     const auto w = twoPi * loop.frequency / sampleRate;
     const auto high = std::min (w * ratio, 0.95 * pi);
@@ -241,7 +247,7 @@ constexpr double lossFrequency = 4000.0;
     return loop;
 }
 
-// As many all-passes as the period has room for.
+// As many all-passes as the period has room for, and the note has use for: a high one is as good with eight.
 [[nodiscard]] size_t allPassesFor (const Settings& settings, double sampleRate) noexcept
 {
     constexpr double shortPeriod = 32.0;
@@ -249,7 +255,12 @@ constexpr double lossFrequency = 4000.0;
     if (settings.stiffness <= 0.0f)
         return 0;
 
-    return sampleRate / frequencyOf (settings, sampleRate) < shortPeriod ? mostAllPasses / 2 : mostAllPasses;
+    const auto frequency = frequencyOf (settings, sampleRate);
+
+    if (sampleRate / frequency < shortPeriod)
+        return mostAllPasses / 4;
+
+    return frequency < lowNote ? mostAllPasses : mostAllPasses / 2;
 }
 
 // What is left for the delay line, in samples, of the period of a string at `frequency`.

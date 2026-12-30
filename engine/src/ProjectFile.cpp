@@ -1448,12 +1448,40 @@ using WidenedParam = const ParamInfo* (*) (const juce::String& type, const juce:
     return type == nodetype::adsr && found != version18EnvelopeTimes.end() ? &*found : nullptr;
 }
 
+// The oscillator's Table in versions 18 to 20, before Growl and Vowels (modern-bass.md, MB6) and the tables of analog
+// synths (analog-tables.md).
+constexpr ParamInfo version20Table { "table", "Table", 0.0f, 4.0f, 0.0f, ParamKind::choice };
+
+// Its Frame size in the same versions, before a file could be cut at each cycle (analog-tables.md, AT7).
+constexpr ParamInfo version20FrameSize { "frameSize", "Frame size", 0.0f, 4.0f, 3.0f, ParamKind::choice };
+
+[[nodiscard]] const ParamInfo* version20OscillatorParam (const juce::String& type, const juce::String& param) noexcept
+{
+    if (type != nodetype::oscillator)
+        return nullptr;
+
+    if (param == version20FrameSize.id)
+        return &version20FrameSize;
+
+    return param == version20Table.id ? &version20Table : nullptr;
+}
+
 // The Filter's mode in version 19, before the Diode and the Sallen-Key (docs/design/sound-nodes.md, ND8).
 constexpr ParamInfo version19FilterMode { "mode", "Mode", 0.0f, 4.0f, 0.0f, ParamKind::choice };
 
 [[nodiscard]] const ParamInfo* version19Param (const juce::String& type, const juce::String& param) noexcept
 {
-    return type == nodetype::filter && param == version19FilterMode.id ? &version19FilterMode : nullptr;
+    return type == nodetype::filter && param == version19FilterMode.id ? &version19FilterMode
+                                                                       : version20OscillatorParam (type, param);
+}
+
+// The Filter's mode in version 20, before the Notches and the Disperser (docs/design/modern-bass.md, MB5).
+constexpr ParamInfo version20FilterMode { "mode", "Mode", 0.0f, 6.0f, 0.0f, ParamKind::choice };
+
+[[nodiscard]] const ParamInfo* version20Param (const juce::String& type, const juce::String& param) noexcept
+{
+    return type == nodetype::filter && param == version20FilterMode.id ? &version20FilterMode
+                                                                       : version20OscillatorParam (type, param);
 }
 
 // A built-in node type's parameter as it is now, or nullptr.
@@ -1734,9 +1762,14 @@ juce::var migrate (const juce::var& json)
     if (static_cast<int> (result["version"]) == 18)
         result = migrateWidened (result, 19, version18Param);
 
-    // The Filter has two more modes. The modes stay; the lanes and links on them are scaled to the longer list.
+    // The Filter got two more modes twice, and the oscillator two more tables. The modes and tables stay; the lanes and
+    // links on them are scaled to the longer lists. That scales straight to today's lists, so a version 19 file skips
+    // version 20.
     if (static_cast<int> (result["version"]) == 19)
-        result = migrateWidened (result, 20, version19Param);
+        result = migrateWidened (result, 21, version19Param);
+
+    if (static_cast<int> (result["version"]) == 20)
+        result = migrateWidened (result, 21, version20Param);
 
     return result;
 }

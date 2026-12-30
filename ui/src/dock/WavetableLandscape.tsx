@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BUILTIN_FRAMES, waveCycle, type WaveShape } from './oscillatorWave';
+import { useEngineTable } from './engineTables';
+import { frameCount, peakText, waveCycle, type WaveShape } from './oscillatorWave';
 import { facetsOf, fitBox, project, type Point2, type Projected } from './landscapeGeometry';
 
 // A built-in table as a landscape (landscapeGeometry.ts), drawn on a canvas: the surface in facets, furthest first,
@@ -8,24 +9,28 @@ import { facetsOf, fitBox, project, type Point2, type Projected } from './landsc
 /** Rows along Position and points along the phase. */
 const ROWS = 32;
 const COLUMNS = 48;
+const PEAK_COLUMNS = 144; // with a phase shape that has a peak, whose cycle has many waves
 /** The played cycle's points. */
-const LINE_POINTS = 96;
+const LINE_POINTS = 256;
 const MARGIN = 6;
 
 /** One cycle at Position w (0..1), closed on its first value. */
 function rowAt(shape: WaveShape, count: number, w: number) {
-  const values = waveCycle(shape, count, w * (BUILTIN_FRAMES - 1));
+  const values = waveCycle(shape, count, w * (frameCount(shape.table) - 1));
   return [...values, values[0]];
 }
 
 export function WavetableLandscape({ shape }: { shape: WaveShape }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const { table, fold, phaseDistortion } = shape;
+  const { table, fold, phaseDistortion, phaseShape } = shape;
+  const ready = useEngineTable(table);
+  const columns = peakText(shape) ? PEAK_COLUMNS : COLUMNS;
   // The surface only changes with the table and its shaping, not with the Position.
   const rows = useMemo(
-    () => Array.from({ length: ROWS + 1 }, (_, r) => rowAt({ table, fold, phaseDistortion, position: 0 }, COLUMNS, r / ROWS)),
-    [table, fold, phaseDistortion],
+    () => Array.from({ length: ROWS + 1 }, (_, r) => rowAt({ table, fold, phaseDistortion, phaseShape, position: 0 }, columns, r / ROWS)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [table, fold, phaseDistortion, phaseShape, columns, ready],
   );
 
   useEffect(() => {

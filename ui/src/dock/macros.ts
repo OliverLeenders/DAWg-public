@@ -1,5 +1,6 @@
 import { NODE_TYPES, type GraphNode, type ModulationSlot, type NodeTypeInfo, type ParamDescriptor, type Track, type TrackGraph } from '../bridge/protocol';
 import { depthBetween, modulatedValue } from '../graph/params';
+import { stepParam, stepsOf } from '../graph/stepShape';
 import { nodesWithin } from '../graph/voice';
 
 // Macros and the links between modulation sources and the parameters they drive (docs/design/macros-and-modulation-column.md,
@@ -106,6 +107,12 @@ export function drivenBy(link: SlotLink, source: SourceRef, macros: GraphNode | 
   return link.sources.some((s) => s.node.id === source.nodeId && (source.knob === undefined || s.port === source.knob));
 }
 
+/** The lowest and the highest value of the steps that play, and 0, where the knob itself stands. */
+function stepsRange(source: GraphNode): [number, number] {
+  const values = stepsOf((id) => stepParam(source.params, id)).map((step) => step.value);
+  return [Math.min(0, ...values), Math.max(0, ...values)];
+}
+
 /** The range a source's signal covers, for a ring's swing: a macro's by its neutral position, an LFO's by its zero
     position, an envelope's and the expression's unipolar outputs 0..1. */
 export function signalRange(source: GraphNode | undefined, port: number): [number, number] {
@@ -119,6 +126,8 @@ export function signalRange(source: GraphNode | undefined, port: number): [numbe
     return zero === 0 ? [-1, 0] : zero === 2 ? [0, 1] : [-1, 1];
   }
   if (source.type === NODE_TYPES.adsr || source.type === NODE_TYPES.stages || source.type === NODE_TYPES.envelopeFollower) return [0, 1];
+  // A Steps by the steps that play: one of positive values only swings a knob one way (sound-nodes.md, ND17).
+  if (source.type === NODE_TYPES.steps) return stepsRange(source);
   // Note Expression: Pitch is bipolar; pressure, timbre, velocity, gate and release velocity run 0..1.
   if (source.type === NODE_TYPES.noteExpression) return port === 0 ? [-1, 1] : [0, 1];
   // Voice Info by its range (voice-instrument-roadmap.md, B5).

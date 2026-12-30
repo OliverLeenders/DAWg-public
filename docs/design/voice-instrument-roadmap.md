@@ -145,7 +145,8 @@ is reused for the drawn waveform. **M.**
 * **Tables:** four built-ins of 64 frames (**Table**: Basic sine–triangle–saw–square, Pulse width, Harmonics, Sync), or
   an audio file in the node's `fileId` (Oscillators now read a pool file, as the Convolution Reverb does), mixed to
   mono and cut into up to 256 frames of **Frame size** samples (256–4096). Loading a WAV with Serum's `clm ` chunk
-  sets Frame size from it. Frames of other lengths are moved to 2048 samples through their spectrum. Files and
+  sets Frame size from it. A recording of one held note can be cut at each of its cycles instead (Frame size **Each
+  cycle**, analog-tables.md, AT7). Frames of other lengths are moved to 2048 samples through their spectrum. Files and
   built-ins are normalised to a peak of 1; a drawn cycle plays as drawn.
 * **Mipmap:** each frame is stored at 2048 samples in ten levels, level k keeping the harmonics up to 512 >> k
   (a quarter of the frame, so linear interpolation reads the highest from four samples a cycle), DC removed. A copy
@@ -288,6 +289,22 @@ and a port, which need no migration: a missing parameter takes its default.
    pitch the body, with 5 and 6 a little out of tune so it beats. The first Curve after an envelope bends where its quicker
    first decay ends; the others are velocity in dB, less of operator 6 up the keyboard, and the detuning by key.
    It has been compared with a rendering computed from the DX7's published tables, not with the instrument itself.
+10. **(C10) Phase shapes** (2026-12-30; synthesis-review.md, SR10). **Phase shape** (`phaseShape`) picks what Phase distortion
+    does to the cycle, whichever table it comes from. A sine shows each of them best. The panel calls the choice **Distort to**.
+    * **Saw** is C7's bend, and the default, so every project sounds as it did.
+    * **Pulse** reads the whole cycle in a part of the time, down to 4 % at 100 %, and rests on its first value for the rest.
+    * **Resonant** reads the cycle over and over, up to 32 times as fast, under a window that falls from 1 to 0 and starts anew with
+      each cycle, as Casio's resonant waveforms do. It starts at a sine's lowest point and is measured from there, so the wave
+      begins and ends at the same value and the speed need not be a whole number: a saw whose harmonics end in a peak, as a
+      resonant low-pass filter leaves one. It mixes in over the first 12.5 %, so it starts from the plain cycle without a jump.
+      Of Casio's three windows, only the falling one is there.
+    * **Formant** has a window that opens and closes softly, and a peak from 100 Hz to 12.8 kHz that stays at its frequency
+      whatever the note: a vowel's formant, or with three oscillators a vowel. A note above the peak plays its own cycle once.
+
+    Both peaks move by the same share of an octave for each percent, so an envelope sweeps them evenly. The picture in the panel
+    names the peak's harmonic or frequency; it draws Formant at C4. No cycle is read faster than 16 kHz at 2× and 48 kHz, and the
+    table's band-limited copy is chosen for the speed it is read at, so what folds back stays 40 dB below the sound even at 1.8 kHz
+    and 100 %. Phase Bass, Crossing Peaks and Phase Choir in the library are made with them (sound-library.md, section 6).
 
 ### Phase D: voice handling (on A6)
 
@@ -366,6 +383,7 @@ A share of one core; runs vary by about 10–20 %.
 | Saw, Unison 4 / 8 | 27–30 / 48–49 (32 / 63) | 0.13–0.14 / 0.23 % |
 | Saw at 2× / 4× | 20 / 33–34 (24 / 43) | 0.09 / 0.16 % |
 | Sync or Phase distortion (2×) | 58–74 (59–70) | 0.28–0.35 % |
+| Phase shape Pulse / Formant / Resonant (2×; measured 2026-12-30) | 79 / 91 / 96 | 0.38 / 0.44 / 0.46 % |
 | FM or Feedback (2×) | 58–61 (88–89) | 0.28–0.29 % |
 | Saw, Fold (2×) | 110 (101) | 0.53 % |
 | Sine, FM at 4× | 115–118 (169) | 0.55–0.57 % |

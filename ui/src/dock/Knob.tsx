@@ -18,6 +18,7 @@ import { useAnalysis } from './analysis';
 import { MOD_DROP_ATTRIBUTE, useSourceDrop } from './sourceDrop';
 import { paramTaper } from '../graph/params';
 import { Toggle } from '../ui/controls';
+import { PictureSelect } from '../ui/PictureSelect';
 
 // A rotary control for a node parameter: drag up or down (Shift for fine), double-click to reset. The arc spans
 // 270 degrees, along the same curve as the inspector's sliders.
@@ -124,9 +125,9 @@ const MAX_STEPPER_STEPS = 16;
 /** Whether an integer parameter has few enough values for a stepper. */
 export const steppable = (param: ParamDescriptor) => param.kind === 'integer' && param.max - param.min <= MAX_STEPPER_STEPS;
 
-/** Choices with a picture for every value (waveforms, filter types, directions) are pictures side by side, up to this
-    many (2.1, 2.2). */
-const MAX_GLYPH_SEGMENTS = 9;
+/** Choices with a picture for every value (waveforms, directions) are pictures side by side, up to this many (2.1,
+    2.2). More of them (filter types) no longer read at a glance and go in a menu with their names. */
+const MAX_GLYPH_SEGMENTS = 5;
 
 /** Whether a choice parameter's values are buttons side by side: only pictures. Words always go in a menu, which
     takes the width of one name rather than of all of them (design-system.md, DS14). */
@@ -489,6 +490,17 @@ export function ChoiceSlot({
       </div>
     );
   }
+  if (allHaveGlyphs(param.choices))
+    return (
+      <div className={`knob ${inactiveClass(node, param)}`} inert={locked(node, param)}>
+        <PictureSelect className="choice-slot" label={name} choices={param.choices} picture={glyphFor} value={chosen} onChange={(i) => edit.set(i)} />
+        <MidiLearnable target={{ trackId: track.id, nodeId: node.id, param: param.id }}>
+          <span className="knob-label" title={name}>
+            {name}
+          </span>
+        </MidiLearnable>
+      </div>
+    );
   return (
     <div className={`knob ${inactiveClass(node, param)}`} inert={locked(node, param)}>
       <select
@@ -513,10 +525,10 @@ export function ChoiceSlot({
 }
 
 /** A parameter's control in a panel's row of knobs, by its kind (docs/ui-review-2026-11-10.md, 1.1): a menu for a
-    choice, a switch for a toggle, a knob for a number. Every panel that lists parameters uses this, so no switch ends
+    choice (a knob for one that modulation can move, whose values are steps along a scale), a switch for a toggle, a knob for a number. Every panel that lists parameters uses this, so no switch ends
     up on a knob. */
 export function ParamSlot({ track, node, param, label }: { track: Track; node: GraphNode; param: ParamDescriptor; label?: string }) {
-  if (param.kind === 'choice') return <ChoiceSlot track={track} node={node} param={param} label={label} />;
+  if (param.kind === 'choice' && !param.modulatable) return <ChoiceSlot track={track} node={node} param={param} label={label} />;
   if (param.kind === 'toggle') return <SlotToggle track={track} node={node} param={param} label={label} />;
   return <Knob track={track} node={node} param={param} label={label} />;
 }

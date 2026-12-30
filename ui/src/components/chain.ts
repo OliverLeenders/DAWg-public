@@ -121,13 +121,14 @@ export function isInstrument(node: GraphNode) {
   );
 }
 
-/** Node types that are modulation sources (LFO, ADSR, Stages, Note Expression, Controller, Random, Voice Info, Envelope Follower, Macros) or modulation
+/** Node types that are modulation sources (LFO, ADSR, Stages, Steps, Note Expression, Controller, Random, Voice Info, Envelope Follower, Macros) or modulation
     utilities (Math, Curve, Quantise, Slew; voice-instrument-roadmap.md, B3), not inserts. */
 export function isModulationSourceType(type: string) {
   return (
     type === NODE_TYPES.lfo ||
     type === NODE_TYPES.adsr ||
     type === NODE_TYPES.stages ||
+    type === NODE_TYPES.steps ||
     type === NODE_TYPES.noteExpression ||
     type === NODE_TYPES.controller ||
     type === NODE_TYPES.random ||

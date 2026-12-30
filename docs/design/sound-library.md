@@ -2,7 +2,8 @@
 
 Status: **built** (2026-12-28), steps 1 to 6: instrument components (SL4), sound files (SL2), the menu (SL5), stepping
 through sounds (SL6) and thirty-one sounds. A second round has begun, with seven struck bars and metals, six
-plucked strings, two bowed sounds, two FM sounds with multi-stage envelopes, two cast metals, a steel-string guitar, an acoustic piano, two sounds with new filters and three flutes (section 6). Not tried yet in the running app or from the installer. The decisions are numbered SL1–SL13
+plucked strings, two bowed sounds, two FM sounds with multi-stage envelopes, two cast metals, a steel-string guitar, an acoustic piano, two sounds with new filters, three flutes, two talking growls, a neuro reese, a laser bass, a colour bass, four basses from
+the new wavetables, two with the Frequency Shifter, three with Grains, three with the Filter's FM input, three with the Low-pass Gate, three with the Oscillator's phase shapes, two with Reed, two with Lips, three with Steps, three with Partials and three with the Pitch Shifter (section 6). Not tried yet in the running app or from the installer. The decisions are numbered SL1–SL13
 and summarised in section 9; the questions for the owner are in section 10.
 
 ## 1. Goals and non-goals
@@ -423,7 +424,7 @@ the old one's place: −18.0 LUFS, loud chord −4.5 dBFS, 5–6 % of a core. Pr
 
 Made 2026-12-28, refined five times and kept. **Piano** (Keys): a hammer, three strings to a key (String), a sound board, and strings that ring
 along while the pedal is down (Resonators). How it is made, and what each refinement was for, is in sound-nodes.md, section 5. −18.0 LUFS, loud
-chord −4.7 dBFS. At about 11 % of a core for 16 voices it is over the usual 10 %, and its description says so. It has 24 voices, for the pedal.
+chord −4.1 dBFS. Since 2026-12-29 its tuning is stretched, as a real piano's is. At about 11 % of a core for 16 voices it is over the usual 10 %, and its description says so. It has 24 voices, for the pedal.
 Its controls are Tone, Hammer, Body and Space.
 
 * It is modelled, not sampled, so it isn't what SL12 rules out.
@@ -460,6 +461,217 @@ Flute and three of the Pan Flute, and kept these. All are at −18.0 LUFS and pl
 * **The Flute's overtones** were too prominent at first. The jet now meets the edge more evenly and is blown less hard.
 * **The Pan Flute's breath** was too little, then too much. It was then set by recordings of a siku (sound-nodes.md, ND12), with a stronger attack
   than those have, as the owner asked.
+
+### The second round: talking growls
+
+Made 2026-12-29 with OTT (modern-bass.md, MB1), in the category Bass. **Yoi Growl** says "i-yoo-i" and **Yay Growl** "e-yay-e", on every note and in
+time with the song. The owner chose this way of making them over a moving band-reject, heard the finished sounds and kept both. Both are at −18 LUFS and play one voice; the loud chord is
+at −4 dBFS, and each takes under 8 % of a core.
+
+* **How:** a sine frequency-modulates a saw, which is distorted and then goes through three band-passes side by side, for a vowel's first three
+  formants. One LFO, whose shape is a mouth that opens, stays and closes, moves them. After them come a light distortion, OTT, a Clipper and a
+  Chorus, and beside all that a clean sub.
+* **What moves:** in Yoi Growl the second formant falls from 2300 Hz to 780 Hz and comes back. In Yay Growl the first rises from 290 to 760 Hz
+  while the second falls to 1250 Hz. The first version had a single band-pass, whose LFO moved it down and never up, and the owner heard that
+  it said nothing.
+* **The formants come after the strong distortion,** which would otherwise smear them.
+* **Controls:** Tone, Speed (the length of a cycle, a half note as made), Growl (how rough) and Sub. The mod wheel holds the mouth open.
+* **Nothing in them is oversampled.** That halved the cost, and between the harmonics of the held notes up to C3 there was no more than with four
+  times oversampling.
+
+### The second round: a neuro reese and a laser bass
+
+Made 2026-12-29 with the Filter's Notches and Disperser (modern-bass.md, MB5), in the category Bass. The owner asked for both after hearing
+sketches of them, heard the finished sounds and kept both. Both are at −18 LUFS and play one voice; the loud chord is at −3.8 and −4.6 dBFS, and each takes under
+6 % of a core.
+
+* **Neuro Reese:** three detuned saws, distorted, darkened by a Ladder and then sent through eight notches, whose middle an LFO moves from 350 to
+  1400 Hz and back in time with the song. A second distortion after them makes the movement heard. Controls: Tone, Speed, Detune and Sub.
+  The mod wheel opens the Ladder.
+* **Laser Bass:** a frequency-modulated saw whose filter shuts within a tenth of a second, and then 48 all-passes at 300 Hz, which stretch that
+  bark into a falling "pew". Controls: Tone, Smear (how long the fall is), Length (of the bark) and Sub. The mod wheel keeps the held note
+  bright.
+* **Both end as the growls do:** OTT and a Clipper, with a clean sub beside them that skips all of it. Nothing in them is oversampled.
+
+### The second round: a colour bass
+
+**Colour Bass** was made on 2026-12-29, in the category Bass. The owner found the first sketch too dissonant, and keeps the finished
+sound. It is at −18 LUFS and plays one voice; the loud chord is at −9 dBFS, and it takes about 5 % of a core.
+
+* **How:** detuned saws through a low-pass that an LFO opens in quarter notes, then a distortion, whose output strikes four Resonators. They ring at
+  4, 5, 6 and 9 times the note: a major chord with a ninth, whose notes are all overtones of the bass. After them OTT and a Clipper, and beside
+  all that a sub.
+* **Why the first one clashed:** it rang a minor chord, whose third lies a semitone below the bass's own fifth harmonic, and its saws were
+  detuned too far.
+* **Controls:** Tone, Speed, Growl (how much of the distorted bass is heard beside the chord) and Sub. The mod wheel holds the wobble open.
+
+### The second round: four basses from the new wavetables
+
+**Ladder Bass, Ladder Wobble, Yeah Growl** and **Vowel Bass** were made on 2026-12-29, in the category Bass, from sketches the owner had heard and
+wanted as sounds. The owner listened to the finished ones and kept all four. Each is one oscillator on a table of analog-tables.md or modern-bass.md, MB6, whose
+Position moves, with a sine sub beside it. All are at −18 LUFS and play one voice.
+
+| Sound | Table | What moves Position | Mod wheel | Controls | Loud chord | Cost |
+|---|---|---|---|---|---|---|
+| Ladder Bass | Ladder sweep, 5 copies | an envelope, further with velocity | opens the filter | Tone, Decay, Detune, Sub | −10 dBFS | 1.4 % |
+| Ladder Wobble | Driven ladder, 7 copies | an LFO in half notes | holds the filters open | Tone, Speed, Detune, Sub | −4 dBFS | 3.6 % |
+| Yeah Growl | Growl, 3 copies | an LFO in half notes, there and back | adds dirt | Tone, Speed, Detune, Sub | −5 dBFS | 4.0 % |
+| Vowel Bass | Vowels, 3 copies | an LFO in half notes, there and back | adds vibrato | Tone, Speed, Detune, Sub | −4 dBFS | 4.7 % |
+
+The last three end in OTT and a Clipper, as the other modern basses do; the last two have a Waveshaper before them. In Ladder Bass the Tone is the
+table's Position at rest, in the others OTT's high band. Yeah Growl and Vowel Bass keep their formants in place against the note, not in hertz, so
+they sound smaller higher up.
+
+### The second round: two basses with the Frequency Shifter
+
+**Rising Bass** and **Metal Growl** were made on 2026-12-29 with the Frequency Shifter (modern-bass.md, MB7), in the category Bass. The owner heard
+both and wanted them in the library. Both play one voice at −18 LUFS and end in OTT and a Clipper, with a clean sine sub beside them.
+
+| Sound | What is shifted | Mod wheel | Controls | Loud chord | Cost |
+|---|---|---|---|---|---|
+| Rising Bass | two detuned saws, distorted, by 1.2 Hz with 65 % Feedback and half mixed | climbs faster | Tone, Speed, Depth, Sub | −4 dBFS | 5.5 % |
+| Metal Growl | the Growl table, by up to 90 Hz | bends further | Tone, Speed, Width, Sub | −7 dBFS | 4.2 % |
+
+In **Rising Bass** the notches climb and never arrive; a second Waveshaper after the shifter roughens them. In **Metal Growl** one LFO in half notes
+moves the table's Position and the Shift together, so the growl is in tune while its mouth is closed and metallic while it is open. The shift is
+in hertz, so low notes bend further out of tune than high ones. The sub is not shifted, so the note itself stays clear.
+
+### Three with Grains
+
+**Frozen Choir** and **String Cloud** (Pads) and **Shattered Glass** (Plucks) were made on 2026-12-29 with Grains (grains.md). The owner heard them
+and kept all three. They are at −18 LUFS, play up to 16 voices and end in a Low-pass and a Loop Reverb. Their recordings are the node's own
+built-in sounds, which are worked out and not shipped, so SL12 holds.
+
+| Sound | What the grains do | Mod wheel | Controls | Loud chord | Cost |
+|---|---|---|---|---|---|
+| Frozen Choir | stand still on the choir's "ah" | moves on to "ee" | Tone, Vowel, Scatter, Space | −6.3 dBFS | 8 % |
+| String Cloud | read strings over three octaves while an LFO of 7 s sweeps them from dark to bright and back | more grains | Tone, Drift, Grain, Space | −7.3 dBFS | 11 % |
+| Shattered Glass | come from all over struck glass, on fifths and octaves, a quarter of them backwards | turns more of them round | Tone, Piece, Pieces, Space | −1.8 dBFS | 8 % |
+
+The cost was measured while the computer was busy with other programs, so it is an upper bound.
+
+### Three with the Filter's FM input
+
+**Cross Bell** (Bells), **Snarl Bass** (Bass) and **Torn Lead** (Leads) were made on 2026-12-30 with audio into the Filter's cutoff (sound-nodes.md,
+ND13). The owner heard them and kept all three. They are within 1 dB of −18 LUFS. The bass and the lead play one voice with a glide.
+
+| Sound | What shakes which filter | Mod wheel | Controls | Loud chord | Cost |
+|---|---|---|---|---|---|
+| Cross Bell | a sine at no whole ratio, a Ladder close to whistling | clangs more | Tone, Clang, Tuning, Space | −1.3 dBFS | 12 % |
+| Snarl Bass | a triangle an octave down, a driven Ladder with two saws in it | growls more | Tone, Growl, Bite, Drive | −7.0 dBFS | 4 % |
+| Torn Lead | a saw 5 cents beside the note, a driven Sallen-Key with a square in it | tears harder | Tone, Tear, Bite, Echo | −14.1 dBFS | 4 % |
+
+Their cutoffs follow the pitch bend as well as the key. Cross Bell's has to, as its filter is nearly a voice of its own.
+
+### Three with the Low-pass Gate
+
+**West Coast Pluck**, **Bongo** and **Water Drops** (Plucks) were made on 2026-12-30 with the Low-pass Gate (sound-nodes.md, ND14). The owner found
+the first Bongo not percussive enough, heard a second one and kept all three. They are within 1 dB of −18 LUFS. The gate gives each of them its
+fall, so a harder note is brighter and rings longer.
+
+| Sound | What goes through the gate | Mod wheel | Controls | Loud chord | Cost |
+|---|---|---|---|---|---|
+| West Coast Pluck | a folded sine, shaken by another an octave up | folds it further | Tone, Fold, Decay, Space | −4.5 dBFS | 8 % |
+| Bongo | four modes of a drum head, tightest at the stroke; the hand's slap goes past the gate | buzzes | Tone, Slap, Decay, Room | −1.2 dBFS | 8 % |
+| Water Drops | a saw, in Low-pass close to whistling | holds the gate open | Tone, Drip, Decay, Echo | −4.1 dBFS | 4 % |
+
+A Clipper after Bongo holds its loud chords down, which its sharp stroke would take over the limit.
+
+### Three with the Oscillator's phase shapes
+
+**Phase Bass** (Bass), **Crossing Peaks** and **Phase Choir** (Pads) were made on 2026-12-30 with the Oscillator's Phase shape
+(voice-instrument-roadmap.md, C10). The owner heard them and kept all three. They are at −18 LUFS. Every oscillator in them plays a sine, and no
+filter or Formant node makes their movement: the pads' only filter is a still low-pass at the end, for Tone.
+
+| Sound | What the phase does | Mod wheel | Controls | Loud chord | Cost |
+|---|---|---|---|---|---|
+| Phase Bass | Resonant, its peak falling after each note; a plain sine an octave below | raises the peak | Tone, Sweep, Sub, Drive | −8.7 dBFS | 5 % |
+| Crossing Peaks | Resonant twice, one peak rising over 2.6 s while the other falls | lifts both | Tone, Sweep, Width, Space | −9.3 dBFS | 12 % |
+| Phase Choir | Formant three times, at the formants of "ah", each wandering a little; a quiet fourth oscillator for the low harmonics | closes to "oo" | Tone, Vowel, Width, Space | −6.4 dBFS | 21 % |
+
+The bass plays one voice with a glide. Phase Choir's cost is its four oscillators, two of them with four unison copies.
+
+### Two with Reed
+
+**Clarinet** and **Saxophone** (Winds) were made on 2026-12-30 with Reed (sound-nodes.md, ND15). The owner heard them and kept both. They are at
+−18.0 LUFS, play one voice, and slur notes that overlap.
+
+| Sound | What it is | Vibrato | Loud chord | Cost |
+|---|---|---|---|---|
+| Clarinet | The straight bore, round when soft and open when loud | only on the mod wheel | −9.2 dBFS | 4 % |
+| Saxophone | The cone, which starts a little under the note and has a bit more air | after 0.45 s, growing over 0.9 s; at once on the mod wheel | −9.8 dBFS | 6 % |
+
+* **Controls:** Tone, Twang, Air and Space.
+* **Velocity is the breath,** so a harder note is brighter as well as louder. Soft notes get some more breath at the start, which they need to speak
+  in time.
+* Breath and pitch wander a little all the time, as a player's do.
+
+### Two with Lips
+
+**Trumpet** and **Trombone** (Brass) were made on 2026-12-30 with Lips (sound-nodes.md, ND16). The owner heard them and kept both. They play one
+voice, and slur notes that overlap.
+
+| Sound | What it is | Vibrato | Loudness | Loud chord | Cost |
+|---|---|---|---|---|---|
+| Trumpet | Round when soft and blaring when loud | after 0.4 s, growing over 0.8 s; more at once on the mod wheel | −18.0 LUFS | −4.2 dBFS | 6 % |
+| Trombone | Warmer, and glides a little between slurred notes | after 0.48 s, growing over 0.9 s; more at once on the mod wheel | −18.8 LUFS | −2.4 dBFS | 5 % |
+
+* **Controls:** Tone, Blare, Air and Space.
+* **Velocity is the breath,** as in the two with Reed, and breath and pitch wander in the same way. Each note starts a little under its pitch.
+* The Trombone is a little quieter than the other sounds, as its loud low notes are spikes that come close to full level.
+
+### Three with Steps
+
+**Wave Dance** and **Gated Pad** (Pads) and **Arcade Lead** (Leads) were made on 2026-12-30 with Steps (sound-nodes.md, ND17). The owner heard them and
+kept all three.
+
+| Sound | What it is | Loudness | Loud chord | Cost |
+|---|---|---|---|---|
+| Wave Dance | Another wave on every sixteenth, as the Wavestation's sequences | −18.0 LUFS | −3.5 dBFS | 15 % |
+| Gated Pad | Wide saws chopped into sixteenths | −18.0 LUFS | −5.6 dBFS | 12 % |
+| Arcade Lead | Root, fifth and octave in fast turns on one note, as home computers played chords | −18.0 LUFS | −11.6 dBFS | 5 % |
+
+* **Controls:** Wave Dance has Tone, Tick, Echo and Space, Gated Pad Tone, Release, Echo and Space, and Arcade Lead Tone, Speed, Width and Echo.
+* **The two pads run with the song,** so the notes of a chord stay together however they are played. Hold a chord and the rhythm is there. With the
+  song stopped, each note begins the rhythm with itself.
+* **Wave Dance** has two oscillators whose Positions go through sequences of twelve and sixteen sixteenths, so what they play together repeats only after
+  three bars. Their levels, the low octave, the filter and a tick of noise have rhythms of their own.
+* **Arcade Lead** changes its pitch every 22 ms, which is too fast to hear as notes. It plays one voice.
+* The two pads cost more than the 10 % of SL10.
+
+### Three with Partials
+
+**Tidal Glass** (Pads), **Crystal Pluck** (Plucks) and **Comb Bass** (Bass) were made on 2026-12-30 with Partials (sound-nodes.md, ND18). The owner heard
+them and kept all three.
+
+| Sound | What it is | Loudness | Loud chord | Cost |
+|---|---|---|---|---|
+| Tidal Glass | 22 overtones that drift out of tune with each other over nine seconds and come home | −18.0 LUFS | −8.1 dBFS | about 9 % |
+| Crystal Pluck | A stiff string's overtones, the high ones gone first, under a tap of partials far apart | −18.0 LUFS | −1.8 dBFS | about 7 % |
+| Comb Bass | A comb swept through 64 overtones in half notes, over a sub | −18.0 LUFS | −8.4 dBFS | about 7 % |
+
+* **Controls:** Tidal Glass has Tone, Tide, Release and Space, Crystal Pluck Tone, Damping, Length and Space, and Comb Bass Tone, Teeth, Speed and Squash.
+* **The costs are estimates:** the computer was busy, so they were scaled by what Glass Pad, Warm Pad and Ladder Wobble took in the same run.
+* **Comb Bass** plays one voice. The mod wheel brings its teeth closer together.
+
+### Three with the Pitch Shifter
+
+**Halo Pad** (Pads), **Skyward Pluck** (Plucks) and **Stadium Lead** (Leads) were made on 2026-12-30 with the Pitch Shifter (sound-nodes.md, ND19). The
+owner heard them and kept all three.
+
+| Sound | What it is | Loudness | Loud chord | Cost |
+|---|---|---|---|---|
+| Halo Pad | A soft pad whose reverb rises an octave each time it goes round | −18.0 LUFS | −9.0 dBFS | about 10 % |
+| Skyward Pluck | A round pluck whose echoes climb away, an octave at a time | −18.0 LUFS | −1.9 dBFS | about 7 % |
+| Stadium Lead | A saw lead with a copy a little sharp on the left and a little flat on the right, and a quiet octave below | −18.0 LUFS | −7.9 dBFS | about 7 % |
+
+* **Controls:** Halo Pad has Tone, Attack, Halo and Space, Skyward Pluck Tone, Length, Echoes and Climb, and Stadium Lead Tone, Width, Octave and Space.
+* **Halo Pad** has a Loop Reverb and a Pitch Shifter in a loop (feedback-routing.md, section 2.6). A low-pass at 4.5 kHz sits in it too, as the octaves
+  otherwise pile up into a thin hiss.
+* **Skyward Pluck** needs no loop of its own: the Pitch Shifter's Delay and Feedback make its echoes. They keep their own time, not the song's.
+* **Stadium Lead** plays one voice.
+* **The costs are estimates:** the computer ran at about half its usual speed, so they were scaled by what Glass Pad, Warm Pad and Ladder Wobble took in
+  the same runs.
 
 ## 7. Tests
 

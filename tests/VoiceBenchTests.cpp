@@ -1,4 +1,5 @@
 #include "TestUtils.h"
+#include "dawg/BuiltinNodes.h"
 #include "dawg/GraphCompiler.h"
 #include "dawg/NodeRegistry.h"
 #include "dawg/VoiceAllocator.h"
@@ -114,6 +115,7 @@ struct EffectSetup
     std::vector<std::pair<const char*, float>> settings;
     const char* swept = nullptr; // a parameter modulated per sample, swept slowly up and down its range
     bool stereo = false;         // a second saw, at another pitch, on the right; else the same saw on both sides
+    bool fm = false;             // the saw at the last input too (the Filter's FM)
 };
 
 // Nanoseconds per sample of one effect fed a saw on both channels (as a centred oscillator plays), or two saws, the
@@ -132,6 +134,12 @@ struct EffectSetup
 
     // Prepared once set, so a setting read when preparing (the Filter's oversampling) applies.
     node->prepare ({ sampleRate, blockSize });
+
+    // Grains asks for its recording when it is configured.
+    GraphNode model;
+    model.type = setup.type;
+    node->configure (model);
+    waitForGrainBuilds();
     std::vector<float> input (blockSize);
     std::vector<float> sweep (blockSize);
     StereoBuffer out (blockSize);
@@ -168,7 +176,11 @@ struct EffectSetup
                 }
             }
 
-            const std::array<AudioInput, 1> inputs { AudioInput { input.data(), right.data() } };
+            std::vector<AudioInput> inputs { AudioInput { input.data(), right.data() } };
+
+            if (setup.fm)
+                inputs.resize (node->descriptor().inputs.size(), inputs.front());
+
             std::array<AudioOutput, 1> outputs { AudioOutput { out.channels()[0], out.channels()[1] } };
             const std::array modulated { ModulatedParam { static_cast<size_t> (std::max (sweptIndex, 0)),
                                                           sweep.data() } };
@@ -343,6 +355,20 @@ const std::vector<Patch>& patches()
               }
           } },
 
+        { "Default, and four Steps",
+          [] (PatchRig& rig)
+          {
+              rig.set (rig.oscillator, "position", 0.0);
+              const auto input = nodeOfType (rig.voice(), nodetype::voiceInput).id;
+
+              for (int port = 2; port < 6; ++port) // after the ADSR
+              {
+                  const auto steps = rig.add (nodetype::steps);
+                  rig.connect (input, 0, steps, 0);
+                  rig.modulate (steps, 0, rig.gain, port, "amplitude", 0.01);
+              }
+          } },
+
         { "Saw, Unison 8, Ladder + ADSR on cutoff",
           [] (PatchRig& rig)
           {
@@ -413,6 +439,12 @@ TEST_CASE ("Oscillator: cost per sample of each mode", "[.voice-bench]")
         { "Saw, Sync (2x)", with ({}), false, true },
         { "Saw, Fold (2x)", with ({ { "fold", 50.0f } }) },
         { "Saw, Phase dist. (2x)", with ({ { "phaseDistortion", 50.0f } }) },
+        { "Sine, Pulse (2x)", with ({ { "position", 0.0f }, { "phaseShape", 1.0f }, { "phaseDistortion", 50.0f } }) },
+        { "Sine, Resonant (2x)",
+          with ({ { "position", 0.0f }, { "phaseShape", 2.0f }, { "phaseDistortion", 50.0f } }) },
+        { "Sine, Formant (2x)", with ({ { "position", 0.0f }, { "phaseShape", 3.0f }, { "phaseDistortion", 50.0f } }) },
+        { "Resonant, Unison 4 (2x)",
+          with ({ { "position", 0.0f }, { "phaseShape", 2.0f }, { "phaseDistortion", 50.0f }, { "unison", 4.0f } }) },
         { "Sine, FM, Unison 4 (2x)", with ({ { "position", 0.0f }, { "fmAmount", 50.0f }, { "unison", 4.0f } }), true },
         { "Saw, Sync, Unison 4 (2x)", with ({ { "unison", 4.0f } }), false, true },
         { "Saw, Unison 8, Fold, 4x", with ({ { "unison", 8.0f }, { "fold", 50.0f }, { "quality", 2.0f } }) },
@@ -476,12 +508,48 @@ TEST_CASE ("Voice effects: cost per sample of the filters", "[.voice-bench]")
           nullptr,
           true },
         { "Filter, Ladder, stereo", nodetype::filter, { { "mode", 4.0f }, { "resonance", 50.0f } }, nullptr, true },
+        { "Filter, Low-pass 12, FM",
+          nodetype::filter,
+          { { "mode", 0.0f }, { "resonance", 50.0f } },
+          nullptr,
+          false,
+          true },
+        { "Filter, Low-pass 12, 1x, FM",
+          nodetype::filter,
+          { { "mode", 0.0f }, { "resonance", 50.0f }, { "oversampling", 0.0f } },
+          nullptr,
+          false,
+          true },
+        { "Filter, Ladder, FM", nodetype::filter, { { "mode", 4.0f }, { "resonance", 50.0f } }, nullptr, false, true },
+        { "Filter, Ladder, 4x, FM",
+          nodetype::filter,
+          { { "mode", 4.0f }, { "resonance", 50.0f }, { "oversampling", 2.0f } },
+          nullptr,
+          false,
+          true },
+        { "Filter, Ladder, stereo, FM",
+          nodetype::filter,
+          { { "mode", 4.0f }, { "resonance", 50.0f } },
+          nullptr,
+          true,
+          true },
+        { "Filter, Diode, FM", nodetype::filter, { { "mode", 5.0f }, { "resonance", 50.0f } }, nullptr, false, true },
         { "Filter, Diode", nodetype::filter, { { "mode", 5.0f }, { "resonance", 50.0f } } },
         { "Filter, Diode, swept", nodetype::filter, { { "mode", 5.0f }, { "resonance", 50.0f } }, "cutoff" },
         { "Filter, Diode, stereo", nodetype::filter, { { "mode", 5.0f }, { "resonance", 50.0f } }, nullptr, true },
         { "Filter, Sallen-Key", nodetype::filter, { { "mode", 6.0f }, { "resonance", 50.0f } } },
         { "Filter, Sallen-Key, swept", nodetype::filter, { { "mode", 6.0f }, { "resonance", 50.0f } }, "cutoff" },
         { "Filter, Sallen-Key, stereo", nodetype::filter, { { "mode", 6.0f }, { "resonance", 50.0f } }, nullptr, true },
+        { "Filter, Notches, 8", nodetype::filter, { { "mode", 7.0f }, { "oversampling", 0.0f } } },
+        { "Filter, Notches, 8, swept", nodetype::filter, { { "mode", 7.0f }, { "oversampling", 0.0f } }, "cutoff" },
+        { "Filter, Disperser, 32",
+          nodetype::filter,
+          { { "mode", 8.0f }, { "oversampling", 0.0f }, { "count", 8.0f } } },
+        { "Filter, Disperser, 64, swept, stereo",
+          nodetype::filter,
+          { { "mode", 8.0f }, { "oversampling", 0.0f }, { "count", 16.0f } },
+          "cutoff",
+          true },
         { "Comb, Feedback", nodetype::comb, { { "mode", 1.0f } } },
         { "Comb, Feedback, pitch swept", nodetype::comb, { { "mode", 1.0f } }, "pitch" },
         { "Resonators, 16", nodetype::resonators, {} },
@@ -492,9 +560,40 @@ TEST_CASE ("Voice effects: cost per sample of the filters", "[.voice-bench]")
         { "String, stiff, 3, pitch swept", nodetype::string, { { "stiffness", 50.0f }, { "strings", 3.0f } }, "pitch" },
         { "Pipe", nodetype::pipe, {} },
         { "Pipe, pitch swept", nodetype::pipe, {}, "pitch" },
+        { "Reed, Straight", nodetype::reed, {} },
+        { "Reed, Cone", nodetype::reed, { { "bore", 1.0f } } },
+        { "Reed, Cone, breath swept", nodetype::reed, { { "bore", 1.0f } }, "breath" },
+        { "Lips", nodetype::lips, {} },
+        { "Lips, breath swept", nodetype::lips, {}, "breath" },
+        { "Partials, 32", nodetype::partials, {} },
+        { "Partials, 64", nodetype::partials, { { "partials", 64.0f }, { "tilt", 0.0f }, { "pitch", -24.0f } } },
+        { "Partials, 64, all of it",
+          nodetype::partials,
+          { { "partials", 64.0f },
+            { "pitch", -24.0f },
+            { "tilt", 0.0f },
+            { "fall", 1.0f },
+            { "levelDrift", 50.0f },
+            { "pitchDrift", 10.0f } },
+          "combShift" },
         { "Resonators, 64, pitch swept", nodetype::resonators, { { "partials", 64.0f } }, "pitch" },
+        { "OTT", nodetype::ott, {} },
+        { "Frequency Shifter", nodetype::frequencyShifter, {} },
+        { "Frequency Shifter, shift swept", nodetype::frequencyShifter, { { "feedback", 50.0f } }, "shift" },
+        { "Pitch Shifter", nodetype::pitchShifter, {} },
+        { "Pitch Shifter, Spread, Size 300",
+          nodetype::pitchShifter,
+          { { "spread", 10.0f }, { "sizeMs", 300.0f }, { "feedback", 50.0f } } },
+        { "Low-pass Gate", nodetype::lowPassGate, { { "open", 40.0f } } },
+        { "Low-pass Gate, open swept", nodetype::lowPassGate, {}, "open" },
+        { "Low-pass Gate, Low-pass", nodetype::lowPassGate, { { "mode", 1.0f }, { "open", 40.0f } } },
+        { "Low-pass Gate, stereo", nodetype::lowPassGate, { { "open", 40.0f } }, nullptr, true },
         { "Rotary", nodetype::rotary, { { "speed", 100.0f }, { "drive", 6.0f } } },
         { "Formant", nodetype::formant, {} },
+        { "Grains, 6 at once", nodetype::grains, {} },
+        { "Grains, 6 at once, pitch swept", nodetype::grains, {}, "pitch" },
+        { "Grains, 16 at once", nodetype::grains, { { "density", 16.0f }, { "spray", 300.0f } } },
+        { "Grains, 32 at once", nodetype::grains, { { "density", 32.0f }, { "spray", 300.0f } } },
         { "Formant, vowel swept", nodetype::formant, {}, "vowel" },
     };
 

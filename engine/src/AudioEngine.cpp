@@ -1663,7 +1663,7 @@ void fillModulatedValues (const ModulationTarget& target, float base, std::span<
     }
 
     const auto range = info.modulationRange();
-    const auto whole = info.kind == ParamKind::integer;
+    const auto whole = info.kind != ParamKind::continuous;
 
     switch (info.modulationScale())
     {

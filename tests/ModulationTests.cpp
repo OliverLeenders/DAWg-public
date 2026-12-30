@@ -6,6 +6,7 @@
 #include "dawg/Sequence.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
@@ -132,7 +133,8 @@ struct SourceHarness
 }
 
 void processSource (Node& node, std::vector<float>& left, std::vector<float>& right, const Transport& transport,
-                    const EventBuffer* events, const std::array<AudioInput, 2>* inputs)
+                    const EventBuffer* events, const std::array<AudioInput, 2>* inputs,
+                    std::span<const ModulatedParam> modulated = {})
 {
     std::array<AudioOutput, 1> outputs { AudioOutput { left.data(), right.data() } };
     ProcessContext context;
@@ -140,6 +142,7 @@ void processSource (Node& node, std::vector<float>& left, std::vector<float>& ri
     context.audioOutputs = outputs;
     context.eventsIn = events;
     context.transport = &transport;
+    context.modulatedParams = modulated;
 
     if (inputs != nullptr)
         context.audioInputs = *inputs;
@@ -403,6 +406,210 @@ TEST_CASE ("the LFO cycle is a note length, and no shape plays the Sine preset",
     const auto preset = evaluateCurve (lfoSineShape, static_cast<double> (modulationShapeTicks) / 8.0, 0.0);
     CHECK_THAT (left[0], WithinAbs (preset, 1e-4));
     CHECK_THAT (preset, WithinAbs (std::sin (juce::MathConstants<double>::pi / 4.0), 0.013));
+}
+
+namespace
+{
+// A synced LFO that plays `cycles` (its Cycle at each sample) in blocks of `block`, with a note at sample 0.
+// A beat is 24000 samples.
+[[nodiscard]] std::vector<float> lfoWithCycles (const std::vector<float>& cycles, float retrigger, float phase,
+                                                size_t block, float mode = 0.0f)
+{
+    SourceHarness lfo { nodetype::lfo };
+    setParam (*lfo.node, "sync", 1.0f);
+    setParam (*lfo.node, "retrigger", retrigger);
+    setParam (*lfo.node, "phase", phase);
+    setParam (*lfo.node, "mode", mode);
+    lfo.node->prepare (SourceHarness::directSpec);
+
+    const auto cycle = lfo.node->descriptor().indexOfParam ("cycle");
+    REQUIRE (cycle >= 0);
+    EventBuffer first;
+    REQUIRE (first.add ({ 0, NoteEventType::noteOn, 1, nullptr }));
+    const EventBuffer none;
+    std::vector<float> result;
+
+    for (size_t start = 0; start < cycles.size(); start += block)
+    {
+        const auto count = std::min (block, cycles.size() - start);
+        std::vector<float> left (count);
+        std::vector<float> right (count);
+        const std::array modulated { ModulatedParam { static_cast<size_t> (cycle), cycles.data() + start } };
+        processSource (*lfo.node, left, right,
+                       transportAt (static_cast<double> (start) * ticksPerBeat / 24000.0, static_cast<int> (count)),
+                       start == 0 ? &first : &none, nullptr, modulated);
+        result.insert (result.end(), left.begin(), left.end());
+    }
+
+    return result;
+}
+
+[[nodiscard]] float largestDifference (const std::vector<float>& a, const std::vector<float>& b, size_t from, size_t to)
+{
+    float result = 0.0f;
+
+    for (auto i = from; i < to; ++i)
+        result = std::max (result, std::abs (a[i] - b[i]));
+
+    return result;
+}
+
+[[nodiscard]] float largestStep (const std::vector<float>& samples)
+{
+    float result = 0.0f;
+
+    for (size_t i = 1; i < samples.size(); ++i)
+        result = std::max (result, std::abs (samples[i] - samples[i - 1]));
+
+    return result;
+}
+
+constexpr float eighthNoteCycle = 10.0f;
+} // namespace
+
+TEST_CASE ("a synced LFO whose cycle changes stays on the beat", "[modulation][dsp][lfosteps]")
+{
+    const auto retrigger = GENERATE (0.0f, 1.0f);
+    const auto phase = GENERATE (0.0f, 0.3f);
+    const auto changeAt = GENERATE (size_t { 7000 }, size_t { 24000 }, size_t { 31000 });
+    INFO ("retrigger " << retrigger << ", phase " << phase << ", change at " << changeAt);
+    constexpr size_t length = 60000;
+
+    const auto quarters = lfoWithCycles (std::vector (length, quarterNoteCycle), retrigger, phase, 512);
+    const auto eighths = lfoWithCycles (std::vector (length, eighthNoteCycle), retrigger, phase, 512);
+
+    std::vector cycles (length, quarterNoteCycle);
+    std::fill (cycles.begin() + static_cast<std::ptrdiff_t> (changeAt), cycles.end(), eighthNoteCycle);
+    const auto changed = lfoWithCycles (cycles, retrigger, phase, 512);
+
+    // The old length up to the change, and then the new one as if it had run from the start.
+    constexpr size_t fade = 240;
+    CHECK (largestDifference (changed, quarters, 0, changeAt) < 1e-6f);
+    CHECK (largestDifference (changed, eighths, changeAt + fade, length) < 1e-4f);
+
+    // On a beat both begin a cycle, so nothing needs to fade. Elsewhere the change is no step.
+    if (changeAt == 24000)
+        CHECK (largestDifference (changed, eighths, changeAt, length) < 1e-4f);
+
+    CHECK (largestStep (changed) < 0.02f);
+
+    // It doesn't matter where the blocks begin.
+    CHECK (largestDifference (changed, lfoWithCycles (cycles, retrigger, phase, 37), 0, length) < 1e-5f);
+}
+
+TEST_CASE ("an LFO's changing cycle stays within its zero position's range", "[modulation][dsp][lfosteps]")
+{
+    std::vector<float> cycles (48000);
+
+    // Through every length and back, a new one each 5 ms or less.
+    for (size_t i = 0; i < cycles.size(); ++i)
+        cycles[i] = std::round (12.5f + 12.5f * std::sin (static_cast<float> (i) * 0.002f));
+
+    const auto output = lfoWithCycles (cycles, 1.0f, 0.0f, 256);
+    CHECK (std::ranges::all_of (output, [] (float x) { return std::abs (x) <= 1.0f; }));
+    CHECK (largestStep (output) < 0.05f);
+}
+
+TEST_CASE ("in Envelope mode a changed cycle plays on from where the shape is", "[modulation][dsp][lfosteps]")
+{
+    constexpr size_t length = 24000;
+    constexpr size_t changeAt = 12000;
+    std::vector cycles (length, quarterNoteCycle);
+    std::fill (cycles.begin() + changeAt, cycles.end(), eighthNoteCycle);
+    const auto quarters = lfoWithCycles (std::vector (length, quarterNoteCycle), 1.0f, 0.0f, 512, 1.0f);
+    const auto changed = lfoWithCycles (cycles, 1.0f, 0.0f, 512, 1.0f);
+
+    // Half the shape in a half beat, then the rest twice as fast.
+    CHECK_THAT (changed[changeAt + 3000], WithinAbs (quarters[changeAt + 6000], 1e-3));
+    CHECK_THAT (changed[length - 1], WithinAbs (0.0, 1e-3));
+}
+
+TEST_CASE ("the LFO's cycle can be modulated, in whole steps", "[modulation][engine][lfosteps]")
+{
+    const auto lfoType = NodeRegistry::builtin().create (nodetype::lfo);
+    const auto params = lfoType->descriptor().params;
+    const auto& cycle = params[static_cast<size_t> (lfoType->descriptor().indexOfParam ("cycle"))];
+    CHECK (cycle.acceptsModulation());
+    CHECK_FALSE (params[static_cast<size_t> (lfoType->descriptor().indexOfParam ("zero"))].acceptsModulation());
+
+    // Three steps halve or double the length.
+    const auto steps = [&] (float count) { return count / cycle.modulationRange(); };
+    CHECK (juce::exactlyEqual (modulatedParamValue (cycle, quarterNoteCycle, steps (-3.0f)), eighthNoteCycle));
+    CHECK (juce::exactlyEqual (modulatedParamValue (cycle, quarterNoteCycle, steps (-2.6f)), eighthNoteCycle));
+    CHECK (juce::exactlyEqual (modulatedParamValue (cycle, quarterNoteCycle, steps (-40.0f)), 0.0f));
+
+    // In a graph: an LFO at its top moves the Cycle of another, whose sine then peaks at a quarter of an eighth note.
+    Rig rig;
+    const auto gain = nodeOfType (*rig.project.tracks[0], nodetype::gain).id;
+    const auto connect = [&] (ObjectId from, ObjectId to, int port)
+    {
+        rig.edit ("connect", { { "trackId", rig.trackId },
+                               { "fromNode", from },
+                               { "fromPort", 0 },
+                               { "toNode", to },
+                               { "toPort", port } });
+    };
+    const auto set = [&] (ObjectId node, const char* param, double value)
+    {
+        rig.edit ("setNodeParam",
+                  { { "trackId", rig.trackId }, { "nodeId", node }, { "param", param }, { "value", value } });
+    };
+
+    rig.edit ("addNode", { { "trackId", rig.trackId }, { "type", nodetype::lfo } });
+    const auto played = rig.project.tracks[0]->graph.nodes.back().id;
+    set (played, "sync", 1.0);
+    set (played, "retrigger", 0.0);
+    connect (played, gain, 1);
+    rig.edit (
+        "setModulation",
+        { { "trackId", rig.trackId }, { "nodeId", gain }, { "port", 1 }, { "param", "amplitude" }, { "depth", 0.25 } });
+
+    // An eighth of a beat in, the sine over a quarter note is half way up its rise.
+    const auto levelNow = [&] { return rig.render().left()[3000] / level; };
+    CHECK_THAT (levelNow(),
+                WithinAbs (1.0 + 0.5 * evaluateCurve (lfoSineShape, modulationShapeTicks / 8.0, 0.0), 0.01));
+
+    rig.edit ("addNode", { { "trackId", rig.trackId }, { "type", nodetype::lfo } });
+    const auto top = rig.project.tracks[0]->graph.nodes.back().id;
+    rig.edit ("setModulationShape", { { "trackId", rig.trackId },
+                                      { "nodeId", top },
+                                      { "points", list ({ point (0, 1.0), point (modulationShapeTicks, 1.0) }) } });
+
+    // The slots come after the notes and the trigger.
+    constexpr int slot = 2;
+    connect (top, played, slot);
+    const auto aim = [&] (const char* param)
+    {
+        rig.edit ("setModulation", { { "trackId", rig.trackId },
+                                     { "nodeId", played },
+                                     { "port", slot },
+                                     { "param", param },
+                                     { "depth", steps (-3.0f) } });
+    };
+    CHECK_THROWS_AS (aim ("zero"), CommandError);
+    aim ("cycle");
+
+    // Playback goes on, so this is 33000 samples in: two and three quarters eighth notes, at the bottom of the sine.
+    CHECK_THAT (levelNow(), WithinAbs (0.5, 0.01));
+
+    // A free-running LFO's Rate moves too, by its knob's travel: it rises through the middle once a cycle.
+    set (played, "sync", 0.0);
+    set (played, "retrigger", 1.0);
+    aim ("rateMs");
+    const auto faster = rig.render().left();
+    const auto risesIn = [&] (size_t from, size_t to)
+    {
+        int count = 0;
+
+        for (auto i = from; i < to; ++i)
+            count += faster[i - 1] < level && faster[i] >= level ? 1 : 0;
+
+        return count;
+    };
+    const auto& rate = params[static_cast<size_t> (lfoType->descriptor().indexOfParam ("rateMs"))];
+    const auto cycleMs = modulatedParamValue (rate, 500.0f, steps (-3.0f));
+    CHECK (cycleMs < 400.0f);
+    CHECK_THAT (risesIn (1000, 29000) * static_cast<double> (cycleMs), WithinAbs (28000.0 / 48.0, cycleMs));
 }
 
 TEST_CASE ("the LFO maps its shape around the selected zero position", "[modulation][dsp]")
@@ -1125,6 +1332,10 @@ TEST_CASE ("a reset node sounds like a freshly prepared one", "[modulation][dsp]
         { nodetype::chorus, { { "delay", 8.0f }, { "voices", 3.0f }, { "feedback", 40.0f }, { "shape", 1.0f } } },
         { nodetype::flanger, { { "delay", 4.0f }, { "feedback", -60.0f }, { "spread", 180.0f } } },
         { nodetype::phaser, { { "stages", 4.0f }, { "centre", 2000.0f }, { "feedback", 70.0f } } },
+        { nodetype::ott, { { "depth", 80.0f }, { "time", 60.0f }, { "low", 3.0f }, { "highCross", 3000.0f } } },
+        { nodetype::frequencyShifter,
+          { { "shift", -300.0f }, { "spread", 7.0f }, { "feedback", 60.0f }, { "mix", 50.0f } } },
+        { nodetype::lowPassGate, { { "mode", 1.0f }, { "strike", 90.0f }, { "decay", 100.0f }, { "colour", 50.0f } } },
         { nodetype::rotary, { { "speed", 80.0f }, { "distance", 90.0f }, { "drive", 9.0f }, { "width", 60.0f } } },
         { nodetype::gate, { { "threshold", -30.0f }, { "hysteresis", 3.0f }, { "hold", 5.0f } } },
         { nodetype::expander, { { "ratio", 4.0f }, { "range", -60.0f }, { "release", 30.0f } } },

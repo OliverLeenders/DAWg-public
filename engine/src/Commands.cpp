@@ -4857,6 +4857,11 @@ void insertMidiEffect (Chain& chain, GraphNode& node, const Track& track, const 
             if (type == nodetype::faust)
                 node.code = args["code"].isString() ? args["code"].toString() : juce::String (defaultFaustCode);
 
+            // No notes reach an effect in a chain, so a Low-pass Gate would stay shut there: it starts open instead
+            // (docs/design/sound-nodes.md, ND14).
+            if (type == nodetype::lowPassGate)
+                node.params["open"] = 100.0;
+
             if (type == nodetype::voiceInstrument)
                 node.voiceGraph = makeDefaultVoiceGraph (result);
 

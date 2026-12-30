@@ -148,8 +148,8 @@ struct ParamInfo
     ModulationPolarity modulationPolarity = ModulationPolarity::bipolar;
 
     /**
-        Whether the parameter can be a modulation target at all (docs/design/modulation.md, M2). Choice and toggle
-        parameters never are; see acceptsModulation().
+        Whether the parameter can be a modulation target at all (docs/design/modulation.md, M2). A toggle never is, and
+        a choice only when it is ordered; see acceptsModulation().
     */
     bool modulatable = true;
 
@@ -174,6 +174,12 @@ struct ParamInfo
         come through configure(), which automation doesn't call.
     */
     bool automatable = true;
+
+    /**
+        Whether a choice's values are steps along a scale, such as note lengths from short to long. Modulation can move
+        such a choice, in whole steps (docs/design/modern-bass.md, MB8).
+    */
+    bool ordered = false;
 
     /**
         Returns how a modulation depth moves the parameter (docs/design/macros-and-modulation-column.md, MC1, MC2): in
@@ -211,11 +217,12 @@ struct ParamInfo
     }
 
     /**
-        Returns whether a modulation slot may target this parameter: a modulatable continuous or integer one.
+        Returns whether a modulation slot may target this parameter: a modulatable continuous or integer one, or an
+        ordered choice.
     */
     [[nodiscard]] constexpr bool acceptsModulation() const noexcept
     {
-        return modulatable && ! changesLatency && kind != ParamKind::choice && kind != ParamKind::toggle;
+        return modulatable && ! changesLatency && kind != ParamKind::toggle && (kind != ParamKind::choice || ordered);
     }
 
     /**
@@ -238,7 +245,7 @@ struct ParamInfo
 /**
     A built-in parameter's modulated value (docs/design/modulation.md, M5; macros-and-modulation-column.md, MC1 to MC3):
     its base moved by a summed modulation amount (source times depth) in the parameter's modulationScale(), clamped to
-    its range and whole for an integer parameter. Real-time safe.
+    its range and whole for an integer or choice parameter. Real-time safe.
 
     @param info    The parameter.
     @param base    The unmodulated value.

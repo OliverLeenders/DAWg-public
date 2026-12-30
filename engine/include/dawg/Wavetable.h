@@ -1,19 +1,16 @@
 #pragma once
 
 #include "dawg/Curve.h"
-#include "dawg/Realtime.h"
+#include "dawg/SnapshotBuilder.h"
 
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
-#include <atomic>
-#include <condition_variable>
+#include <array>
 #include <cstddef>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
-#include <thread>
 #include <vector>
 
 namespace dawg
@@ -55,6 +52,12 @@ inline constexpr int topHarmonics = 512;
     The frame lengths an audio file can be cut at; others mean frameLength.
 */
 inline constexpr std::array<int, 5> fileFrameLengths { 256, 512, 1024, 2048, 4096 };
+
+/**
+    In place of a frame length: a file that is a recording of a held note is cut at each of its cycles (CycleCutter.h). One
+    without a steady pitch is cut every frameLength samples instead.
+*/
+inline constexpr int eachCycle = 0;
 
 /**
     A built table: every frame at every level, each stored with one guard sample (a copy of its first) so a read
@@ -166,11 +169,17 @@ enum class Kind
 };
 
 /**
-    The built-in tables, in the oscillator's Table choice order: Basic shapes (sine, triangle, saw and square, morphing,
-    the pure shapes at frames 0, 21, 42 and 63), Pulse width (50 % to 2 %), Harmonics (a saw's harmonics added one by one)
-    and Sync (a saw hard-synced at one to eight times the frequency). Each has 64 frames.
+    The built-in tables, in the oscillator's Table choice order, which has the drawn cycle after the first four: Basic
+    shapes (sine, triangle, saw and square, morphing, the pure shapes at frames 0, 21, 42 and 63), Pulse width (50 % to
+    2 %), Harmonics (a saw's harmonics added one by one) and Sync (a saw hard-synced at one to eight times the
+    frequency); then Growl and Vowels (VoicedTables.h), Ladder sweep and Driven ladder (LadderTables.h), and
+    Analog waves, Chopped saw, Acid square and Folded sine (AnalogTables.h). Each has 64 frames, but the ladder tables and
+    Folded sine 128 and Analog waves 61.
 */
-inline constexpr std::array<const char*, 4> builtinNames { "Basic shapes", "Pulse width", "Harmonics", "Sync" };
+inline constexpr std::array<const char*, 12> builtinNames { "Basic shapes", "Pulse width",   "Harmonics",
+                                                            "Sync",         "Growl",         "Vowels",
+                                                            "Ladder sweep", "Driven ladder", "Analog waves",
+                                                            "Chopped saw",  "Acid square",   "Folded sine" };
 
 /**
     Returns a built-in table, built on the first call and kept as long as the program runs, so the audio thread may hold
@@ -191,7 +200,7 @@ struct Recipe
     Curve curve;                               ///< Kind::curve: the cycle; empty is the LFO's sine.
     int builtin = 0;                           ///< Kind::builtin: the index into builtinNames.
     std::shared_ptr<const AudioSource> source; ///< Kind::file: the file, or null for a missing one.
-    int fileFrameLength = frameLength;         ///< Kind::file: the samples per frame in the file.
+    int fileFrameLength = frameLength;         ///< Kind::file: the samples per frame in the file, or eachCycle.
 
     /**
         Returns whether two recipes make the same table.
@@ -227,33 +236,25 @@ struct Recipe
 [[nodiscard]] std::optional<int> frameLengthIn (const juce::File& file);
 
 /**
-    A node's connection to the builder: its newest request and the tables built for it.
+    How a file that has just been loaded should be cut. One that isn't a whole number of even its shortest frames is a
+    recording, not a wavetable.
+
+    @param file    The file.
+    @param frames  Its length in frames.
+    @return        The length it names (frameLengthIn), eachCycle for a recording, or nullopt when it doesn't show.
 */
-class Inbox final
-{
-public:
-    /**
-        The tables for the audio thread.
-    */
-    SnapshotExchange<Table> exchange;
-
-    /**
-        Returns whether a build is waiting or running.
-    */
-    [[nodiscard]] bool pending() const noexcept { return m_pending.load(); }
-
-private:
-    friend class Builder;
-
-    std::optional<Recipe> m_request; // under the builder's lock
-    std::atomic<bool> m_pending { false };
-};
+[[nodiscard]] std::optional<int> suggestedFrameLength (const juce::File& file, juce::int64 frames);
 
 /**
-    The shared background thread that builds tables: the newest request per node, one at a time. Nodes asking for the
-    same recipe (a voice graph's oscillator in every voice slot) get one table between them.
+    A node's connection to the builder: its newest request and the tables built for it.
 */
-class Builder final
+using Inbox = SnapshotBuilder<Recipe, Table>::Inbox;
+
+/**
+    The shared background thread that builds tables. Nodes asking for the same recipe (a voice graph's oscillator in every
+    voice slot) get one table between them.
+*/
+class Builder final : public SnapshotBuilder<Recipe, Table>
 {
 public:
     /**
@@ -261,47 +262,8 @@ public:
     */
     [[nodiscard]] static Builder& shared();
 
-    ~Builder();
-
-    Builder (const Builder&) = delete;
-    Builder& operator= (const Builder&) = delete;
-    Builder (Builder&&) = delete;
-    Builder& operator= (Builder&&) = delete;
-
-    /**
-        Asks for a table; replaces a request of the same inbox that hasn't started.
-
-        @param inbox   The node's inbox.
-        @param recipe  What to build.
-        @note  Any thread but the audio thread.
-    */
-    void request (const std::shared_ptr<Inbox>& inbox, Recipe recipe);
-
-    /**
-        Waits until no request is waiting or running.
-    */
-    void waitIdle();
-
 private:
     Builder();
-    void run();
-    [[nodiscard]] std::shared_ptr<const Table> tableFor (const Recipe& recipe);
-
-    struct Cached
-    {
-        Recipe recipe;
-        std::weak_ptr<const Table> table;
-    };
-
-    std::mutex m_lock;
-    std::condition_variable m_wake;
-    std::condition_variable m_idle;
-    std::vector<std::weak_ptr<Inbox>> m_queue;
-    std::vector<std::weak_ptr<Inbox>> m_known;
-    std::vector<Cached> m_cache; // builder thread only
-    bool m_busy = false;
-    bool m_stop = false;
-    std::thread m_thread;
 };
 
 } // namespace dawg::wavetable

@@ -1,11 +1,30 @@
 // The Oscillator panel's picture of what it plays (OscillatorPanel.tsx): the built-in wavetables' frames
 // (engine/src/Wavetable.cpp), each cycle as the engine shapes it (engine/src/Oscillator.cpp). The pictures leave out
-// what one cycle can't show (unison, FM, the band limiting).
+// what one cycle can't show (unison, FM, the band limiting). The tables after Drawn come from a model of a voice
+// (engine/src/VoicedTables.cpp) or of an analog circuit (LadderTables.cpp, AnalogTables.cpp), so the engine sends their
+// cycles (engineTables.ts).
 
-/** The Table choice: the built-in tables, then the drawn cycle. A loaded file plays instead of any of them. */
-export const TABLES = { basic: 0, pulseWidth: 1, harmonics: 2, sync: 3, drawn: 4 } as const;
+/** The Table choice: the built-in tables and the drawn cycle. A loaded file plays instead of any of them. */
+export const TABLES = {
+  basic: 0,
+  pulseWidth: 1,
+  harmonics: 2,
+  sync: 3,
+  drawn: 4,
+  growl: 5,
+  vowels: 6,
+  ladderSweep: 7,
+  drivenLadder: 8,
+  analogWaves: 9,
+  choppedSaw: 10,
+  acidSquare: 11,
+  foldedSine: 12,
+} as const;
 
-/** How many frames a built-in wavetable has. */
+/** Whether a table's cycles come from the engine. */
+export const fromEngine = (table: number) => table > TABLES.drawn;
+
+/** How many frames a built-in wavetable has that is drawn here. */
 export const BUILTIN_FRAMES = 64;
 
 /** The Basic table's four pure shapes and the Positions (0..100 %) they stand at: frames 0, 21, 42 and 63. */
@@ -16,7 +35,17 @@ export const BASIC_SHAPES = [
   { name: 'Square', position: 100 },
 ] as const;
 
-/** How near (in %) a dragged Position snaps to one of the Basic table's pure shapes. */
+/** The Analog waves table's six waves and their Positions: every twelfth of its 61 frames. */
+export const ANALOG_WAVES = [
+  { name: 'Triangle', position: 0 },
+  { name: 'Shark tooth', position: 20 },
+  { name: 'Saw', position: 40 },
+  { name: 'Square', position: 60 },
+  { name: 'Wide pulse', position: 80 },
+  { name: 'Narrow pulse', position: 100 },
+] as const;
+
+/** How near (in %) a dragged Position snaps to a shape that has a name. */
 export const SNAP = 1.5;
 
 const frac = (x: number) => x - Math.floor(x);
@@ -48,6 +77,33 @@ export function builtinSample(table: number, frame: number, t: number) {
   return 2 * frac(t * (1 + 7 * f)) - 1;
 }
 
+const engineTables = new Map<number, number[][]>();
+
+/** The cycles the engine sent for a table, a row for each frame; undefined until it has. */
+export const engineTable = (table: number) => engineTables.get(table);
+
+/** How many frames a table has; the engine's have their own count. */
+export const frameCount = (table: number) => engineTables.get(table)?.length ?? BUILTIN_FRAMES;
+
+/** Keeps a table's cycles, `values` of `frames` cycles back to back. */
+export function keepEngineTable(table: number, frames: number, values: number[]) {
+  const length = values.length / frames;
+  engineTables.set(
+    table,
+    Array.from({ length: frames }, (_, f) => values.slice(f * length, (f + 1) * length)),
+  );
+}
+
+/** Frame `frame` of a table at phase `t`: a table of the engine's is read between its values, and flat until it's here. */
+function tableSample(table: number, frame: number, t: number) {
+  if (!fromEngine(table)) return builtinSample(table, frame, t);
+  const cycle = engineTables.get(table)?.[frame];
+  if (!cycle) return 0;
+  const x = frac(t) * cycle.length;
+  const i = Math.floor(x);
+  return cycle[i] + (x - i) * (cycle[(i + 1) % cycle.length] - cycle[i]);
+}
+
 let harmonicsPeak: number | undefined;
 
 /** How the engine scales a built-in table to -1..1: one gain for all its frames, by the highest of them, before any
@@ -63,20 +119,63 @@ function tableScale(table: number) {
   return 1 / harmonicsPeak;
 }
 
-/** The Basic table's pure shape at a Position, if it stands on one. */
-export const basicShapeAt = (position: number) => BASIC_SHAPES.find((s) => Math.abs(s.position - position) < 0.01);
+/** The shapes of a table that have names; most tables have none. */
+const namedShapes = (table: number): readonly { name: string; position: number }[] =>
+  table === TABLES.basic ? BASIC_SHAPES : table === TABLES.analogWaves ? ANALOG_WAVES : [];
 
-/** A Position dragged near one of the Basic table's pure shapes lands on it. */
-export function snapPosition(table: number, position: number) {
-  if (table !== TABLES.basic) return position;
-  return BASIC_SHAPES.find((s) => Math.abs(s.position - position) < SNAP)?.position ?? position;
-}
+/** The table's named shape at a Position, if it stands on one. */
+export const namedShapeAt = (table: number, position: number) =>
+  namedShapes(table).find((s) => Math.abs(s.position - position) < 0.01);
 
-/** Phase distortion (0..100 %): the first half of the cycle read in the part of it up to the knee. */
+/** A Position dragged near one of the table's named shapes lands on it. */
+export const snapPosition = (table: number, position: number) =>
+  namedShapes(table).find((s) => Math.abs(s.position - position) < SNAP)?.position ?? position;
+
+/** Phase distortion towards a saw (0..100 %): the first half of the cycle read in the part of it up to the knee. */
 export function distortPhase(t: number, amount: number) {
   const knee = 0.5 - 0.48 * Math.min(1, Math.max(0, amount / 100));
   if (knee >= 0.5) return t;
   return t < knee ? (0.5 * t) / knee : 0.5 + (0.5 * (t - knee)) / (1 - knee);
+}
+
+/** What Phase distortion does (docs/design/synthesis-review.md, SR10), in the order of the engine's Phase shape. */
+export const PHASE_SHAPES = { saw: 0, pulse: 1, resonant: 2, formant: 3 } as const;
+
+/** Formant's peak in Hz at an amount of Phase distortion (0..100 %), as in the engine. */
+const formantPeak = (amount: number) => 100 * Math.pow(2, (7 * Math.min(100, Math.max(0, amount))) / 100);
+
+/** And Resonant's, as a harmonic. */
+const resonantPeak = (amount: number) => Math.pow(2, (5 * Math.min(100, Math.max(0, amount))) / 100);
+
+/** The note the pictures show Formant at, whose peak stays at its frequency: C4. */
+const PICTURE_FREQUENCY = 261.63;
+
+/** Where the peak of a phase shape that has one stands: "harmonic 8.0" or "1.20 kHz". */
+export function peakText(shape: Pick<WaveShape, 'phaseShape' | 'phaseDistortion'>) {
+  if (shape.phaseShape === PHASE_SHAPES.resonant && shape.phaseDistortion > 0) return `harmonic ${resonantPeak(shape.phaseDistortion).toFixed(1)}`;
+  if (shape.phaseShape !== PHASE_SHAPES.formant) return undefined;
+  const hz = formantPeak(shape.phaseDistortion);
+  return hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz` : `${Math.round(hz)} Hz`;
+}
+
+/** A cycle at phase `t` (0..1) through a phase shape at `amount` %, as the engine reads it; `read` gives the cycle's
+    value at a phase. */
+export function throughPhaseShape(read: (t: number) => number, phaseShape: number, amount: number, t: number) {
+  const a = Math.min(1, Math.max(0, amount / 100));
+  if (phaseShape === PHASE_SHAPES.pulse) {
+    const length = 1 - 0.96 * a;
+    return (t < length ? read(t / length) : read(0)) - (1 - length) * read(0);
+  }
+  if (phaseShape === PHASE_SHAPES.formant) {
+    const ratio = Math.max(1, formantPeak(amount) / PICTURE_FREQUENCY);
+    return Math.pow(4 * t * (1 - t), 2) * read(frac((t - 0.5) * ratio));
+  }
+  if (phaseShape !== PHASE_SHAPES.resonant) return read(distortPhase(t, amount));
+  const wet = Math.min(1, 8 * a);
+  if (wet <= 0) return read(t);
+  const base = read(0.75);
+  const resonant = ((1 - t) * (read(frac(t * resonantPeak(amount) + 0.75)) - base) + base / 2) * (2 / 3);
+  return wet >= 1 ? resonant : read(t) + (resonant - read(t)) * wet;
 }
 
 /** The sine wavefolder (0..100 %), mixed in over the first quarter of the amount. */
@@ -94,6 +193,7 @@ export type WaveShape = {
   position: number;
   fold: number;
   phaseDistortion: number;
+  phaseShape: number;
 };
 
 export function waveShapeOf(params: Record<string, number | undefined>): WaveShape {
@@ -102,6 +202,7 @@ export function waveShapeOf(params: Record<string, number | undefined>): WaveSha
     position: params.position ?? BASIC_SHAPES[2].position,
     fold: params.fold ?? 0,
     phaseDistortion: params.phaseDistortion ?? 0,
+    phaseShape: Math.round(params.phaseShape ?? PHASE_SHAPES.saw),
   };
 }
 
@@ -111,15 +212,15 @@ export function waveShapeOf(params: Record<string, number | undefined>): WaveSha
  * cycle isn't drawn here: its curve editor is its picture.
  */
 export function waveCycle(shape: WaveShape, count: number, frame?: number): number[] {
-  const x = frame ?? (Math.min(100, Math.max(0, shape.position)) / 100) * (BUILTIN_FRAMES - 1);
-  const from = Math.min(Math.floor(x), BUILTIN_FRAMES - 2);
+  const x = frame ?? (Math.min(100, Math.max(0, shape.position)) / 100) * (frameCount(shape.table) - 1);
+  const from = Math.min(Math.floor(x), frameCount(shape.table) - 2);
   const mix = x - from;
   const scale = tableScale(shape.table);
+  const read = (t: number) =>
+    scale * ((1 - mix) * tableSample(shape.table, from, t) + (mix > 0 ? mix * tableSample(shape.table, from + 1, t) : 0));
   const values: number[] = [];
   for (let i = 0; i < count; i++) {
-    const t = distortPhase(i / count, shape.phaseDistortion);
-    const sample = (1 - mix) * builtinSample(shape.table, from, t) + (mix > 0 ? mix * builtinSample(shape.table, from + 1, t) : 0);
-    values.push(fold(sample * scale, shape.fold));
+    values.push(fold(throughPhaseShape(read, shape.phaseShape, shape.phaseDistortion, i / count), shape.fold));
   }
   return values;
 }

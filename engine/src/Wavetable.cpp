@@ -1,7 +1,11 @@
 #include "dawg/Wavetable.h"
 
+#include "dawg/AnalogTables.h"
 #include "dawg/AudioSource.h"
+#include "dawg/CycleCutter.h"
+#include "dawg/LadderTables.h"
 #include "dawg/Modulation.h"
+#include "dawg/VoicedTables.h"
 
 #include <juce_dsp/juce_dsp.h>
 
@@ -9,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <numbers>
 
 // Drawn and table waveforms (docs/design/voice-instrument-roadmap.md, A7).
@@ -22,6 +27,18 @@ constexpr int fftOrder = 11; // 2048
 static_assert (1 << fftOrder == frameLength);
 
 constexpr int builtinFrames = 64;
+
+// A resonance rings many times in a cycle, and a fold moves quickly, so frames must be closer together for two neighbours
+// not to cancel in between.
+constexpr int fineFrames = 128;
+constexpr int growlTable = 4;
+constexpr int vowelsTable = 5;
+constexpr int ladderSweepTable = 6;
+constexpr int drivenLadderTable = 7;
+constexpr int analogWavesTable = 8;
+constexpr int choppedSawTable = 9;
+constexpr int acidSquareTable = 10;
+constexpr int foldedSineTable = 11;
 constexpr double twoPi = 2.0 * std::numbers::pi;
 
 [[nodiscard]] double fractionOf (double x) noexcept
@@ -95,6 +112,20 @@ constexpr double twoPi = 2.0 * std::numbers::pi;
 [[nodiscard]] int validFrameLength (int length) noexcept
 {
     return std::ranges::find (fileFrameLengths, length) != fileFrameLengths.end() ? length : frameLength;
+}
+
+// The first frames of a file, its channels averaged.
+[[nodiscard]] std::vector<float> monoOf (const AudioSource& source, int frames)
+{
+    std::vector<float> mono (static_cast<size_t> (frames), 0.0f);
+    const auto buffer = source.readAllChannels (0, frames);
+    const auto channels = buffer.getNumChannels();
+
+    for (int ch = 0; ch < channels; ++ch)
+        for (int i = 0; i < std::min (frames, buffer.getNumSamples()); ++i)
+            mono[static_cast<size_t> (i)] += buffer.getSample (ch, i) / static_cast<float> (channels);
+
+    return mono;
 }
 
 // A file's frames of `length` samples resampled to frameLength by moving their harmonics into a frameLength spectrum
@@ -195,7 +226,7 @@ bool Recipe::operator== (const Recipe& other) const noexcept
         case Kind::builtin:
             return builtin == other.builtin;
         case Kind::file:
-            return source == other.source
+            return source == other.source && (fileFrameLength == eachCycle) == (other.fileFrameLength == eachCycle)
                    && validFrameLength (fileFrameLength) == validFrameLength (other.fileFrameLength);
     }
 
@@ -227,6 +258,29 @@ std::vector<float> cyclesOf (const Recipe& recipe)
         case Kind::builtin:
         {
             const auto table = std::clamp (recipe.builtin, 0, static_cast<int> (builtinNames.size()) - 1);
+
+            switch (table)
+            {
+                case growlTable:
+                    return growlCycles (builtinFrames);
+                case vowelsTable:
+                    return vowelCycles (builtinFrames);
+                case ladderSweepTable:
+                    return ladderCycles (fineFrames, ladderSweep);
+                case drivenLadderTable:
+                    return ladderCycles (fineFrames, drivenLadder);
+                case analogWavesTable:
+                    return analogWaveCycles (analogWaveFrames);
+                case choppedSawTable:
+                    return choppedSawCycles (builtinFrames);
+                case acidSquareTable:
+                    return acidSquareCycles (builtinFrames);
+                case foldedSineTable:
+                    return foldedSineCycles (fineFrames);
+                default:
+                    break;
+            }
+
             cycles.resize (static_cast<size_t> (builtinFrames) * frameLength);
 
             for (int f = 0; f < builtinFrames; ++f)
@@ -239,22 +293,24 @@ std::vector<float> cyclesOf (const Recipe& recipe)
 
         case Kind::file:
         {
-            const auto length = validFrameLength (recipe.fileFrameLength);
             const auto available = recipe.source != nullptr ? recipe.source->frames() : 0;
+
+            if (recipe.fileFrameLength == eachCycle && available > 0)
+            {
+                const auto rate = recipe.source->sampleRate();
+                const auto most = static_cast<juce::int64> (longestRecording * rate);
+                cycles = cutAtCycles (monoOf (*recipe.source, static_cast<int> (std::min (available, most))), rate);
+
+                if (! cycles.empty())
+                    break;
+            }
+
+            const auto length = validFrameLength (recipe.fileFrameLength);
             const auto count = static_cast<int> (std::clamp<juce::int64> (available / length, 1, maxFrames));
             const auto readFrames =
                 static_cast<int> (std::min<juce::int64> (available, static_cast<juce::int64> (count) * length));
-            std::vector<float> mono (static_cast<size_t> (count) * static_cast<size_t> (length), 0.0f);
-
-            if (readFrames > 0)
-            {
-                const auto buffer = recipe.source->readAllChannels (0, readFrames);
-                const auto channels = buffer.getNumChannels();
-
-                for (int ch = 0; ch < channels; ++ch)
-                    for (int i = 0; i < std::min (readFrames, buffer.getNumSamples()); ++i)
-                        mono[static_cast<size_t> (i)] += buffer.getSample (ch, i) / static_cast<float> (channels);
-            }
+            auto mono = readFrames > 0 ? monoOf (*recipe.source, readFrames) : std::vector<float> {};
+            mono.resize (static_cast<size_t> (count) * static_cast<size_t> (length));
 
             for (int f = 0; f < count; ++f)
                 appendResampled (cycles,
@@ -373,6 +429,14 @@ std::optional<int> frameLengthIn (const juce::File& file)
     return std::nullopt;
 }
 
+std::optional<int> suggestedFrameLength (const juce::File& file, juce::int64 frames)
+{
+    if (const auto length = frameLengthIn (file))
+        return length;
+
+    return frames % fileFrameLengths.front() != 0 ? std::optional { eachCycle } : std::nullopt;
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Builder
 
@@ -383,127 +447,8 @@ Builder& Builder::shared()
 }
 
 Builder::Builder()
-    : m_thread ([this] { run(); })
+    : SnapshotBuilder ([] (const Recipe& recipe) { return build (cyclesOf (recipe), recipe.kind != Kind::curve); })
 {
-}
-
-Builder::~Builder()
-{
-    {
-        const std::scoped_lock lock (m_lock);
-        m_stop = true;
-    }
-
-    m_wake.notify_all();
-    m_thread.join();
-}
-
-void Builder::request (const std::shared_ptr<Inbox>& inbox, Recipe recipe)
-{
-    {
-        const std::scoped_lock lock (m_lock);
-        inbox->m_request = std::move (recipe);
-        inbox->m_pending.store (true);
-
-        const auto same = [&inbox] (const std::weak_ptr<Inbox>& entry) { return entry.lock() == inbox; };
-
-        if (std::ranges::none_of (m_queue, same))
-            m_queue.push_back (inbox);
-
-        if (std::ranges::none_of (m_known, same))
-            m_known.push_back (inbox);
-    }
-
-    m_wake.notify_all();
-}
-
-void Builder::waitIdle()
-{
-    std::unique_lock lock (m_lock);
-    m_idle.wait (lock, [this] { return m_queue.empty() && ! m_busy; });
-}
-
-std::shared_ptr<const Table> Builder::tableFor (const Recipe& recipe)
-{
-    std::erase_if (m_cache, [] (const Cached& entry) { return entry.table.expired(); });
-
-    for (const auto& entry : m_cache)
-        if (entry.recipe == recipe)
-            if (auto table = entry.table.lock())
-                return table;
-
-    const auto cycles = cyclesOf (recipe);
-    auto table = build (cycles, recipe.kind != Kind::curve);
-    m_cache.push_back ({ recipe, table });
-    return table;
-}
-
-void Builder::run()
-{
-    for (;;)
-    {
-        std::shared_ptr<Inbox> inbox;
-        std::optional<Recipe> recipe;
-        std::vector<std::shared_ptr<Inbox>> collect;
-
-        {
-            std::unique_lock lock (m_lock);
-            m_wake.wait_for (lock, std::chrono::milliseconds (500), [this] { return m_stop || ! m_queue.empty(); });
-
-            if (m_stop)
-                return;
-
-            if (m_queue.empty())
-            {
-                // Now and then, free what the audio threads retired.
-                std::erase_if (m_known, [] (const auto& entry) { return entry.expired(); });
-
-                for (const auto& entry : m_known)
-                    if (auto alive = entry.lock())
-                        collect.push_back (std::move (alive));
-            }
-            else
-            {
-                inbox = m_queue.front().lock();
-                m_queue.erase (m_queue.begin());
-
-                if (inbox != nullptr)
-                {
-                    recipe = std::move (inbox->m_request);
-                    inbox->m_request.reset();
-                }
-
-                m_busy = recipe.has_value();
-            }
-        }
-
-        for (const auto& entry : collect)
-            entry->exchange.collectGarbage();
-
-        collect.clear();
-
-        if (recipe.has_value())
-        {
-            try
-            {
-                inbox->exchange.publish (tableFor (*recipe));
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): a failed build leaves the last table playing
-            {
-            }
-        }
-
-        {
-            const std::scoped_lock lock (m_lock);
-            m_busy = false;
-
-            if (inbox != nullptr && ! inbox->m_request.has_value())
-                inbox->m_pending.store (false);
-        }
-
-        inbox.reset(); // a node gone meanwhile is freed here, not under the lock
-        m_idle.notify_all();
-    }
 }
 
 } // namespace dawg::wavetable

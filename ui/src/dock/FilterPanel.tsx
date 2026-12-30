@@ -7,7 +7,7 @@ import { useCanvas } from '../canvas/useCanvas';
 import { fromPosition } from '../graph/params';
 import { useNodeAnalysis, useNodeDrag, useResponse } from './analysis';
 import { MidiLearnable } from '../components/MidiLearn';
-import { Knob } from './Knob';
+import { Knob, ParamField } from './Knob';
 import { Section } from './Section';
 import type { PanelProps } from './panels';
 import { drawCurve, drawFrequencyGrid, drawHandle, drawSpectrum, freqToX, xToFreq } from './panelDraw';
@@ -16,13 +16,22 @@ import { laneFor, playedPosition } from '../automation/automation';
 import { nodeTarget } from '../automation/touch';
 import type { ResponseCurve } from '../bridge/protocol';
 import { Segmented } from '../ui/controls';
+import { PictureSelect } from '../ui/PictureSelect';
 import { paramActive } from '../graph/lfo';
 
 // The filter's panel (docs/design/phase11-faust-panels.md, P4): the response curve with one handle (cutoff on x,
-// resonance on y), the mode and slope as dropdowns, and drive as a knob. When modulated (automation, LFO, or ADSR),
+// resonance on y), the mode and slope as dropdowns (the Notches and the Disperser have a count in the slope's place), and
+// drive and the FM amount as knobs. While something plays into the FM input, a bar through the handle shows how far it swings the
+// cutoff (sound-nodes.md, ND13). When modulated (automation, LFO, or ADSR),
 // a faint additional response curve is rendered showing the modulated result.
 
 const RANGE = 24;
+
+/** The cutoffs an FM input swings between, held to the plot's range, or null when it moves the cutoff too little to see. */
+export function fmSpan(cutoff: number, octaves: number | undefined): [number, number] | null {
+  if (!octaves || octaves < 0.02) return null;
+  return [Math.max(20, cutoff * 2 ** -octaves), Math.min(20000, cutoff * 2 ** octaves)];
+}
 
 export interface FilterModulationState {
   isModulated: boolean;
@@ -127,6 +136,7 @@ export function FilterPanel({ track, node, info }: PanelProps) {
     mode?: number;
     hasModulationInput?: boolean;
     isModulated?: boolean;
+    fmSwing?: number;
     curve?: ResponseCurve;
   } | null;
 
@@ -196,6 +206,21 @@ export function FilterPanel({ track, node, info }: PanelProps) {
 
     // Base curve and primary interactive handle
     if (curve) drawCurve(ctx, canvas.size, curve.x, curve.y, RANGE, theme.accent, 2, true);
+
+    const span = fmSpan(activeParams.cutoff, meters?.fmSwing);
+    if (span) {
+      const y = modHandle().y;
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = theme.accent;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(freqToX(span[0], canvas.size.width), y);
+      ctx.lineTo(freqToX(span[1], canvas.size.width), y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     drawHandle(ctx, theme, h.x, h.y, theme.accent, active);
   });
 
@@ -205,33 +230,29 @@ export function FilterPanel({ track, node, info }: PanelProps) {
   };
   const mode = param('mode');
   const slope = info.params.find((p) => p.id === 'slope');
-  const slopeActive = paramActive({ ...node, params: { ...node.params, mode: value('mode') } }, 'slope');
+  const count = info.params.find((p) => p.id === 'count');
+  const shown = { ...node, params: { ...node.params, mode: value('mode') } };
+  const slopeActive = paramActive(shown, 'slope');
+  const counts = count !== undefined && paramActive(shown, 'count');
   const oversampling = info.params.find((p) => p.id === 'oversampling');
 
   return (
     <div className="device-panel filter-panel">
       <div className="panel-main">
         <div className="filter-header">
-          <div className="segmented" role="radiogroup" aria-label="Filter mode">
-            {mode.choices.map((label, i) => (
-              <button
-                key={label}
-                role="radio"
-                aria-checked={Math.round(value('mode')) === i}
-                aria-label={label}
-                className={Math.round(value('mode')) === i ? 'active' : ''}
-                title={label}
-                onClick={() => {
-                  edit.begin(['mode']);
-                  edit.set({ mode: i });
-                  edit.end();
-                }}
-              >
-                {glyphFor(label) ?? label}
-              </button>
-            ))}
-          </div>
-          {slope && (
+          <PictureSelect
+            label="Filter mode"
+            choices={mode.choices}
+            picture={glyphFor}
+            value={Math.round(value('mode'))}
+            onChange={(i) => {
+              edit.begin(['mode']);
+              edit.set({ mode: i });
+              edit.end();
+            }}
+          />
+          {counts && <ParamField track={track} node={shown} param={count} />}
+          {slope && !counts && (
             // The Ladder and the Diode are always 24 dB/oct and the Sallen-Key 12, so their slope is dimmed and locked
             // (voice-instrument-roadmap.md, E1; sound-nodes.md, ND8).
             <label className={`field ${slopeActive ? '' : 'inactive'}`} inert={!slopeActive}>
@@ -312,6 +333,10 @@ export function FilterPanel({ track, node, info }: PanelProps) {
       <div className="panel-sections">
         <Section label="Drive">
           <Knob track={track} node={node} param={param('drive')} />
+        </Section>
+        {/* The FM input is cabled in the graph. The Notches and the Disperser have none. */}
+        <Section label="FM">
+          <Knob track={track} node={shown} param={param('fmAmount')} label="Amount" />
         </Section>
       </div>
     </div>

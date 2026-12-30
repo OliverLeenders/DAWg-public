@@ -970,6 +970,41 @@ TEST_CASE ("every voice slot's oscillator plays the wavetable file, and the next
     CHECK (std::ranges::all_of (std::span (quiet).subspan (6000), [] (float x) { return std::abs (x) < 1.0e-4f; }));
 }
 
+TEST_CASE ("a recording cut at each cycle plays at the note's pitch", "[voice][wavetable][cutter]")
+{
+    // A second of a sine at 100 Hz, which no frame length fits.
+    juce::AudioBuffer<float> recording (1, 48000);
+
+    for (int i = 0; i < recording.getNumSamples(); ++i)
+        recording.setSample (0, i,
+                             static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * 100.0 * i / 48000.0)));
+
+    const auto source = AudioSource::fromBuffer (std::move (recording), 48000.0);
+    VoiceRig rig ({ noteArgs (0, 4 * ticksPerBeat, 69) });
+    rig.compiler.setAudioSourceResolver ([&] (const AudioFile&) { return source; });
+    const auto file = makeObject ({ { "path", "Audio/held.wav" },
+                                    { "name", "held" },
+                                    { "sampleRate", 48000.0 },
+                                    { "channels", 1 },
+                                    { "frames", 48000 } });
+    rig.edit ("setNodeFile", { { "nodeId", rig.oscillatorId }, { "file", file } });
+    rig.start();
+
+    // The choice after the frame lengths. It is no structural change.
+    rig.edit ("setNodeParam", { { "nodeId", rig.oscillatorId }, { "param", "frameSize" }, { "value", 5.0 } });
+    REQUIRE (rig.compiler.update (rig.project, spec) == nullptr);
+    wavetable::Builder::shared().waitIdle();
+    std::ignore = render (rig.engine, 4800);
+    const auto playing = render (rig.engine, static_cast<int> (sampleRate / 2.0)).left();
+    auto rises = 0;
+
+    for (size_t i = 1; i < playing.size(); ++i)
+        rises += playing[i - 1] < 0.0f && playing[i] >= 0.0f ? 1 : 0;
+
+    CHECK (rises >= 219);
+    CHECK (rises <= 221);
+}
+
 TEST_CASE ("Voice Info's round robin alternates from one note to the next", "[voice][engine][voiceinfo]")
 {
     // Two A4s one after another; the round robin (0, then 1) at depth 0.05 lifts the second by an octave.

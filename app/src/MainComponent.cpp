@@ -1908,36 +1908,71 @@ void MainComponent::importFiles (std::vector<juce::File> files, ObjectId trackId
 // A Convolution Reverb's impulse response, copied into the pool like a sample (docs/design/convolution-reverb.md, I10).
 void MainComponent::importImpulse (juce::File file, ObjectId trackId, ObjectId nodeId)
 {
-    importNodeFile (std::move (file), trackId, nodeId, {});
+    importNodeFile (std::move (file), trackId, nodeId, "Load impulse response",
+                    [] (juce::int64) { return juce::Array<juce::var> {}; });
 }
 
 // A wavetable that names its frame length in a 'clm ' chunk sets the oscillator's Frame size with the file
-// (docs/design/voice-instrument-roadmap.md, A7).
-void MainComponent::importWavetable (juce::File file, ObjectId trackId, ObjectId nodeId)
+// (docs/design/voice-instrument-roadmap.md, A7), and a recording sets it to Each cycle (docs/design/analog-tables.md, AT7).
+void MainComponent::importWavetable (const juce::File& file, ObjectId trackId, ObjectId nodeId)
 {
-    juce::Array<juce::var> after;
-
-    if (const auto length = wavetable::frameLengthIn (file))
+    const auto after = [file, trackId, nodeId] (juce::int64 frames)
     {
-        const auto index =
-            std::ranges::find (wavetable::fileFrameLengths, *length) - wavetable::fileFrameLengths.begin();
-        after.add (makeObject ({ { "command", "setNodeParam" },
-                                 { "args", makeObject ({ { "trackId", trackId },
-                                                         { "nodeId", nodeId },
-                                                         { "param", "frameSize" },
-                                                         { "value", static_cast<int> (index) } }) } }));
-    }
+        juce::Array<juce::var> commands;
 
-    importNodeFile (std::move (file), trackId, nodeId, after);
+        if (const auto length = wavetable::suggestedFrameLength (file, frames))
+        {
+            // Each cycle is the choice after the lengths.
+            const auto index =
+                std::ranges::find (wavetable::fileFrameLengths, *length) - wavetable::fileFrameLengths.begin();
+            commands.add (makeObject ({ { "command", "setNodeParam" },
+                                        { "args", makeObject ({ { "trackId", trackId },
+                                                                { "nodeId", nodeId },
+                                                                { "param", "frameSize" },
+                                                                { "value", static_cast<int> (index) } }) } }));
+        }
+
+        return commands;
+    };
+
+    importNodeFile (file, trackId, nodeId, "Load wavetable", after);
 }
 
-void MainComponent::importNodeFile (juce::File file, ObjectId trackId, ObjectId nodeId,
-                                    const juce::Array<juce::var>& after)
+// A recording of a note sets Grains' Root and Fine to its pitch, so that every key plays its own note
+// (docs/design/grains.md, GR8).
+void MainComponent::importGrains (const juce::File& file, ObjectId trackId, ObjectId nodeId)
+{
+    const auto after = [this, file, trackId, nodeId] (juce::int64)
+    {
+        juce::Array<juce::var> commands;
+
+        if (const auto pitch = m_audio->pitchOf (file, 0, 0); pitch > 0.0)
+        {
+            const auto root = std::round (pitch);
+            // The recording is that much above its root, so it is played as much lower.
+            const auto fine = std::round (-100.0 * (pitch - root));
+
+            for (const auto& [param, value] : { std::pair { "root", root }, std::pair { "fine", fine } })
+                commands.add (makeObject ({ { "command", "setNodeParam" },
+                                            { "args", makeObject ({ { "trackId", trackId },
+                                                                    { "nodeId", nodeId },
+                                                                    { "param", param },
+                                                                    { "value", value } }) } }));
+        }
+
+        return commands;
+    };
+
+    importNodeFile (file, trackId, nodeId, "Load recording", after);
+}
+
+void MainComponent::importNodeFile (juce::File file, ObjectId trackId, ObjectId nodeId, const juce::String& label,
+                                    const std::function<juce::Array<juce::var> (juce::int64 frames)>& after)
 {
     m_audio->importFiles (
         { std::move (file) },
-        [this, trackId, nodeId, after] (const std::vector<AudioLibrary::Imported>& imported,
-                                        const juce::StringArray& failed)
+        [this, trackId, nodeId, label, after] (const std::vector<AudioLibrary::Imported>& imported,
+                                               const juce::StringArray& failed)
         {
             if (! failed.isEmpty())
                 m_bridge.emit ("dawg_error", "Could not import " + failed.joinIntoString (", "));
@@ -1954,12 +1989,13 @@ void MainComponent::importNodeFile (juce::File file, ObjectId trackId, ObjectId 
 
             const auto setFile = makeObject ({ { "trackId", trackId }, { "nodeId", nodeId }, { "file", fileArgs } });
             juce::Array<juce::var> commands { makeObject ({ { "command", "setNodeFile" }, { "args", setFile } }) };
-            commands.addArray (after);
+            const auto more = after (first.frames);
+            commands.addArray (more);
 
-            if (const auto result = after.isEmpty()
-                                        ? m_session.apply ("setNodeFile", setFile)
-                                        : m_session.apply ("batch", makeObject ({ { "label", "Load wavetable" },
-                                                                                  { "commands", commands } }));
+            if (const auto result =
+                    more.isEmpty()
+                        ? m_session.apply ("setNodeFile", setFile)
+                        : m_session.apply ("batch", makeObject ({ { "label", label }, { "commands", commands } }));
                 ! result.ok)
                 m_bridge.emit ("dawg_error", result.error);
         });
@@ -2125,6 +2161,34 @@ void MainComponent::registerAudioHandlers()
                          {
                              if (const auto result = chooser.getResult(); result != juce::File())
                                  importWavetable (result, trackId, nodeId);
+                         });
+                     return juce::var();
+                 });
+
+    m_bridge.on ("grains.import",
+                 [this] (const juce::var& p)
+                 {
+                     if (const auto* paths = p["paths"].getArray(); paths != nullptr && ! paths->isEmpty())
+                         importGrains (juce::File (paths->getFirst().toString()),
+                                       static_cast<ObjectId> (static_cast<juce::int64> (p["trackId"])),
+                                       static_cast<ObjectId> (static_cast<juce::int64> (p["nodeId"])));
+
+                     return juce::var();
+                 });
+
+    m_bridge.on ("grains.importDialog",
+                 [this] (const juce::var& p)
+                 {
+                     const auto trackId = static_cast<ObjectId> (static_cast<juce::int64> (p["trackId"]));
+                     const auto nodeId = static_cast<ObjectId> (static_cast<juce::int64> (p["nodeId"]));
+                     m_samplerChooser = std::make_unique<juce::FileChooser> ("Load recording", juce::File(),
+                                                                             "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+                     m_samplerChooser->launchAsync (
+                         juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                         [this, trackId, nodeId] (const juce::FileChooser& chooser)
+                         {
+                             if (const auto result = chooser.getResult(); result != juce::File())
+                                 importGrains (result, trackId, nodeId);
                          });
                      return juce::var();
                  });

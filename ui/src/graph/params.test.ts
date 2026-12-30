@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ParamDescriptor } from '../bridge/protocol';
-import { depthStep, formatDepth, formatParam, fromPosition, noteHint, noteOf, parseNote, parseNumber, parseParam, toPosition } from './params';
+import { depthStep, formatDepth, formatParam, fromPosition, modulatedValue, noteHint, noteOf, parseNote, parseNumber, parseParam, toPosition } from './params';
 import { closesLoop, growingLoop, isLoopBack, loopNodePosition, wouldCycle } from './validate';
 import { NODE_TYPES, type GraphNode, type Project, type TrackGraph } from '../bridge/protocol';
 
@@ -77,6 +77,17 @@ describe('modulation depth', () => {
     expect(depthStep(param({ min: 0, max: 200 }))).toBe(0.1);
     expect(depthStep(param({ min: 20, max: 20000 }))).toBe(10);
     expect(depthStep(param({ min: -48, max: 48, kind: 'integer' }))).toBe(1);
+  });
+
+  it('counts steps for a choice that runs along a scale, such as note lengths', () => {
+    const cycle = param({ min: 0, max: 4, kind: 'choice', choices: ['1/16', '1/8T', '1/8', '1/4', '1/2'] });
+    expect(depthStep(cycle)).toBe(1);
+    expect(formatDepth(cycle, -0.5)).toBe('-2 steps');
+    expect(formatDepth(cycle, 0.25)).toBe('+1 step');
+    expect(formatDepth(cycle, 0)).toBe('0 steps');
+    expect(modulatedValue(cycle, 3, -0.4)).toBe(1);
+    expect(parseParam(cycle, ' 1/8t ')).toBe(1);
+    expect(parseParam(cycle, '1/3')).toBeNull();
   });
 });
 

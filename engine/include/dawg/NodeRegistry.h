@@ -188,6 +188,27 @@ inline constexpr const char* phaser = "dawg.phaser";
 inline constexpr const char* rotary = "dawg.rotary";
 
 /**
+    A compressor in three bands that turns what is loud down and what is quiet up (docs/design/modern-bass.md, MB1).
+*/
+inline constexpr const char* ott = "dawg.ott";
+
+/**
+    Moves every overtone by the same number of hertz (docs/design/modern-bass.md, MB7).
+*/
+inline constexpr const char* frequencyShifter = "dawg.frequencyShifter";
+
+/**
+    Moves a sound up or down by an interval, so that it stays in tune with itself (docs/design/sound-nodes.md, ND19).
+*/
+inline constexpr const char* pitchShifter = "dawg.pitchShifter";
+
+/**
+    A gate that closes the highs together with the level, through a part that opens fast and closes slowly
+    (docs/design/sound-nodes.md, ND14).
+*/
+inline constexpr const char* lowPassGate = "dawg.lowPassGate";
+
+/**
     A low-frequency oscillator modulation source (docs/design/modulation.md, M4).
 */
 inline constexpr const char* lfo = "dawg.lfo";
@@ -201,6 +222,12 @@ inline constexpr const char* adsr = "dawg.adsr";
     A MIDI- and audio-triggered envelope of four levels and four times (docs/design/sound-nodes.md, ND1).
 */
 inline constexpr const char* stages = "dawg.stages";
+
+/**
+    A modulation source of up to sixteen steps, each with a value, a length and a glide (docs/design/sound-nodes.md, ND17).
+    Not the Step Sequencer, which makes notes.
+*/
+inline constexpr const char* steps = "dawg.steps";
 
 /**
     A modulation source with a note's pitch, pressure, timbre, velocity and gate (docs/design/phase12-voice-scope.md,
@@ -302,6 +329,26 @@ inline constexpr const char* string = "dawg.string";
     A pipe that is blown, with an open or a closed end: flutes, organ pipes, bottles (docs/design/sound-nodes.md, ND12).
 */
 inline constexpr const char* pipe = "dawg.pipe";
+
+/**
+    A pipe with a reed, straight or a cone: clarinets and saxophones (docs/design/sound-nodes.md, ND15).
+*/
+inline constexpr const char* reed = "dawg.reed";
+
+/**
+    A player's lips on a horn: trumpets and trombones (docs/design/sound-nodes.md, ND16).
+*/
+inline constexpr const char* lips = "dawg.lips";
+
+/**
+    An oscillator made of up to 64 sines that a few controls shape, each moving by itself (docs/design/sound-nodes.md, ND18).
+*/
+inline constexpr const char* partials = "dawg.partials";
+
+/**
+    Plays a recording as a cloud of short grains, so that its time and pitch come apart (docs/design/grains.md, GR1).
+*/
+inline constexpr const char* grains = "dawg.grains";
 
 /**
     An instrument that plays a sample per note from key zones (docs/design/sampler-midi-delay-limiter.md, section 4).
@@ -449,21 +496,21 @@ inline constexpr const char* pluginEffect = "dawg.pluginEffect";
 */
 [[nodiscard]] inline bool isModulationSource (const juce::String& type)
 {
-    return type == lfo || type == adsr || type == stages || type == noteExpression || type == controller
-           || type == macros || type == random || type == math || type == modCurve || type == quantise || type == slew
-           || type == voiceInfo || type == envelopeFollower;
+    return type == lfo || type == adsr || type == stages || type == steps || type == noteExpression
+           || type == controller || type == macros || type == random || type == math || type == modCurve
+           || type == quantise || type == slew || type == voiceInfo || type == envelopeFollower;
 }
 
 /**
     Returns true for the modulation sources that a plugin parameter can follow note by note (docs/design/clap-hosting.md,
-    C10): the envelopes and the LFO.
+    C10): the envelopes, the LFO and Steps.
 
     @param type  A node type identifier.
-    @return      True for an LFO, an ADSR or a Stages.
+    @return      True for an LFO, an ADSR, a Stages or a Steps.
 */
 [[nodiscard]] inline bool isEnvelopeOrLfo (const juce::String& type)
 {
-    return type == lfo || type == adsr || type == stages;
+    return type == lfo || type == adsr || type == stages || type == steps;
 }
 
 /**
@@ -510,11 +557,12 @@ inline constexpr const char* pluginEffect = "dawg.pluginEffect";
     Returns true for the node types that read one pool file, named by GraphNode::fileId.
 
     @param type  A node type identifier.
-    @return      True for a Convolution Reverb (its impulse response) and an Oscillator (its wavetable).
+    @return      True for a Convolution Reverb (its impulse response), an Oscillator (its wavetable) and Grains (its
+                 recording).
 */
 [[nodiscard]] inline bool usesAudioFile (const juce::String& type)
 {
-    return type == convolutionReverb || type == oscillator;
+    return type == convolutionReverb || type == oscillator || type == grains;
 }
 
 /**

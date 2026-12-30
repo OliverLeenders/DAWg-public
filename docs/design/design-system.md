@@ -310,6 +310,7 @@ small buttons), `--icon-l` 16 px (alone in a 24–28 px button), stroke 2 (1.5 a
 | `TrackSwitch` | mute, solo, arm, monitor, automation; colour plus a shape when on (DS15) | `.switch.*` |
 | `Power` | on, off, failed; same in card header, inspector row, mixer row, graph node | Three power drawings and the mixer dot |
 | `Segmented` | one of several: a menu (`Select`) when the options are words, glyphs side by side in the whole accent (DS11) when they are pictures (DS14); horizontal or vertical | `.segmented`, `.segment` |
+| `PictureSelect` | one of more than five that have pictures (filter types): a menu with the picture and name of each (DS14) | The Filter's row of seven glyphs |
 | `Select` | the one native `<select>` style with a drawn chevron, at the three heights | Eight per-place select rules |
 | `NumberField` | drag-number and click-to-type, boxed or underlined (in text), with unit | `DragNumber`, `ValueText`, `ParamField` look |
 | `Knob`, `Stepper` | as now; states below | — |
@@ -380,9 +381,10 @@ step grid, LFO and ADSR editors, waveshaper curve):
   and fields, never a scroll bar inside a card at the default dock height. A card states its minimum width
   (`panelMinWidth.ts`) and never clips a control.
 * **Choices:** one of several in words is always a menu, never a row of worded segments: a menu takes the width of
-  one name, a row the width of all of them. Only pictures (waveforms, filter types, shapes, directions) sit side by
-  side as segments, each a small square read at a glance. `Segmented` and `ChoiceSlot` decide this by themselves, so
-  no panel picks. Not choices, and so not menus: tabs (a Faust tab group), and groups of on/off toggles
+  one name, a row the width of all of them. Only pictures (waveforms, shapes, directions) sit side by side as
+  segments, each a small square read at a glance, and only up to five: more (the nine filter types) go in a menu with
+  the picture and the name of each (`PictureSelect`), as pictures alone no longer tell them apart. `Segmented` and
+  `ChoiceSlot` decide this by themselves, so no panel picks. Not choices, and so not menus: tabs (a Faust tab group), and groups of on/off toggles
   (`.segmented.toggles`: Sync, Link, Ping-pong), where several can be on at once.
 * **Mixer strips:** as mixer.md X3/X5 (96 and 56 px). Every strip lines up section by section; the track colour bar
   stays at the bottom, by the name (DS16).

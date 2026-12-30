@@ -1,12 +1,13 @@
 import { NODE_TYPES, type Command, type CurvePoint, type DrumPad, type GraphNode, type NodeTypeInfo, type Track, type TrackGraph } from '../bridge/protocol';
 import * as bridge from '../bridge/bridge';
+import { MAX_STEPS } from '../graph/stepShape';
 import { dispatch, useDawg } from '../store/store';
 import { DRUM_KITS, kitCommands } from './drumKits';
 import { ASYMMETRIC_PRESETS } from './waveshaper';
 
 // Presets for DAWg built-in nodes (reverb, convolution reverb, delay, limiter, eq, filter, compressor, gate, expander, saturator,
 // clipper, waveshaper, bit crusher,
-// chorus, flanger, phaser, rotary, utility, lfo, adsr, stages).
+// chorus, flanger, phaser, rotary, ott, frequencyShifter, pitchShifter, lowPassGate, utility, lfo, adsr, stages, steps).
 // Provides factory presets, user-defined custom preset persistence, and application dispatching.
 
 export interface NodePreset {
@@ -28,6 +29,25 @@ export interface NodePreset {
 }
 
 const STORAGE_KEY = 'dawg_user_presets';
+
+// Note lengths by their index in lfoCycleChoices, and a pitch as a Steps value whose whole way up is an octave.
+const STEP_SIXTEENTH = 7;
+const STEP_QUARTER = 13;
+const semitones = (count: number) => (100 * count) / 12;
+
+/** A Steps preset from its steps' values, lengths (1 unless given) and glides (none unless given); it sets all sixteen. */
+function stepsPreset(id: string, name: string, steps: [number, number?, number?][], rest: Record<string, number>): NodePreset {
+  const each = Array.from({ length: MAX_STEPS }, (_, i) => {
+    const [value, length = 1, glide = 0] = steps[i] ?? [0];
+    return { [`value${i + 1}`]: value, [`length${i + 1}`]: length, [`glide${i + 1}`]: glide };
+  });
+  return {
+    id,
+    name,
+    type: NODE_TYPES.steps,
+    params: Object.assign({ steps: steps.length, sync: 1, retrigger: 1, mode: 0 }, ...each, rest),
+  };
+}
 
 export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
   [NODE_TYPES.drumSynth]: DRUM_KITS,
@@ -261,6 +281,18 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
       name: 'Screaming Sallen-Key',
       type: NODE_TYPES.filter,
       params: { mode: 6, cutoff: 900, resonance: 100, drive: 0 },
+    },
+    {
+      id: 'filter-notch-row',
+      name: 'Notch Row',
+      type: NODE_TYPES.filter,
+      params: { mode: 7, cutoff: 900, resonance: 30, drive: 0, count: 8 },
+    },
+    {
+      id: 'filter-laser-smear',
+      name: 'Laser Smear',
+      type: NODE_TYPES.filter,
+      params: { mode: 8, cutoff: 150, resonance: 20, drive: 0, count: 12 },
     },
   ],
 
@@ -539,6 +571,165 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
     },
   ],
 
+  [NODE_TYPES.ott]: [
+    {
+      id: 'ott-full',
+      name: 'Over the Top',
+      type: NODE_TYPES.ott,
+      params: { depth: 100, time: 100, up: 100, down: 100, low: 0, mid: 0, high: 0, lowCross: 88.3, highCross: 2500, input: 0, output: 0 },
+    },
+    {
+      id: 'ott-growl',
+      name: 'Growl',
+      type: NODE_TYPES.ott,
+      params: { depth: 100, time: 60, up: 100, down: 100, low: -6, mid: 0, high: 2, lowCross: 88.3, highCross: 2500, input: 0, output: 0 },
+    },
+    {
+      id: 'ott-presence',
+      name: 'Bring Up the Quiet',
+      type: NODE_TYPES.ott,
+      params: { depth: 60, time: 100, up: 100, down: 0, low: 0, mid: 0, high: 0, lowCross: 88.3, highCross: 2500, input: 0, output: 0 },
+    },
+    {
+      id: 'ott-glue',
+      name: 'A Touch',
+      type: NODE_TYPES.ott,
+      params: { depth: 20, time: 100, up: 100, down: 100, low: 0, mid: 0, high: 0, lowCross: 88.3, highCross: 2500, input: 0, output: 0 },
+    },
+    {
+      id: 'ott-air',
+      name: 'Air',
+      type: NODE_TYPES.ott,
+      params: { depth: 40, time: 100, up: 100, down: 100, low: -3, mid: 0, high: 4, lowCross: 88.3, highCross: 2500, input: 0, output: 0 },
+    },
+    {
+      id: 'ott-pump',
+      name: 'Slow Pump',
+      type: NODE_TYPES.ott,
+      params: { depth: 100, time: 300, up: 100, down: 100, low: 0, mid: 0, high: 0, lowCross: 88.3, highCross: 2500, input: 0, output: 0 },
+    },
+  ],
+
+  [NODE_TYPES.lowPassGate]: [
+    {
+      id: 'gate-strike-pluck',
+      name: 'West-coast Pluck',
+      type: NODE_TYPES.lowPassGate,
+      params: { mode: 0, strike: 70, velocity: 50, open: 0, decay: 600, colour: 0, resonance: 60 },
+    },
+    {
+      id: 'gate-strike-bongo',
+      name: 'Bongo',
+      type: NODE_TYPES.lowPassGate,
+      params: { mode: 0, strike: 55, velocity: 60, open: 0, decay: 220, colour: -20, resonance: 60 },
+    },
+    {
+      id: 'gate-strike-marimba',
+      name: 'Soft Mallet',
+      type: NODE_TYPES.lowPassGate,
+      params: { mode: 0, strike: 45, velocity: 70, open: 0, decay: 900, colour: -10, resonance: 60 },
+    },
+    {
+      id: 'gate-strike-ping',
+      name: 'Resonant Ping',
+      type: NODE_TYPES.lowPassGate,
+      params: { mode: 1, strike: 60, velocity: 60, open: 0, decay: 500, colour: 0, resonance: 92 },
+    },
+    {
+      id: 'gate-strike-ring',
+      name: 'Long Ring',
+      type: NODE_TYPES.lowPassGate,
+      params: { mode: 0, strike: 85, velocity: 60, open: 0, decay: 4000, colour: 10, resonance: 60 },
+    },
+    {
+      id: 'gate-strike-level',
+      name: 'Level Only',
+      type: NODE_TYPES.lowPassGate,
+      params: { mode: 2, strike: 80, velocity: 50, open: 0, decay: 500, colour: 0, resonance: 60 },
+    },
+  ],
+  [NODE_TYPES.frequencyShifter]: [
+    {
+      id: 'shifter-rolling',
+      name: 'Rolling Up',
+      type: NODE_TYPES.frequencyShifter,
+      params: { shift: 0, fine: 0.3, spread: 0, feedback: 40, mix: 50 },
+    },
+    {
+      id: 'shifter-apart',
+      name: 'Rolling Apart',
+      type: NODE_TYPES.frequencyShifter,
+      params: { shift: 0, fine: 0, spread: 0.25, feedback: 40, mix: 50 },
+    },
+    {
+      id: 'shifter-width',
+      name: 'Slow Width',
+      type: NODE_TYPES.frequencyShifter,
+      params: { shift: 0, fine: 0, spread: 1.2, feedback: 0, mix: 100 },
+    },
+    {
+      id: 'shifter-metal',
+      name: 'Metal',
+      type: NODE_TYPES.frequencyShifter,
+      params: { shift: 137, fine: 0, spread: 0, feedback: 0, mix: 100 },
+    },
+    {
+      id: 'shifter-hollow',
+      name: 'Hollow',
+      type: NODE_TYPES.frequencyShifter,
+      params: { shift: -55, fine: 0, spread: 0, feedback: 0, mix: 50 },
+    },
+    {
+      id: 'shifter-spiral',
+      name: 'Rising Spiral',
+      type: NODE_TYPES.frequencyShifter,
+      params: { shift: 35, fine: 0, spread: 2, feedback: 75, mix: 60 },
+    },
+  ],
+  [NODE_TYPES.pitchShifter]: [
+    {
+      id: 'pitchshifter-octave-up',
+      name: 'Octave Above',
+      type: NODE_TYPES.pitchShifter,
+      params: { shift: 12, bend: 0, fine: 0, spread: 0, sizeMs: 80, delayMs: 0, feedback: 0, mix: 40 },
+    },
+    {
+      id: 'pitchshifter-octave-down',
+      name: 'Octave Below',
+      type: NODE_TYPES.pitchShifter,
+      params: { shift: -12, bend: 0, fine: 0, spread: 0, sizeMs: 80, delayMs: 0, feedback: 0, mix: 45 },
+    },
+    {
+      id: 'pitchshifter-fifth',
+      name: 'A Fifth Above',
+      type: NODE_TYPES.pitchShifter,
+      params: { shift: 7, bend: 0, fine: 0, spread: 0, sizeMs: 80, delayMs: 0, feedback: 0, mix: 40 },
+    },
+    {
+      id: 'pitchshifter-double',
+      name: 'Double',
+      type: NODE_TYPES.pitchShifter,
+      params: { shift: 0, bend: 0, fine: 0, spread: 9, sizeMs: 60, delayMs: 18, feedback: 0, mix: 50 },
+    },
+    {
+      id: 'pitchshifter-shimmer',
+      name: 'Shimmer',
+      type: NODE_TYPES.pitchShifter,
+      params: { shift: 12, bend: 0, fine: 0, spread: 6, sizeMs: 200, delayMs: 180, feedback: 60, mix: 35 },
+    },
+    {
+      id: 'pitchshifter-stairs',
+      name: 'Rising Stairs',
+      type: NODE_TYPES.pitchShifter,
+      params: { shift: 5, bend: 0, fine: 0, spread: 0, sizeMs: 60, delayMs: 250, feedback: 70, mix: 50 },
+    },
+    {
+      id: 'pitchshifter-falling',
+      name: 'Falling Echoes',
+      type: NODE_TYPES.pitchShifter,
+      params: { shift: -2, bend: 0, fine: 0, spread: 0, sizeMs: 60, delayMs: 320, feedback: 75, mix: 45 },
+    },
+  ],
   [NODE_TYPES.rotary]: [
     {
       id: 'rotary-chorale',
@@ -878,6 +1069,92 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
     },
   ],
 
+  // Without Level, Pitch and the seed, which belong to the note.
+  [NODE_TYPES.partials]: [
+    {
+      id: 'partials-harmonics',
+      name: 'Plain Harmonics',
+      type: NODE_TYPES.partials,
+      params: { partials: 32, tilt: -6, oddEven: 0, stretch: 0, comb: 0, combSpacing: 8, combShift: 0, riseMs: 0, fall: 0, levelDrift: 0, pitchDrift: 0, driftRate: 0.5, width: 30 },
+    },
+    {
+      id: 'partials-hollow',
+      name: 'Hollow',
+      type: NODE_TYPES.partials,
+      params: { partials: 32, tilt: -7, oddEven: -100, stretch: 0, comb: 0, combSpacing: 8, combShift: 0, riseMs: 0, fall: 0, levelDrift: 0, pitchDrift: 0, driftRate: 0.5, width: 30 },
+    },
+    {
+      id: 'partials-swarm',
+      name: 'Swarm',
+      type: NODE_TYPES.partials,
+      params: { partials: 48, tilt: -5, oddEven: 0, stretch: 0, comb: 0, combSpacing: 8, combShift: 0, riseMs: 0, fall: 0, levelDrift: 70, pitchDrift: 14, driftRate: 0.8, width: 90 },
+    },
+    {
+      id: 'partials-glass',
+      name: 'Glass',
+      type: NODE_TYPES.partials,
+      params: { partials: 14, tilt: -3, oddEven: -60, stretch: 7, comb: 0, combSpacing: 8, combShift: 0, riseMs: 0, fall: 8, levelDrift: 35, pitchDrift: 0, driftRate: 0.6, width: 80 },
+    },
+    {
+      id: 'partials-comb',
+      name: 'Combed',
+      type: NODE_TYPES.partials,
+      params: { partials: 64, tilt: -3, oddEven: 0, stretch: 0, comb: 100, combSpacing: 9, combShift: 0, riseMs: 0, fall: 0, levelDrift: 0, pitchDrift: 0, driftRate: 0.5, width: 50 },
+    },
+    {
+      id: 'partials-wire',
+      name: 'Struck Wire',
+      type: NODE_TYPES.partials,
+      params: { partials: 40, tilt: -3, oddEven: 0, stretch: 1.5, comb: 0, combSpacing: 8, combShift: 0, riseMs: 0, fall: 14, levelDrift: 0, pitchDrift: 0, driftRate: 0.5, width: 50 },
+    },
+    {
+      id: 'partials-opening',
+      name: 'Slow Opening',
+      type: NODE_TYPES.partials,
+      params: { partials: 64, tilt: -4, oddEven: 0, stretch: 0, comb: 0, combSpacing: 8, combShift: 0, riseMs: 5000, fall: 0, levelDrift: 40, pitchDrift: 0, driftRate: 0.7, width: 80 },
+    },
+  ],
+
+  // Without Sound, Position, Pitch and Root, which belong to the recording and the note.
+  [NODE_TYPES.grains]: [
+    {
+      id: 'grains-frozen',
+      name: 'Frozen',
+      type: NODE_TYPES.grains,
+      params: { speed: 0, size: 260, density: 7, jitter: 60, spray: 140, pitchSpray: 0.12, pitchSteps: 0, reverse: 0, shape: 0, spread: 90, free: 0 },
+    },
+    {
+      id: 'grains-stretch',
+      name: 'Quarter Speed',
+      type: NODE_TYPES.grains,
+      params: { speed: 25, size: 100, density: 4, jitter: 20, spray: 8, pitchSpray: 0, pitchSteps: 0, reverse: 0, shape: 0, spread: 30, free: 0 },
+    },
+    {
+      id: 'grains-cloud',
+      name: 'Octave Cloud',
+      type: NODE_TYPES.grains,
+      params: { speed: 0, size: 130, density: 7, jitter: 100, spray: 260, pitchSpray: 12, pitchSteps: 3, reverse: 0, shape: 0, spread: 100, free: 0 },
+    },
+    {
+      id: 'grains-shatter',
+      name: 'Shatter',
+      type: NODE_TYPES.grains,
+      params: { speed: 0, size: 70, density: 1.6, jitter: 100, spray: 3500, pitchSpray: 12, pitchSteps: 2, reverse: 25, shape: 2, spread: 100, free: 0 },
+    },
+    {
+      id: 'grains-stutter',
+      name: 'Stutter',
+      type: NODE_TYPES.grains,
+      params: { speed: 0, size: 60, density: 1, jitter: 0, spray: 0, pitchSpray: 0, pitchSteps: 0, reverse: 0, shape: 1, spread: 0, free: 0 },
+    },
+    {
+      id: 'grains-backwards',
+      name: 'Backwards',
+      type: NODE_TYPES.grains,
+      params: { speed: -60, size: 300, density: 4, jitter: 40, spray: 60, pitchSpray: 0, pitchSteps: 0, reverse: 100, shape: 3, spread: 70, free: 0 },
+    },
+  ],
+
   // Without Breath and Pitch, which an envelope and the note usually hold.
   [NODE_TYPES.pipe]: [
     {
@@ -927,6 +1204,80 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
       name: 'Tin Whistle',
       type: NODE_TYPES.pipe,
       params: { end: 0, overblow: 65, aim: 40, tone: 50, air: 33 },
+    },
+  ],
+
+  // Without Breath and Pitch, as Pipe's.
+  [NODE_TYPES.reed]: [
+    {
+      id: 'reed-clarinet',
+      name: 'Clarinet',
+      type: NODE_TYPES.reed,
+      params: { bore: 0, bite: 50, tone: 50, twang: 50, air: 30 },
+    },
+    {
+      id: 'reed-clarinet-dark',
+      name: 'Dark Clarinet',
+      type: NODE_TYPES.reed,
+      params: { bore: 0, bite: 75, tone: 38, twang: 0, air: 25 },
+    },
+    {
+      id: 'reed-alto',
+      name: 'Alto Saxophone',
+      type: NODE_TYPES.reed,
+      params: { bore: 1, bite: 50, tone: 50, twang: 50, air: 30 },
+    },
+    {
+      id: 'reed-smoky',
+      name: 'Smoky Saxophone',
+      type: NODE_TYPES.reed,
+      params: { bore: 1, bite: 35, tone: 36, twang: 25, air: 62 },
+    },
+    {
+      id: 'reed-bright',
+      name: 'Bright Saxophone',
+      type: NODE_TYPES.reed,
+      params: { bore: 1, bite: 20, tone: 66, twang: 85, air: 35 },
+    },
+  ],
+
+  // Without Breath and Pitch, as Pipe's.
+  [NODE_TYPES.lips]: [
+    {
+      id: 'lips-trumpet',
+      name: 'Trumpet',
+      type: NODE_TYPES.lips,
+      params: { horn: 0, press: 50, tone: 50, blare: 50, air: 30 },
+    },
+    {
+      id: 'lips-flugelhorn',
+      name: 'Flugelhorn',
+      type: NODE_TYPES.lips,
+      params: { horn: 0, press: 35, tone: 28, blare: 0, air: 40 },
+    },
+    {
+      id: 'lips-lead-trumpet',
+      name: 'Lead Trumpet',
+      type: NODE_TYPES.lips,
+      params: { horn: 0, press: 62, tone: 62, blare: 80, air: 25 },
+    },
+    {
+      id: 'lips-trombone',
+      name: 'Trombone',
+      type: NODE_TYPES.lips,
+      params: { horn: 1, press: 50, tone: 50, blare: 50, air: 30 },
+    },
+    {
+      id: 'lips-soft-trombone',
+      name: 'Soft Trombone',
+      type: NODE_TYPES.lips,
+      params: { horn: 1, press: 40, tone: 36, blare: 15, air: 38 },
+    },
+    {
+      id: 'lips-blaring',
+      name: 'Blaring Trombone',
+      type: NODE_TYPES.lips,
+      params: { horn: 1, press: 55, tone: 64, blare: 90, air: 28 },
     },
   ],
 
@@ -1006,6 +1357,16 @@ export const FACTORY_PRESETS: Record<string, NodePreset[]> = {
       type: NODE_TYPES.stages,
       params: { level1: 100, level2: 40, level3: 20, level4: 0, time1Ms: 20, time2Ms: 120, time3Ms: 120, time4Ms: 300, speed: 0, curve: 0, constantRate: 0, loop: 1 },
     },
+  ],
+
+  [NODE_TYPES.steps]: [
+    stepsPreset('steps-wave-rhythm', 'Wave Sequence', [[0], [70], [30], [100], [15], [85], [45], [60]], { cycle: STEP_SIXTEENTH }),
+    stepsPreset('steps-wave-walk', 'Waves, Crossfading', [[0, 1, 100], [35, 1, 100], [80, 1, 100], [55, 1, 100]], { cycle: STEP_QUARTER }),
+    stepsPreset('steps-major', 'Major Arpeggio, on Pitch at an Octave', [[0], [semitones(4)], [semitones(7)], [100]], { cycle: STEP_SIXTEENTH }),
+    stepsPreset('steps-minor', 'Minor Arpeggio, on Pitch at an Octave', [[0], [semitones(3)], [semitones(7)], [100], [semitones(7)], [semitones(3)]], { cycle: STEP_SIXTEENTH }),
+    stepsPreset('steps-tresillo', 'Three, Three, Two', [[100, 1], [0, 2], [100, 1], [0, 2], [100, 1], [0, 1]], { cycle: STEP_SIXTEENTH }),
+    stepsPreset('steps-chip', 'Chip Chord, Fast', [[0], [semitones(4)], [semitones(7)]], { sync: 0, rateMs: 20 }),
+    stepsPreset('steps-knock', 'Three Steps Down, Once', [[100], [40, 1, 30], [0, 2, 60]], { sync: 0, rateMs: 45, mode: 1 }),
   ],
 
   [NODE_TYPES.adsr]: [

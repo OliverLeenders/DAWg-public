@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { basicShapeAt, builtinSample, distortPhase, fold, snapPosition, TABLES, waveCycle, waveShapeOf } from './oscillatorWave';
+import { builtinSample, distortPhase, fold, keepEngineTable, namedShapeAt, peakText, PHASE_SHAPES, snapPosition, TABLES, throughPhaseShape, waveCycle, waveShapeOf } from './oscillatorWave';
 
 const shape = (params: Record<string, number>) => waveShapeOf(params);
 
 describe('the oscillator picture', () => {
   it('plays a saw from Basic shapes by default, and the pure shapes at their Positions', () => {
     expect(shape({})).toMatchObject({ table: TABLES.basic });
-    expect(basicShapeAt(shape({}).position)?.name).toBe('Saw');
+    expect(namedShapeAt(TABLES.basic, shape({}).position)?.name).toBe('Saw');
     expect(waveCycle(shape({}), 4)).toEqual([0, 0.5, -1, -0.5].map((v) => expect.closeTo(v)));
     expect(waveCycle(shape({ position: 100 / 3 }), 4)).toEqual([0, 1, 0, -1].map((v) => expect.closeTo(v)));
     expect(waveCycle(shape({ position: 100 }), 4)).toEqual([1, 1, -1, -1]);
@@ -15,14 +15,17 @@ describe('the oscillator picture', () => {
     const [sine, next] = [waveCycle(shape({}), 4, 0), waveCycle(shape({}), 4, 1)];
     expect(between).toEqual(sine.map((v, i) => expect.closeTo((v + next[i]) / 2)));
     expect(waveCycle(shape({ position: 50 / 63 }), 4, 1)).toEqual(next);
-    expect(basicShapeAt(50)).toBeUndefined();
+    expect(namedShapeAt(TABLES.basic, 50)).toBeUndefined();
   });
 
-  it('snaps a dragged Position to the pure shapes on Basic shapes only', () => {
+  it('snaps a dragged Position to the shapes that have names', () => {
     expect(snapPosition(TABLES.basic, 66)).toBeCloseTo(200 / 3);
     expect(snapPosition(TABLES.basic, 1)).toBe(0);
     expect(snapPosition(TABLES.basic, 50)).toBe(50);
     expect(snapPosition(TABLES.harmonics, 66)).toBe(66);
+    expect(snapPosition(TABLES.analogWaves, 21)).toBe(20);
+    expect(namedShapeAt(TABLES.analogWaves, 20)?.name).toBe('Shark tooth');
+    expect(namedShapeAt(TABLES.acidSquare, 20)).toBeUndefined();
   });
 
   it('bends the phase and folds the value', () => {
@@ -31,6 +34,31 @@ describe('the oscillator picture', () => {
     expect(fold(0.7, 0)).toBe(0.7);
     // Fully wet at 25 %: sin(pi/2 * 2.75 * 1) for a full-scale input.
     expect(fold(1, 25)).toBeCloseTo(Math.sin((Math.PI / 2) * 2.75));
+  });
+
+  it('reads the cycle through the phase shapes', () => {
+    const sine = (t: number) => Math.sin(2 * Math.PI * t);
+    const { saw, pulse, resonant, formant } = PHASE_SHAPES;
+    for (const phaseShape of [saw, pulse, resonant]) expect(throughPhaseShape(sine, phaseShape, 0, 0.3)).toBeCloseTo(sine(0.3));
+    expect(throughPhaseShape(sine, saw, 100, 0.02)).toBeCloseTo(sine(0.5));
+    // At half of 96 %, the whole cycle in 52 % of the time, then rest.
+    expect(throughPhaseShape(sine, pulse, 50, 0.13)).toBeCloseTo(1);
+    expect(throughPhaseShape(sine, pulse, 50, 0.8)).toBeCloseTo(0);
+    // The peak at the eighth harmonic: from its lowest point, up by a sixteenth of the cycle, under the falling window.
+    expect(throughPhaseShape(sine, resonant, 60, 0)).toBeCloseTo(-1 / 3);
+    expect(throughPhaseShape(sine, resonant, 60, 1 / 16)).toBeCloseTo((2 / 3) * ((15 / 16) * 2 - 0.5));
+    expect(throughPhaseShape(sine, resonant, 60, 1)).toBeCloseTo(-1 / 3);
+    // Formant opens and closes at 0 and is odd around the middle of the cycle.
+    expect(throughPhaseShape(sine, formant, 50, 0)).toBeCloseTo(0);
+    expect(throughPhaseShape(sine, formant, 50, 0.4)).toBeCloseTo(-throughPhaseShape(sine, formant, 50, 0.6));
+  });
+
+  it('says where a phase shape has its peak', () => {
+    expect(peakText(shape({ phaseDistortion: 50 }))).toBeUndefined();
+    expect(peakText(shape({ phaseShape: PHASE_SHAPES.resonant }))).toBeUndefined();
+    expect(peakText(shape({ phaseShape: PHASE_SHAPES.resonant, phaseDistortion: 60 }))).toBe('harmonic 8.0');
+    expect(peakText(shape({ phaseShape: PHASE_SHAPES.formant }))).toBe('100 Hz');
+    expect(peakText(shape({ phaseShape: PHASE_SHAPES.formant, phaseDistortion: 100 }))).toBe('12.8 kHz');
   });
 
   it('reads the built-in tables at the Position', () => {
@@ -46,5 +74,18 @@ describe('the oscillator picture', () => {
     expect(waveCycle(shape({ table: TABLES.harmonics, position: 0 }), 4)[1]).toBeCloseTo(1 / peak, 4);
     const folded = waveCycle(shape({ table: TABLES.harmonics, position: 0, fold: 60 }), 4)[1];
     expect(folded).toBeCloseTo(fold(1 / peak, 60), 4);
+  });
+
+  it("draws a table of the engine's once it is here", () => {
+    expect(waveCycle(shape({ table: TABLES.growl, position: 0 }), 4)).toEqual([0, 0, 0, 0]);
+    keepEngineTable(TABLES.growl, 64, Array.from({ length: 64 * 2 }, (_, i) => (i % 2 ? -1 : 1) * (Math.floor(i / 2) / 63)));
+    expect(waveCycle(shape({ table: TABLES.growl, position: 100 }), 4)).toEqual([1, 0, -1, 0].map((v) => expect.closeTo(v)));
+    expect(waveCycle(shape({ table: TABLES.growl, position: 50 }), 2)).toEqual([0.5, -0.5].map((v) => expect.closeTo(v)));
+  });
+
+  it("follows the engine's own number of frames", () => {
+    keepEngineTable(TABLES.ladderSweep, 3, [0, 0, 1, 1, -1, -1]);
+    expect(waveCycle(shape({ table: TABLES.ladderSweep, position: 50 }), 2)).toEqual([1, 1]);
+    expect(waveCycle(shape({ table: TABLES.ladderSweep, position: 100 }), 2)).toEqual([-1, -1]);
   });
 });

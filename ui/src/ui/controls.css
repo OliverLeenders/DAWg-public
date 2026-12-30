@@ -51,6 +51,21 @@
 select.small { height: var(--control-s); font-size: var(--text-xs); padding-top: 0; padding-bottom: 0; }
 select.large { height: var(--control-l); }
 
+/* A menu of choices with a picture and a name each (ui/PictureSelect.tsx), in a select's looks. */
+.picture-select {
+  height: var(--control); min-width: 0; display: inline-flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3);
+  border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--lcd); color: var(--text); font-size: var(--text-xs); cursor: pointer;
+}
+.picture-select:hover { border-color: var(--text-dim); }
+.picture-select > svg { flex: none; }
+.picture-select > svg:last-child { margin-left: auto; color: var(--text-dim); }
+.picture-select-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Wide enough for the longest filter type, so the header doesn't move with the choice. */
+.filter-header .picture-select { width: 112px; }
+.menu-item.picture-item { display: flex; align-items: center; gap: var(--space-4); }
+.picture-item > svg { flex: none; color: var(--text-dim); }
+.picture-item.chosen, .picture-item.chosen > svg { color: var(--accent-ink); }
+
 /* An overlay takes the focus when it opens (ui/overlays.tsx) so Escape and the arrows reach it; the box itself shows
    no ring, the items inside it do. */
 [role='menu']:focus, .context-menu:focus, .plugin-picker:focus, .toolbar-popover:focus, .modal:focus { outline: none; }

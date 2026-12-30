@@ -747,6 +747,11 @@ struct EffectRun
     TrackGraph graph;
     graph.nodes = { node (1, "test.monoSine"), node (2, "test.widen"), node (3, type), node (4, nodetype::gain),
                     node (5, nodetype::trackOutput) };
+
+    // Nothing strikes a Low-pass Gate here, so it is held open.
+    if (juce::String (type) == nodetype::lowPassGate)
+        graph.nodes[2].params["open"] = 60.0;
+
     graph.connections = { { widened ? ObjectId { 2 } : ObjectId { 1 }, 0, 3, 0 }, { 3, 0, 4, 0 }, { 4, 0, 5, 0 } };
 
     if (widened)
@@ -783,9 +788,9 @@ TEST_CASE ("per-channel effects run mono after a mono source and sound as in ste
 {
     const auto registry = effectRegistry();
 
-    for (const auto* type :
-         { nodetype::eq, nodetype::filter, nodetype::limiter, nodetype::saturator, nodetype::clipper,
-           nodetype::waveshaper, nodetype::bitcrusher, nodetype::compressor, nodetype::gate, nodetype::expander })
+    for (const auto* type : { nodetype::eq, nodetype::filter, nodetype::limiter, nodetype::saturator, nodetype::clipper,
+                              nodetype::waveshaper, nodetype::bitcrusher, nodetype::compressor, nodetype::gate,
+                              nodetype::expander, nodetype::ott, nodetype::lowPassGate })
     {
         INFO (type);
         const auto monoRun = runEffect (registry, type, false);
@@ -801,8 +806,9 @@ TEST_CASE ("mono-in, stereo-out effects read a mono source and give stereo", "[c
 {
     const auto registry = effectRegistry();
 
-    for (const auto* type : { nodetype::delay, nodetype::utility, nodetype::chorus, nodetype::flanger, nodetype::phaser,
-                              nodetype::rotary, nodetype::loopReverb, nodetype::convolutionReverb })
+    for (const auto* type :
+         { nodetype::delay, nodetype::utility, nodetype::chorus, nodetype::flanger, nodetype::phaser, nodetype::rotary,
+           nodetype::frequencyShifter, nodetype::loopReverb, nodetype::convolutionReverb })
     {
         INFO (type);
         const auto monoRun = runEffect (registry, type, false);

@@ -1,26 +1,31 @@
 import { NODE_TYPES, type GraphNode } from '../bridge/protocol';
 import { drumParamApplies } from '../dock/drumSynth';
+import { stepParam } from './stepShape';
 
 // The parameters that apply right now. The LFO's (docs/design/modulation.md, M4): a free-running LFO has a rate in
 // ms, a tempo-synced one a cycle as a note length. The oscillator's depend on its table, unison and phase mode.
 // The inspector and the dock show the same ones.
 
-/** Whether an LFO is tempo-synced. */
-export const lfoSynced = (node: GraphNode) => (node.params.sync ?? 0) >= 0.5;
+/** Whether an LFO, a Random or a Steps is tempo-synced (a new Steps is, the others aren't). */
+export const lfoSynced = (node: GraphNode) => (node.params.sync ?? (node.type === NODE_TYPES.steps ? 1 : 0)) >= 0.5;
 
 /** Whether an LFO plays its shape once from each note (voice-instrument-roadmap.md, B6). */
 export const lfoEnvelope = (node: GraphNode) => node.type === NODE_TYPES.lfo && Math.round(node.params.mode ?? 0) === 1;
 
-/** Whether a node's parameter applies in its current mode (always, for anything but an LFO or a Random, whose rate
+/** Whether a node's parameter applies in its current mode (always, for anything but an LFO, a Random or a Steps, whose rate
     or synced cycle shows, an oscillator or a Drum Synth, whose pads show their own model's). */
 export function paramApplies(node: GraphNode, paramId: string) {
   if (node.type === NODE_TYPES.oscillator) return oscillatorParamApplies(node, paramId);
   if (node.type === NODE_TYPES.drumSynth) return drumParamApplies(node, paramId);
-  if (node.type !== NODE_TYPES.lfo && node.type !== NODE_TYPES.random) return true;
+  if (node.type !== NODE_TYPES.lfo && node.type !== NODE_TYPES.random && node.type !== NODE_TYPES.steps) return true;
   if (paramId === 'rateMs') return !lfoSynced(node);
   if (paramId === 'cycle') return lfoSynced(node);
   return true;
 }
+
+/** Whether a Partials amount, 0 by default, is turned up or moved by a modulation. */
+const partialsHave = (node: GraphNode, paramId: string) =>
+  (node.params[paramId] ?? 0) > 0 || Object.values(node.modulations ?? {}).some((slot) => slot.param === paramId);
 
 /**
  * Whether a parameter that is shown does anything now (docs/ui-review-2026-11-10.md, 1.8): controls that don't are
@@ -32,13 +37,26 @@ export function paramActive(node: GraphNode, paramId: string) {
   if (
     node.type === NODE_TYPES.oscillator ||
     node.type === NODE_TYPES.noise ||
+    node.type === NODE_TYPES.grains ||
+    node.type === NODE_TYPES.partials ||
     node.type === NODE_TYPES.random ||
     node.type === NODE_TYPES.sampler ||
     node.type === NODE_TYPES.sampleVoice
   ) {
-    const random = node.type === NODE_TYPES.oscillator || node.type === NODE_TYPES.noise || node.type === NODE_TYPES.random || (node.params.takes ?? 0) >= 0.5;
+    const takes = node.type === NODE_TYPES.sampler || node.type === NODE_TYPES.sampleVoice;
+    const random = !takes || (node.params.takes ?? 0) >= 0.5;
     if (paramId === 'seed') return random && (node.params.newPerPlay ?? 0) < 0.5;
     if (paramId === 'newPerPlay') return random;
+  }
+  // Partials' comb and drift are placed and timed only once there is any.
+  if (node.type === NODE_TYPES.partials) {
+    if (paramId === 'combSpacing' || paramId === 'combShift') return partialsHave(node, 'comb');
+    if (paramId === 'driftRate') return partialsHave(node, 'levelDrift') || partialsHave(node, 'pitchDrift');
+  }
+  // Grains' pitch steps only once its pitch scatters, and its built-in sound only without a file.
+  if (node.type === NODE_TYPES.grains) {
+    if (paramId === 'pitchSteps') return (node.params.pitchSpray ?? 0) > 0;
+    if (paramId === 'sound') return !node.fileId;
   }
   // A Controller's CC number only for a CC; the Voice Instrument's steal policy only in Poly, the glide mode only with a
   // glide, and the unison detune and spread only with more than one voice (voice-instrument-roadmap.md, A4, A6).
@@ -57,6 +75,12 @@ export function paramActive(node: GraphNode, paramId: string) {
     if (paramId === 'sustain') return lfoEnvelope(node);
     if (paramId === 'retrigger' || paramId === 'phase') return !lfoEnvelope(node);
   }
+  // A Steps' mode is for a sequence that a note starts, and the steps past its count don't play (sound-nodes.md, ND17).
+  if (node.type === NODE_TYPES.steps) {
+    if (paramId === 'mode') return (node.params.retrigger ?? 1) >= 0.5;
+    const step = /^(?:value|length|glide)(\d+)$/.exec(paramId);
+    if (step) return Number(step[1]) <= Math.round(stepParam(node.params, 'steps'));
+  }
   // Random's timing is the stepped modes', its smoothing the stepped ones' (On trigger and Stepped); Quantise's steps
   // apply to Steps, its scale and root to Scale (voice-instrument-roadmap.md, B1, B3).
   if (node.type === NODE_TYPES.random) {
@@ -71,14 +95,23 @@ export function paramActive(node: GraphNode, paramId: string) {
   }
   // The Filter's Ladder and Diode modes are always 24 dB/oct and its Sallen-Key 12; Comb's Damping is in its feedback
   // loop (voice-instrument-roadmap.md, E1, E2; sound-nodes.md, ND8).
+  // Its Count is for the Notches and the Disperser, which have no slope (modern-bass.md, MB5).
   if (node.type === NODE_TYPES.filter && paramId === 'slope') return Math.round(node.params.mode ?? 0) < LADDER_MODE;
+  if (node.type === NODE_TYPES.filter && paramId === 'count') return Math.round(node.params.mode ?? 0) >= NOTCHES_MODE;
+  // Nor do those two read the FM input (sound-nodes.md, ND13).
+  if (node.type === NODE_TYPES.filter && paramId === 'fmAmount') return Math.round(node.params.mode ?? 0) < NOTCHES_MODE;
+  // The Low-pass Gate's resonance is its Low-pass mode's (sound-nodes.md, ND14).
+  if (node.type === NODE_TYPES.lowPassGate && paramId === 'resonance') return Math.round(node.params.mode ?? 0) === GATE_LOW_PASS;
   if (node.type === NODE_TYPES.comb && paramId === 'damping') return Math.round(node.params.mode ?? 1) === COMB_FEEDBACK;
   return paramApplies(node, paramId);
 }
 
 // The first of the Filter's modes that are modelled on a circuit.
 const LADDER_MODE = 4;
+// The first that is a row of notches or all-passes.
+const NOTCHES_MODE = 7;
 const COMB_FEEDBACK = 1;
+const GATE_LOW_PASS = 1;
 
 // The oscillator's Position applies to a table of several frames (not the one drawn cycle), its Table without a file
 // and its Frame size with one (docs/design/voice-instrument-roadmap.md, A7); detune and spread to unison, the phase and

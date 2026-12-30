@@ -2,11 +2,13 @@
 #include "dawg/CompiledEngine.h"
 #include "dawg/Convolver.h"
 #include "dawg/FastMath.h"
+#include "dawg/GrainMaterial.h"
 #include "dawg/HalfBand.h"
 #include "dawg/Modulation.h"
 #include "dawg/ModulationEffects.h"
 #include "dawg/NodeRegistry.h"
 #include "dawg/Realtime.h"
+#include "dawg/SectionBank.h"
 #include "dawg/Svf.h"
 #include "dawg/TransparentAdaa.h"
 #include "dawg/VarUtils.h"
@@ -25,6 +27,7 @@
 #include <numbers>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 // Built-in effects (docs/design/phase8-node-graph.md, G1): EQ, filter, saturator, clipper, compressor, utility, mix,
 // and the modulation effects (docs/design/modulation-effects.md). Small,
@@ -814,17 +817,28 @@ private:
 //
 // The Diode and Sallen-Key modes (docs/design/sound-nodes.md, ND8) are two more such circuits, the low-passes of the
 // TB-303 (24 dB/oct) and the later MS-20 (12 dB/oct). They ignore Slope too.
+//
+// The Notches and Disperser modes (docs/design/modern-bass.md, MB5) are chains of notches around the cutoff and of
+// all-passes at it, as many as Count says (SectionBank). Only the drive before them is oversampled.
 
-constexpr std::array<const char*, 7> filterModes { "Low-pass", "High-pass", "Band-pass", "Notch",
-                                                   "Ladder",   "Diode",     "Sallen-Key" };
+constexpr std::array<const char*, 9> filterModes { "Low-pass", "High-pass",  "Band-pass", "Notch",    "Ladder",
+                                                   "Diode",    "Sallen-Key", "Notches",   "Disperser" };
 constexpr int ladderMode = 4;
 constexpr int diodeMode = 5;
 constexpr int sallenKeyMode = 6;
+constexpr int notchesMode = 7;
+constexpr int disperserMode = 8;
 
 // The modes modelled on a circuit, with their resonance in one loop, instead of state-variable stages.
 [[nodiscard]] constexpr bool isCircuitMode (int mode) noexcept
 {
-    return mode >= ladderMode;
+    return mode >= ladderMode && mode <= sallenKeyMode;
+}
+
+// The modes that are a SectionBank.
+[[nodiscard]] constexpr bool isBankMode (int mode) noexcept
+{
+    return mode >= notchesMode;
 }
 
 constexpr std::array<const char*, 4> filterSlopes { "12 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct" };
@@ -832,8 +846,8 @@ constexpr std::array<const char*, 4> filterSlopes { "12 dB/oct", "24 dB/oct", "3
 // The Filter's, the Saturator's and the Clipper's oversampling.
 constexpr std::array<const char*, 3> oversamplingChoices { "Off", "2x", "4x" };
 
-constexpr std::array<ParamInfo, 6> filterParams { {
-    { "mode", "Mode", 0.0f, 6.0f, 0.0f, ParamKind::choice, "", 0.0f, filterModes },
+constexpr std::array<ParamInfo, 8> filterParams { {
+    { "mode", "Mode", 0.0f, 8.0f, 0.0f, ParamKind::choice, "", 0.0f, filterModes },
     { "cutoff", "Cutoff", 20.0f, 20000.0f, 1000.0f, ParamKind::continuous, "Hz", 1000.0f },
     { "resonance", "Resonance", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "drive", "Drive", 0.0f, 24.0f, 0.0f, ParamKind::continuous, "dB" },
@@ -841,9 +855,35 @@ constexpr std::array<ParamInfo, 6> filterParams { {
     // Changes the latency, so it isn't automatable (as the Saturator's).
     { "oversampling", "Oversampling", 0.0f, 2.0f, 1.0f, ParamKind::choice, "", 0.0f, oversamplingChoices,
       ModulationPolarity::bipolar, false, true },
+    // How many notches, or how many times four all-passes. Only for those modes.
+    { "count",
+      "Count",
+      1.0f,
+      static_cast<float> (SectionBank::maxNotches),
+      8.0f,
+      ParamKind::integer,
+      "",
+      0.0f,
+      {},
+      ModulationPolarity::bipolar,
+      false },
+    // How far a full-scale signal at the FM input moves the cutoff, either way.
+    { "fmAmount", "FM amount", 0.0f, 10.0f, 2.0f, ParamKind::continuous, "oct" },
 } };
 
-const NodeDescriptor filterDescriptor { nodetype::filter, "Filter", adaptiveModPorts,    adaptivePort,
+// The Filter's FM input (docs/design/sound-nodes.md, ND13) comes after the modulation pool: put before it, it would move
+// the slots of every saved graph, and be taken for a key input (docs/design/sidechain.md, K1). It is mono, as the two
+// channels share their coefficients.
+constexpr auto filterInputs = []
+{
+    std::array<PortInfo, adaptiveModPorts.size() + 1> ports {};
+    std::ranges::copy (adaptiveModPorts, ports.begin());
+    ports.back() = { PortType::audio, "FM", 1 };
+    return ports;
+}();
+constexpr size_t filterFmInput = filterInputs.size() - 1;
+
+const NodeDescriptor filterDescriptor { nodetype::filter, "Filter", filterInputs,        adaptivePort,
                                         filterParams,     true,     NodeCategory::effect };
 
 class FilterNode final : public EffectNode
@@ -861,10 +901,15 @@ public:
         m_sampleRate = spec.sampleRate;
         m_cutoff.reset (spec.sampleRate, smoothingSeconds);
         m_modulatedCutoff.reset (spec.sampleRate, modulatedCutoffSeconds);
+        m_fmAmount.reset (spec.sampleRate, smoothingSeconds);
         m_circuitGains.assign (static_cast<size_t> (std::max (spec.maxBlockSize, 1) / coefficientInterval) + 1, 0.0);
+        m_bankCutoffs.assign (m_circuitGains.size(), 0.0f);
 
         for (auto& oversampler : m_oversamplers)
             oversampler.prepare (static_cast<size_t> (std::max (spec.maxBlockSize, 1)));
+
+        for (auto& oversampler : m_fmOversamplers)
+            oversampler.prepare (static_cast<size_t> (fmPiece));
 
         m_choice.store (effectiveChoice());
         reset();
@@ -912,6 +957,11 @@ public:
         for (auto& stage : m_states)
             stage = {};
         m_circuits = {};
+        m_bank.reset();
+        m_bankKey = {};
+        m_fmHeard = false;
+        m_fmAmount.setCurrentAndTargetValue (param (7));
+        m_fmSwing.store (0.0f, std::memory_order_relaxed);
     }
 
     /**
@@ -993,6 +1043,7 @@ public:
 
 private:
     static constexpr int coefficientInterval = 16;
+    static constexpr int fmPiece = 4 * coefficientInterval; // how much of a block the FM path works on at a time
     static constexpr double diodeOscillation = 17.0;
 
     // The level the Diode and Sallen-Key modes hold their feedback to, over an input held to 1: high enough for the
@@ -1148,26 +1199,37 @@ private:
     }
 
     /**
-        Runs a circuit mode over `numSamples` base samples, each 1 << `shift` samples at the running rate, with the
-        cutoff's g for each coefficientInterval of them in m_circuitGains. What follows from g alone is worked out once an
-        interval, and the state is kept in locals for the block. Each sample is one long chain of dependent steps, so two
-        channels run side by side in the same loop, where the processor overlaps their chains.
+        A stretch of samples at the running rate, with the cutoff's g for each `step` of them.
+    */
+    struct CircuitGains
+    {
+        const double* values = nullptr;
+        int count = 0; // samples
+        int step = 1;
+    };
+
+    /**
+        Runs a circuit mode over a stretch of samples. What follows from g alone is worked out once a step, and the state
+        is kept in locals. Each sample is one long chain of dependent steps, so two channels run side by side in the same
+        loop, where the processor overlaps their chains.
     */
     template <typename Circuit, size_t Channels>
     void renderCircuit (const std::array<const float*, 2>& source, const std::array<float*, 2>& destination,
-                        int numSamples, int shift, double k, double drive) noexcept
+                        const CircuitGains& gains, double k, double drive) noexcept
     {
         std::array<Poles, Channels> poles {};
 
         for (size_t ch = 0; ch < Channels; ++ch)
             poles[ch] = m_circuits[ch];
 
-        for (int from = 0; from < numSamples; from += coefficientInterval)
-        {
-            const Circuit circuit (m_circuitGains[static_cast<size_t> (from / coefficientInterval)], k);
-            const auto end = std::min (from + coefficientInterval, numSamples) << shift;
+        const auto* g = gains.values;
 
-            for (auto i = from << shift; i < end; ++i)
+        for (int from = 0; from < gains.count; from += gains.step)
+        {
+            const Circuit circuit (*g++, k);
+            const auto end = std::min (from + gains.step, gains.count);
+
+            for (auto i = from; i < end; ++i)
             {
                 const auto left =
                     static_cast<float> (circuit.process (drive * static_cast<double> (source[0][i]), poles[0]));
@@ -1186,28 +1248,26 @@ private:
 
     template <typename Circuit>
     void renderCircuit (const std::array<const float*, 2>& source, const std::array<float*, 2>& destination,
-                        size_t channels, int numSamples, int shift, double k, double drive) noexcept
+                        size_t channels, const CircuitGains& gains, double k, double drive) noexcept
     {
         if (channels == 2)
-            renderCircuit<Circuit, 2> (source, destination, numSamples, shift, k, drive);
+            renderCircuit<Circuit, 2> (source, destination, gains, k, drive);
         else
-            renderCircuit<Circuit, 1> (source, destination, numSamples, shift, k, drive);
+            renderCircuit<Circuit, 1> (source, destination, gains, k, drive);
     }
 
-    // Runs one of the circuit modes over a block, at the gains worked out for it.
+    // Runs one of the circuit modes over a stretch of samples, at the gains worked out for it.
     void renderCircuitMode (int mode, const std::array<const float*, 2>& source,
-                            const std::array<float*, 2>& destination, size_t channels, int numSamples, int shift,
+                            const std::array<float*, 2>& destination, size_t channels, const CircuitGains& gains,
                             double resonance, double drive) noexcept
     {
         if (mode == diodeMode)
-            renderCircuit<DiodeCircuit> (source, destination, channels, numSamples, shift, diodeFeedback (resonance),
-                                         drive);
+            renderCircuit<DiodeCircuit> (source, destination, channels, gains, diodeFeedback (resonance), drive);
         else if (mode == sallenKeyMode)
-            renderCircuit<SallenKeyCircuit> (source, destination, channels, numSamples, shift,
-                                             sallenKeyFeedback (resonance), drive);
+            renderCircuit<SallenKeyCircuit> (source, destination, channels, gains, sallenKeyFeedback (resonance),
+                                             drive);
         else
-            renderCircuit<LadderCircuit> (source, destination, channels, numSamples, shift, ladderFeedback (resonance),
-                                          drive);
+            renderCircuit<LadderCircuit> (source, destination, channels, gains, ladderFeedback (resonance), drive);
     }
 
     // The coefficients for a cutoff, at the oversampling in use. A held cutoff (and a loop's 16-sample pieces of it) keeps
@@ -1248,6 +1308,36 @@ private:
         }
     }
 
+    // The Notches or the Disperser over a block, in place, at the cutoffs noted for it.
+    void renderBank (int mode, const AudioOutput& out, size_t channels, int numSamples, double resonance) noexcept
+    {
+        const auto count = static_cast<int> (std::lround (param (6)));
+
+        // The two sound nothing alike, so one doesn't go on from the other's state.
+        if (mode != m_bankKey.mode)
+            m_bank.reset();
+
+        for (int s = 0; s < numSamples; s += coefficientInterval)
+        {
+            const auto cutoff = m_bankCutoffs[static_cast<size_t> (s / coefficientInterval)];
+            const BankKey key { std::bit_cast<std::uint32_t> (cutoff), std::bit_cast<std::uint64_t> (resonance), mode,
+                                count };
+
+            if (key != m_bankKey)
+            {
+                m_bankKey = key;
+
+                if (mode == notchesMode)
+                    m_bank.setNotches (static_cast<double> (cutoff), resonance, count, m_sampleRate);
+                else
+                    m_bank.setAllpasses (static_cast<double> (cutoff), resonance, count, m_sampleRate);
+            }
+
+            for (size_t ch = 0; ch < channels; ++ch)
+                m_bank.process (ch, out[ch] + s, std::min (coefficientInterval, numSamples - s));
+        }
+    }
+
     // The state-variable stages over a stretch of samples at the running rate, after the drive if there is one.
     void renderStages (const std::array<const float*, 2>& source, const std::array<float*, 2>& destination,
                        size_t channels, int from, int to, int numStages, const float* drive) noexcept
@@ -1267,6 +1357,219 @@ private:
             }
     }
 
+    /**
+        One block's settings for the FM path.
+    */
+    struct FmBlock
+    {
+        const float* input = nullptr;   // the FM input, at the base rate
+        const float* cutoffs = nullptr; // the modulated cutoff, or nullptr
+        const float* amounts = nullptr; // the modulated FM amount, or nullptr
+        int numSamples = 0;
+        size_t channels = 1;
+        int mode = 0;
+        int stages = 1;
+        double resonance = 0.0;
+        float drive = 1.0f;
+        bool saturate = false;
+    };
+
+    // The FM input, or nullptr while nothing has come in there. Once something has, the filter stays on the FM path
+    // until the next reset, so its coefficients don't switch designs in the middle of a note.
+    [[nodiscard]] const float* fmInput (const ProcessContext& context, bool bank) noexcept
+    {
+        if (bank || context.audioInputs.size() <= filterFmInput)
+            return nullptr;
+
+        const auto* fm = context.audioInputs[filterFmInput][0];
+
+        if (fm == nullptr)
+            return nullptr;
+
+        if (! m_fmHeard)
+        {
+            const auto range = juce::FloatVectorOperations::findMinAndMax (fm, context.numSamples);
+
+            if (range.getStart() >= 0.0f && range.getEnd() <= 0.0f)
+                return nullptr;
+
+            m_fmHeard = true;
+            m_fmStarts = true;
+
+            for (auto& oversampler : m_fmOversamplers)
+                oversampler.reset();
+        }
+
+        return fm;
+    }
+
+    /**
+        The filter with its cutoff moved by the FM input, sample by sample (docs/design/sound-nodes.md, ND13):
+        2^(amount * input) times the cutoff, as an analogue filter's control input, which counts in octaves. The input
+        goes up to the running rate through the same filters as the audio, so the two stay in step. The state-variable
+        modes use the plain bilinear design here, also without oversampling.
+    */
+    void renderFm (const FmBlock& block, const std::array<const float*, 2>& source,
+                   const std::array<float*, 2>& destination,
+                   juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative>& cutoffSmoother) noexcept
+    {
+        const auto shift = m_active;
+        auto peak = 0.0f;
+
+        for (int s = 0; s < block.numSamples; s += fmPiece)
+        {
+            const auto length = std::min (fmPiece, block.numSamples - s);
+            const auto* fm = block.input + s;
+
+            if (shift > 0)
+                fm = m_fmOversamplers[static_cast<size_t> (shift - 1)].up ({ fm, fm }, 1,
+                                                                           static_cast<size_t> (length))[0];
+
+            peak = std::max (peak, fmGains (block, s, length, fm, cutoffSmoother));
+
+            const auto from = s << shift;
+            const std::array<const float*, 2> in { source[0] + from, block.channels > 1 ? source[1] + from : nullptr };
+            const std::array<float*, 2> out { destination[0] + from,
+                                              block.channels > 1 ? destination[1] + from : nullptr };
+            const CircuitGains gains { m_fmGains.data(), length << shift, 1 };
+
+            if (isCircuitMode (block.mode))
+                renderCircuitMode (block.mode, in, out, block.channels, gains, block.resonance,
+                                   static_cast<double> (block.drive));
+            else
+                renderFmStages (block, in, out, gains);
+        }
+
+        // For the panel: how far the cutoff swings, falling back over a few blocks.
+        m_fmSwing.store (std::max (peak * m_fmDepth, 0.8f * m_fmSwing.load (std::memory_order_relaxed)),
+                         std::memory_order_relaxed);
+    }
+
+    // Works out g for each sample of a piece in m_fmGains. The cutoff (in octaves) and the amount go in straight lines
+    // over each coefficientInterval. Returns the input's peak.
+    [[nodiscard]] float
+    fmGains (const FmBlock& block, int start, int length, const float* fm,
+             juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative>& cutoffSmoother) noexcept
+    {
+        const auto rate = static_cast<float> (m_sampleRate * static_cast<double> (1 << m_active));
+        const auto toAngle = std::log2 (juce::MathConstants<float>::pi / rate);
+        const auto lowest = std::log2 (filterParams[1].minValue) + toAngle;
+        const auto highest = std::log2 (0.45f * juce::MathConstants<float>::pi);
+        const auto range = juce::FloatVectorOperations::findMinAndMax (fm, length << m_active);
+
+        for (int s = 0; s < length; s += coefficientInterval)
+        {
+            const auto count = std::min (coefficientInterval, length - s);
+            const auto middle = start + s + (count / 2);
+
+            if (block.cutoffs != nullptr)
+                cutoffSmoother.setTargetValue (block.cutoffs[middle]);
+
+            const auto octave = std::log2 (cutoffSmoother.skip (count)) + toAngle;
+            const auto depth = fmDepth (block, middle, count);
+
+            if (std::exchange (m_fmStarts, false))
+            {
+                m_fmOctave = octave;
+                m_fmDepth = depth;
+            }
+
+            const auto samples = count << m_active;
+            const auto slope = 1.0f / static_cast<float> (samples);
+            const auto octaveStep = (octave - m_fmOctave) * slope;
+            const auto depthStep = (depth - m_fmDepth) * slope;
+            const auto fromOctave = m_fmOctave;
+            const auto fromDepth = m_fmDepth;
+            const auto* in = fm + (s << m_active);
+            auto* gains = m_fmGains.data() + (s << m_active);
+
+            for (int i = 0; i < samples; ++i)
+            {
+                const auto along = static_cast<float> (i + 1);
+                const auto at = fromOctave + octaveStep * along + (fromDepth + depthStep * along) * in[i];
+                gains[i] = static_cast<double> (tangent (powerOfTwo (std::clamp (at, lowest, highest))));
+            }
+
+            m_fmOctave = octave;
+            m_fmDepth = depth;
+        }
+
+        return std::max (std::abs (range.getStart()), std::abs (range.getEnd()));
+    }
+
+    // The FM amount for an interval. A modulated one is followed as it comes; a control's move is smoothed.
+    [[nodiscard]] float fmDepth (const FmBlock& block, int sample, int count) noexcept
+    {
+        if (block.amounts != nullptr)
+        {
+            m_fmAmount.setCurrentAndTargetValue (block.amounts[sample]);
+            return block.amounts[sample];
+        }
+
+        m_fmAmount.setTargetValue (param (7));
+        return m_fmAmount.skip (count);
+    }
+
+    /**
+        2^x for x from -30 to 30, within 3e-7 of it: the exponent's whole part goes into the float's exponent bits, the
+        rest through a polynomial. fastExp2 without its std::floor, a library call that keeps a loop from being vectorised.
+    */
+    [[nodiscard]] static float powerOfTwo (float x) noexcept
+    {
+        const auto whole = static_cast<std::int32_t> (x + 64.0f) - 64;
+        const auto f = x - static_cast<float> (whole);
+        const auto rest =
+            1.0f
+            + f
+                  * (0.69314718f
+                     + f
+                           * (0.24022651f
+                              + f * (0.055504109f + f * (0.0096181291f + f * (0.0013333558f + f * 0.00015403530f)))));
+        return rest * std::bit_cast<float> ((whole + 127) << 23);
+    }
+
+    /**
+        tan x for x from 0 to 0.45 pi, within 1e-4 of it, as a [5/4] Padé approximant.
+    */
+    [[nodiscard]] static float tangent (float x) noexcept
+    {
+        const auto x2 = x * x;
+        return x * (945.0f + x2 * (x2 - 105.0f)) / (945.0f + x2 * (15.0f * x2 - 420.0f));
+    }
+
+    // The state-variable stages over a piece, each sample with coefficients of its own.
+    void renderFmStages (const FmBlock& block, const std::array<const float*, 2>& source,
+                         const std::array<float*, 2>& destination, const CircuitGains& gains) noexcept
+    {
+        const auto stages = static_cast<size_t> (block.stages);
+        std::array<SvfCoefficients, maxStages> svfs {};
+
+        for (size_t st = 0; st < stages; ++st)
+            svfs[st] = SvfCoefficients::weights (static_cast<SvfMode> (std::clamp (block.mode, 0, 3)),
+                                                 stageDamping (block.resonance, block.stages, static_cast<int> (st)));
+
+        for (int i = 0; i < gains.count; ++i)
+        {
+            const auto g = static_cast<float> (gains.values[i]);
+
+            for (size_t st = 0; st < stages; ++st)
+                svfs[st].setGain (g);
+
+            for (size_t ch = 0; ch < block.channels; ++ch)
+            {
+                auto x = source[ch][i];
+
+                if (block.saturate)
+                    x = std::tanh (x * block.drive);
+
+                for (size_t st = 0; st < stages; ++st)
+                    x = m_states[st][ch].process (svfs[st], x);
+
+                destination[ch][i] = x;
+            }
+        }
+    }
+
     void render (const ProcessContext& context) noexcept override
     {
         const auto mode = static_cast<int> (std::lround (param (0)));
@@ -1275,8 +1578,9 @@ private:
         const auto drive = dbToGain (driveDb);
         const auto saturate = driveDb > 0.01f;
         const auto slope = std::clamp (static_cast<int> (std::lround (param (4))), 0, static_cast<int> (maxStages - 1));
-        const auto numStages = slope + 1;
         const auto circuit = isCircuitMode (mode);
+        const auto bank = isBankMode (mode);
+        const auto numStages = bank ? 0 : slope + 1; // before a bank there is only the drive
 
         // A new oversampling starts from silence, as a new slope does.
         if (const auto chosen = m_choice.load(); chosen != m_active)
@@ -1327,14 +1631,26 @@ private:
             }
         }
 
-        for (int s = 0; s < context.numSamples; s += coefficientInterval)
+        const auto* fm = fmInput (context, bank);
+
+        if (fm != nullptr)
+            renderFm ({ fm, modulated, context.modulatedValues (7), context.numSamples, channels, mode, numStages,
+                        resonance, drive, saturate },
+                      source, destination, cutoffSmoother);
+
+        for (int s = 0; fm == nullptr && s < context.numSamples; s += coefficientInterval)
         {
             const auto length = std::min (coefficientInterval, context.numSamples - s);
 
             if (modulated != nullptr)
                 m_modulatedCutoff.setTargetValue (modulated[s + (length / 2)]);
 
-            updateCoefficients (cutoffSmoother.skip (length), resonance, mode, numStages);
+            const auto cutoff = cutoffSmoother.skip (length);
+
+            if (bank)
+                m_bankCutoffs[static_cast<size_t> (s / coefficientInterval)] = cutoff;
+            else
+                updateCoefficients (cutoff, resonance, mode, numStages);
 
             if (circuit)
                 m_circuitGains[static_cast<size_t> (s / coefficientInterval)] = m_circuitG;
@@ -1343,12 +1659,18 @@ private:
                               saturate ? &drive : nullptr);
         }
 
-        if (circuit)
-            renderCircuitMode (mode, source, destination, channels, context.numSamples, shift, resonance,
-                               static_cast<double> (drive));
+        if (circuit && fm == nullptr)
+            renderCircuitMode (mode, source, destination, channels,
+                               { m_circuitGains.data(), context.numSamples << shift, coefficientInterval << shift },
+                               resonance, static_cast<double> (drive));
 
         if (oversampler != nullptr)
             oversampler->down ({ out[0], out[1] }, channels, count);
+
+        if (bank)
+            renderBank (mode, out, channels, context.numSamples, resonance);
+        else
+            m_bankKey.mode = -1;
 
         if (twin)
         {
@@ -1358,6 +1680,7 @@ private:
                 stage[1] = stage[0];
 
             m_circuits[1] = m_circuits[0];
+            m_bank.copyState();
         }
 
         m_activeCutoff.store (cutoffSmoother.getCurrentValue(), std::memory_order_relaxed);
@@ -1401,9 +1724,18 @@ public:
         Drive (a saturation) is left out.
     */
     [[nodiscard]] static double responseDb (int mode, float cutoff, float resonance, double sampleRate,
-                                            double frequency, int stages = 1, int oversampling = 0) noexcept
+                                            double frequency, int stages = 1, int oversampling = 0,
+                                            int count = 8) noexcept
     {
-        const auto count = std::max (1, stages);
+        // The Disperser changes when a frequency comes, not how loud it is.
+        if (mode == disperserMode)
+            return 0.0;
+
+        if (mode == notchesMode)
+            return SectionBank::notchesDb (static_cast<double> (cutoff), static_cast<double> (resonance), count,
+                                           sampleRate, frequency);
+
+        const auto stageCount = std::max (1, stages);
         const auto factor = static_cast<double> (1 << std::clamp (oversampling, 0, 2));
         const auto rate = sampleRate * factor;
         const auto z1 = std::polar (1.0, -2.0 * pi * std::min (frequency, 0.4999 * sampleRate) / rate);
@@ -1416,14 +1748,14 @@ public:
             return 20.0 * std::log10 (std::max (std::abs (h), 1.0e-9));
         }
 
-        for (int stage = 0; stage < count; ++stage)
+        for (int stage = 0; stage < stageCount; ++stage)
         {
             Coefficients c {};
 
             if (oversampling > 0)
             {
                 // The bilinear SVF's response: its outputs' sum over the prototype's denominator.
-                const auto k = stageDamping (static_cast<double> (resonance), count, stage);
+                const auto k = stageDamping (static_cast<double> (resonance), stageCount, stage);
                 const auto g = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
                 const auto d = 1.0 + g * (g + k);
                 const auto low = g * g / d;
@@ -1442,7 +1774,7 @@ public:
             else
             {
                 c = coefficients (mode, static_cast<double> (cutoff), static_cast<double> (resonance), sampleRate,
-                                  count, stage);
+                                  stageCount, stage);
             }
 
             const auto h = (c.b0 + c.b1 * z1 + c.b2 * z1 * z1) / (1.0 + c.a1 * z1 + c.a2 * z1 * z1);
@@ -1495,6 +1827,20 @@ private:
         [[nodiscard]] bool operator== (const SvfKey&) const = default;
     };
 
+    // The same for m_bank; the mode is -1 while another kind of mode runs.
+    struct BankKey
+    {
+        std::uint32_t cutoff = 0;
+        std::uint64_t resonance = 0;
+        int mode = -1;
+        int count = 0;
+
+        [[nodiscard]] bool operator== (const BankKey&) const = default;
+    };
+
+    SectionBank m_bank;
+    BankKey m_bankKey;
+    std::vector<float> m_bankCutoffs; // the cutoff for each coefficientInterval of a block
     std::array<SvfCoefficients, maxStages> m_svfs {};
     SvfKey m_svfKey;
     std::array<std::array<SvfState, 2>, maxStages> m_states {}; // per stage, then channel
@@ -1508,9 +1854,20 @@ private:
     std::atomic<float> m_activeMode { 0.0f };
     std::atomic<bool> m_hasModulationInput { false };
     std::array<Oversampler, 2> m_oversamplers { Oversampler (1), Oversampler (2) }; // 2x and 4x
-    std::atomic<int> m_choice { 1 };                                                // as last compiled
-    std::atomic<bool> m_inLoop { false };                                           // see setInLoop()
-    int m_active = 1;                                                               // audio thread
+
+    // The FM path's. The octave (of the cutoff's angle) and the depth are where the last interval ended.
+    std::array<Oversampler, 2> m_fmOversamplers { Oversampler (1), Oversampler (2) };
+    std::array<double, static_cast<size_t> (fmPiece) * 4> m_fmGains {};
+    juce::SmoothedValue<float> m_fmAmount { 0.0f };
+    float m_fmOctave = 0.0f;
+    float m_fmDepth = 0.0f;
+    bool m_fmHeard = false;
+    bool m_fmStarts = false;
+    std::atomic<float> m_fmSwing { 0.0f }; // octaves either way
+
+    std::atomic<int> m_choice { 1 };      // as last compiled
+    std::atomic<bool> m_inLoop { false }; // see setInLoop()
+    int m_active = 1;                     // audio thread
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -5911,14 +6268,30 @@ void tidyFrequencies (std::vector<double>& frequencies)
 
     // The resonance peak (Q = 1/k, of the sharpest stage, which is the last) needs the same dense points as a bell.
     const auto k = FilterNode::stageDamping (static_cast<double> (values[2]), stages, stages - 1);
-    addBellFrequencies (frequencies, values[1], 1.0 / k);
+    const auto mode = static_cast<int> (std::lround (values[0]));
+    const auto count = static_cast<int> (std::lround (values[6]));
+
+    // Every notch needs them.
+    if (mode == notchesMode)
+    {
+        const auto q = 1.0 / SectionBank::notchDamping (static_cast<double> (values[2]));
+
+        for (int i = 0; i < count; ++i)
+            addBellFrequencies (frequencies, SectionBank::notchFrequency (static_cast<double> (values[1]), count, i),
+                                q);
+    }
+    else
+    {
+        addBellFrequencies (frequencies, values[1], 1.0 / k);
+    }
+
     tidyFrequencies (frequencies);
 
     std::vector<double> db (frequencies.size());
 
     for (size_t i = 0; i < frequencies.size(); ++i)
-        db[i] = FilterNode::responseDb (static_cast<int> (std::lround (values[0])), values[1], values[2], sampleRate,
-                                        frequencies[i], stages, static_cast<int> (std::lround (values[5])));
+        db[i] = FilterNode::responseDb (mode, values[1], values[2], sampleRate, frequencies[i], stages,
+                                        static_cast<int> (std::lround (values[5])), count);
 
     return makeObject ({ { "x", toArray (frequencies) }, { "y", toArray (db) } });
 }
@@ -5949,7 +6322,8 @@ juce::var FilterNode::meters() const
                          { "slope", activeSlope },
                          { "mode", activeMode },
                          { "hasModulationInput", hasModInput },
-                         { "isModulated", differsFromBase } });
+                         { "isModulated", differsFromBase },
+                         { "fmSwing", m_fmSwing.load (std::memory_order_relaxed) } });
 }
 
 juce::var FilterNode::panelMeters() const
@@ -5960,7 +6334,8 @@ juce::var FilterNode::panelMeters() const
         { "resonance", static_cast<double> (m_activeResonance.load (std::memory_order_relaxed)) },
         { "drive", static_cast<double> (m_activeDrive.load (std::memory_order_relaxed)) },
         { "slope", static_cast<double> (m_activeSlope.load (std::memory_order_relaxed)) },
-        { "oversampling", static_cast<double> (m_choice.load (std::memory_order_relaxed)) }
+        { "oversampling", static_cast<double> (m_choice.load (std::memory_order_relaxed)) },
+        { "count", static_cast<double> (param (6)) }
     };
 
     auto result = meters();
@@ -6086,11 +6461,36 @@ juce::var effectResponse (const juce::String& type, const std::map<juce::String,
     if (type == nodetype::resonators)
         return partialsResponse (resonatorPartials (params, sampleRate));
 
+    if (type == nodetype::grains)
+    {
+        const auto sound = params.find ("sound");
+        const auto peaks =
+            grains::builtinPeaks (sound == params.end() ? 0 : static_cast<int> (std::lround (sound->second)));
+
+        if (peaks.empty())
+            return {};
+
+        return makeObject ({ { "x", toArray (std::vector<double>()) },
+                             { "y", toArray (std::vector<double> (peaks.begin(), peaks.end()), 1000.0) } });
+    }
+
     if (type == nodetype::string)
         return partialsResponse (stringPartials (params, sampleRate));
 
     if (type == nodetype::pipe)
         return partialsResponse (pipePartials (params, sampleRate));
+
+    if (type == nodetype::reed)
+        return partialsResponse (reedPartials (params, sampleRate));
+
+    if (type == nodetype::lips)
+        return partialsResponse (lipsPartials (params, sampleRate));
+
+    if (type == nodetype::partials)
+        return partialsResponse (oscillatorPartials (params, sampleRate));
+
+    if (type == nodetype::oscillator)
+        return oscillatorTable (params);
 
     return {};
 }

@@ -137,11 +137,74 @@ void registerString (NodeRegistry& registry);
 void registerPipe (NodeRegistry& registry);
 
 /**
+    Registers Reed (docs/design/sound-nodes.md, ND15). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerReed (NodeRegistry& registry);
+
+/**
+    Registers Lips (docs/design/sound-nodes.md, ND16). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerLips (NodeRegistry& registry);
+
+/**
+    Registers Partials (docs/design/sound-nodes.md, ND18). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerPartials (NodeRegistry& registry);
+
+/**
+    Registers Steps (docs/design/sound-nodes.md, ND17). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerSteps (NodeRegistry& registry);
+
+/**
     Registers Rotary (docs/design/sound-nodes.md, ND9). Called by registerBuiltinNodes().
 
     @param registry  The registry to add it to.
 */
 void registerRotary (NodeRegistry& registry);
+
+/**
+    Registers OTT (docs/design/modern-bass.md, MB1). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerOtt (NodeRegistry& registry);
+
+/**
+    Registers Frequency Shifter (docs/design/modern-bass.md, MB7). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerFrequencyShifter (NodeRegistry& registry);
+
+/**
+    Registers the Pitch Shifter (docs/design/sound-nodes.md, ND19). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerPitchShifter (NodeRegistry& registry);
+
+/**
+    Registers Low-pass Gate (docs/design/sound-nodes.md, ND14). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerLowPassGate (NodeRegistry& registry);
+
+/**
+    Registers Grains (docs/design/grains.md, GR1). Called by registerBuiltinNodes().
+
+    @param registry  The registry to add it to.
+*/
+void registerGrains (NodeRegistry& registry);
 
 /**
     Registers the voice scope's nodes: the Voice Instrument, Voice Input and Voice Output
@@ -170,6 +233,13 @@ void registerLoopReverb (NodeRegistry& registry);
     an export, and for tests.
 */
 void waitForConvolutionBuilds();
+
+/**
+    Waits until every Grains node has the recording it asked for, for an export and for tests.
+
+    @note  Any thread but the audio thread.
+*/
+void waitForGrainBuilds();
 
 #if DAWG_PRIVATE_NODES
 /**
@@ -242,6 +312,16 @@ struct ResonatorPartial
                                                                double sampleRate);
 
 /**
+    What an Oscillator's Table holds, for its panel's picture.
+
+    @param params  Parameter values by id; missing ones use their defaults.
+    @return        { x: the Position (%) of each frame, y: the frames' cycles, -1 to 1, 128 values each, back to back }, or a
+                   void var for the drawn cycle.
+    @note  Not for the audio thread: it may build the table.
+*/
+[[nodiscard]] juce::var oscillatorTable (const std::map<juce::String, double>& params);
+
+/**
     The partials a String node has at the given parameter values, from the loop the node itself uses, for its panel and its
     tests.
 
@@ -264,20 +344,50 @@ struct ResonatorPartial
                                                           double sampleRate);
 
 /**
+    The harmonics a Reed node sounds with, found as pipePartials() finds a Pipe's.
+
+    @param params      Parameter values by id; missing ones use their defaults, and so does a Breath of 0.
+    @param sampleRate  The sample rate the node runs at.
+    @return            Up to 24 harmonics, from the lowest up, that are above -80 dB. They don't ring: their decay is 0.
+*/
+[[nodiscard]] std::vector<ResonatorPartial> reedPartials (const std::map<juce::String, double>& params,
+                                                          double sampleRate);
+
+/**
+    The harmonics a Lips node sounds with, found as pipePartials() finds a Pipe's.
+
+    @param params      Parameter values by id; missing ones use their defaults, and so does a Breath of 0.
+    @param sampleRate  The sample rate the node runs at.
+    @return            Up to 24 harmonics, from the lowest up, that are above -80 dB. They don't ring: their decay is 0.
+*/
+[[nodiscard]] std::vector<ResonatorPartial> lipsPartials (const std::map<juce::String, double>& params,
+                                                          double sampleRate);
+
+/**
+    The sines a Partials node plays once all have come in, before any drifts, from the sums the node itself uses.
+
+    @param params      Parameter values by id; missing ones use their defaults.
+    @param sampleRate  The sample rate the node runs at.
+    @return            The partials that sound, from the lowest up, with how long Fall gives each to fall 60 dB.
+*/
+[[nodiscard]] std::vector<ResonatorPartial> oscillatorPartials (const std::map<juce::String, double>& params,
+                                                                double sampleRate);
+
+/**
     Computes what a device panel draws for a built-in effect at the given parameter values, from the coefficients
     and curves the node itself uses (docs/design/phase11-faust-panels.md, P1).
 
     @param type        The node type: nodetype::eq, nodetype::filter, nodetype::compressor, nodetype::saturator,
-                       nodetype::clipper, nodetype::waveshaper, nodetype::resonators, nodetype::string or nodetype::pipe.
+                       nodetype::clipper, nodetype::waveshaper, nodetype::resonators, nodetype::string, nodetype::pipe,
+                       nodetype::reed, nodetype::lips or nodetype::partials.
     @param params      Parameter values by id; missing ones use their defaults.
     @param sampleRate  The sample rate the node runs at.
     @return            EQ and filter: { x: frequencies (Hz, responsePoints log-spaced from 20 Hz to 20 kHz), y: gain
                        (dB) }, and for the EQ also bands: [[dB...] per band]. Compressor: { x: input level (dB), y:
                        output level (dB, with makeup) }. Saturator: { x: input (-1..1), y: output, the static curve
                        with mix and output gain }. Clipper: the same, with the final clamp at
-                       the ceiling. Waveshaper: the same, with the drawn curve as the identity. Resonators, String and
-                       Pipe:
-                       { x: the partials' frequencies (Hz), y: their levels (dB), decays: seconds }. A void var for other types.
+                       the ceiling. Waveshaper: the same, with the drawn curve as the identity. Resonators, String,
+                       Pipe, Reed and Lips: { x: the partials' frequencies (Hz), y: their levels (dB), decays: seconds }. Oscillator: oscillatorTable()'s. A void var for other types.
 */
 [[nodiscard]] juce::var effectResponse (const juce::String& type, const std::map<juce::String, double>& params,
                                         double sampleRate);

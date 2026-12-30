@@ -52,7 +52,7 @@ float modulatedParamValue (const ParamInfo& info, float base, float amount) noex
             break;
     }
 
-    if (info.kind == ParamKind::integer)
+    if (info.kind != ParamKind::continuous)
         value = std::round (value);
 
     return std::clamp (value, info.minValue, info.maxValue);

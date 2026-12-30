@@ -1,5 +1,6 @@
 #include "TestUtils.h"
 #include "dawg/AllocationGuard.h"
+#include "dawg/BuiltinNodes.h"
 #include "dawg/Export.h"
 #include "dawg/ProjectFile.h"
 #include "dawg/Wavetable.h"
@@ -179,6 +180,7 @@ public:
 
         m_engine.setEngine (m_compiler.compile (m_project, spec));
         wavetable::Builder::shared().waitIdle();
+        waitForGrainBuilds();
         m_engine.play();
     }
 

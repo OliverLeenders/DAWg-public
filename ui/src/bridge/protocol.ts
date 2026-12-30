@@ -241,9 +241,14 @@ export const NODE_TYPES = {
   flanger: 'dawg.flanger',
   phaser: 'dawg.phaser',
   rotary: 'dawg.rotary',
+  ott: 'dawg.ott',
+  frequencyShifter: 'dawg.frequencyShifter',
+  pitchShifter: 'dawg.pitchShifter',
+  lowPassGate: 'dawg.lowPassGate',
   lfo: 'dawg.lfo',
   adsr: 'dawg.adsr',
   stages: 'dawg.stages',
+  steps: 'dawg.steps',
   noteExpression: 'dawg.noteExpression',
   controller: 'dawg.controller',
   random: 'dawg.random',
@@ -256,11 +261,15 @@ export const NODE_TYPES = {
   macros: 'dawg.macros',
   oscillator: 'dawg.oscillator',
   noise: 'dawg.noise',
+  grains: 'dawg.grains',
+  partials: 'dawg.partials',
   ringMod: 'dawg.ringMod',
   comb: 'dawg.comb',
   resonators: 'dawg.resonators',
   string: 'dawg.string',
   pipe: 'dawg.pipe',
+  reed: 'dawg.reed',
+  lips: 'dawg.lips',
   formant: 'dawg.formant',
   sampler: 'dawg.sampler',
   drumSynth: 'dawg.drumSynth',
@@ -580,7 +589,7 @@ export interface PluginNodeStatus {
 
 /** A built-in effect's response curve (nodes.response; docs/design/phase11-faust-panels.md, P1): frequency (Hz) to
     gain (dB) for the EQ, with each band's too, and the filter; input to output level (dB) for the compressor; each
-    partial's frequency (Hz) to its level (dB) for Resonators and String. */
+    partial's frequency (Hz) to its level (dB) for Resonators, String and Partials. */
 export interface ResponseCurve {
   x: number[];
   y: number[];
@@ -589,7 +598,7 @@ export interface ResponseCurve {
   phases?: number[][];
   /** The EQ with a band on the mid or the side only: the side's curve (y is then the mid's). */
   side?: number[];
-  /** Resonators and String: how long each partial takes to fall 60 dB, in seconds. */
+  /** Resonators, String and Partials: how long each partial takes to fall 60 dB, in seconds. */
   decays?: number[];
 }
 
@@ -1475,6 +1484,9 @@ export interface Methods {
   /** An Oscillator's wavetable, copied into the pool; a 'clm ' chunk sets its Frame size (voice-instrument-roadmap.md, A7). */
   'oscillator.importTable': [{ trackId: number; nodeId: number; paths: string[] }, null];
   'oscillator.importTableDialog': [{ trackId: number; nodeId: number }, null];
+  /** A recording for Grains, copied into the pool; its first file, and its pitch sets the Root. */
+  'grains.import': [{ trackId: number; nodeId: number; paths: string[] }, null];
+  'grains.importDialog': [{ trackId: number; nodeId: number }, null];
   'audio.upload': [{ id: string; name: string; data: string; last: boolean; trackId?: number; start?: number }, null];
   'audio.peaks': [{ fileId?: number; path?: string; level: number }, PeaksReply];
   'audio.missing': [void, Array<{ id: number; name: string; path: string }>];

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ParamDescriptor } from '../bridge/protocol';
 import { formatParam, fromPosition, toPosition } from '../graph/params';
-import { computeFilterModulation } from './FilterPanel';
+import { computeFilterModulation, fmSpan } from './FilterPanel';
 
 const filterSlopeParam: ParamDescriptor = {
   id: 'slope',
@@ -37,6 +37,19 @@ describe('filter slopes', () => {
     expect(toPosition(filterSlopeParam, 1)).toBeCloseTo(1 / 3);
     expect(toPosition(filterSlopeParam, 2)).toBeCloseTo(2 / 3);
     expect(toPosition(filterSlopeParam, 3)).toBeCloseTo(1);
+  });
+});
+
+describe('the FM swing', () => {
+  it('goes as many octaves up as down, within what the plot shows', () => {
+    expect(fmSpan(1000, 1)).toEqual([500, 2000]);
+    expect(fmSpan(5000, 3)).toEqual([625, 20000]);
+    expect(fmSpan(100, 4)).toEqual([20, 1600]);
+  });
+
+  it('is not drawn while the input is silent', () => {
+    expect(fmSpan(1000, undefined)).toBeNull();
+    expect(fmSpan(1000, 0.001)).toBeNull();
   });
 });
 

@@ -561,6 +561,8 @@ juce::String MainComponent::renderExportPasses (ExportJob& job, const ProcessSpe
 {
     // Every Convolution Reverb renders with the IR it should have (docs/design/convolution-reverb.md, I15).
     waitForConvolutionBuilds();
+    // And every Grains with its recording (docs/design/grains.md, GR2).
+    waitForGrainBuilds();
 
     for (size_t i = 0; i < job.passes.size() && ! job.cancel.load(); ++i)
     {

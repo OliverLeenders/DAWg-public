@@ -215,7 +215,7 @@ it plays only wavetables, the basic shapes among them, and noise is a node of it
 
 | Parameter | Range | Notes |
 |---|---|---|
-| Table | Basic shapes, Pulse width, Harmonics, Sync, Drawn | choice, default Basic shapes; a loaded file plays instead (voice-instrument-roadmap.md, A7, C8). It replaced the Waveform choice, whose noise is now the Noise node |
+| Table | Basic shapes, Pulse width, Harmonics, Sync, Drawn, Growl, Vowels, Ladder sweep, Driven ladder, Analog waves, Chopped saw, Acid square, Folded sine | choice, default Basic shapes; Growl and Vowels are modern-bass.md, MB6, the ladders analog-tables.md; a loaded file plays instead (voice-instrument-roadmap.md, A7, C8). It replaced the Waveform choice, whose noise is now the Noise node |
 | Pitch | −120..120 st, 0 = C4 | modulation target for pitch tracking (V3) |
 | Coarse | −48..48 st | |
 | Fine | −100..100 cents | |
@@ -229,7 +229,7 @@ it plays only wavetables, the basic shapes among them, and noise is a node of it
 | Seed | 0..999, default 0 | the random phases are the same for a note on every play; another seed gives others (voice-instrument-roadmap.md, A3) |
 | New per play | toggle | new random values on every play instead |
 | Position | 0..100 %, default 66.7 % | the table's frame, morphing between neighbours; modulatable (A7). On Basic shapes 0, 33.3, 66.7 and 100 % are the pure sine, triangle, saw and square; the panel snaps to them |
-| Frame size | 256..4096 samples, default 2048 | a wavetable file's samples per frame (A7) |
+| Frame size | 256..4096 samples or Each cycle, default 2048 | a wavetable file's samples per frame (A7), or a cut at every cycle of a recorded note (analog-tables.md, AT7) |
 | Quality | 1×, 2×, 4× | renders oversampled and decimates with half-band filters (A8) |
 
 The output is stereo (spread); the copies are mixed at equal power (1/√n). `reset()` sets the phases, unless the

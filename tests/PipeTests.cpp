@@ -1,3 +1,4 @@
+#include "BlownNode.h"
 #include "TestUtils.h"
 #include "dawg/AllocationGuard.h"
 #include "dawg/BuiltinNodes.h"
@@ -19,122 +20,18 @@
 
 using namespace dawg;
 using namespace dawg::test;
+using namespace dawg::test::blown;
 using Catch::Matchers::WithinAbs;
 
 namespace
 {
-constexpr double rate = 48000.0;
-constexpr double twoPi = juce::MathConstants<double>::twoPi;
-using Settings = std::map<juce::String, double>;
-
-struct Blown
+struct Pipe : Blown
 {
-    explicit Blown (const Settings& settings, double specRate = rate)
-        : node (NodeRegistry::builtin().create (nodetype::pipe))
+    explicit Pipe (const Settings& settings, double specRate = rate)
+        : Blown (nodetype::pipe, settings, specRate)
     {
-        REQUIRE (node != nullptr);
-        node->prepare ({ specRate, 96000 });
-
-        for (const auto& [id, value] : settings)
-            set (id, value);
     }
-
-    [[nodiscard]] size_t indexOf (const juce::String& id) const
-    {
-        const auto index = node->descriptor().indexOfParam (id.toRawUTF8());
-        REQUIRE (index >= 0);
-        return static_cast<size_t> (index);
-    }
-
-    void set (const juce::String& id, double value) const
-    {
-        node->params().set (indexOf (id), static_cast<float> (value));
-    }
-
-    [[nodiscard]] std::vector<float> run (const std::vector<float>& input,
-                                          std::span<const ModulatedParam> modulated = {}) const
-    {
-        std::vector<float> out (input.size());
-        const std::array<AudioInput, 1> ins { AudioInput { input.data(), input.data() } };
-        std::array<AudioOutput, 1> outs { AudioOutput { out.data(), out.data() } };
-        ProcessContext context;
-        context.numSamples = static_cast<int> (input.size());
-        context.channels = 1;
-        context.audioInputs = ins;
-        context.modulatedParams = modulated;
-        context.audioOutputs = outs;
-        node->process (context);
-        return out;
-    }
-
-    // Nothing but breath.
-    [[nodiscard]] std::vector<float> run (double seconds, double specRate = rate) const
-    {
-        return run (std::vector<float> (static_cast<size_t> (seconds * specRate), 0.0f));
-    }
-
-    std::unique_ptr<Node> node;
 };
-
-[[nodiscard]] double frequencyOf (double key)
-{
-    return 440.0 * std::exp2 ((key - 69.0) / 12.0);
-}
-
-[[nodiscard]] double peakOf (const std::vector<float>& x, size_t from = 0, size_t count = 1u << 30u)
-{
-    double peak = 0.0;
-
-    for (auto n = from; n < std::min (x.size(), from + count); ++n)
-        peak = std::max (peak, std::abs (static_cast<double> (x[n])));
-
-    return peak;
-}
-
-[[nodiscard]] double largestStep (const std::vector<float>& x, size_t from, size_t to)
-{
-    double step = 0.0;
-
-    for (auto n = std::max<size_t> (1, from); n < to; ++n)
-        step = std::max (step, std::abs (static_cast<double> (x[n]) - static_cast<double> (x[n - 1])));
-
-    return step;
-}
-
-// A sine's size and phase in a stretch of the sound.
-[[nodiscard]] std::complex<double> sineIn (const std::vector<float>& x, double frequency, size_t from, size_t length,
-                                           double specRate = rate)
-{
-    std::complex<double> sum;
-
-    for (size_t n = 0; n < length; ++n)
-    {
-        const auto window = 1.0 - std::cos (twoPi * static_cast<double> (n) / static_cast<double> (length));
-        sum += window * static_cast<double> (x[from + n])
-               * std::polar (1.0, -twoPi * frequency * static_cast<double> (n) / specRate);
-    }
-
-    return 2.0 * sum / static_cast<double> (length);
-}
-
-[[nodiscard]] double levelIn (const std::vector<float>& x, double frequency, size_t from, size_t length)
-{
-    return 20.0 * std::log10 (std::abs (sineIn (x, frequency, from, length)) + 1.0e-9);
-}
-
-// How far the sound is from a frequency it is close to, in cents.
-[[nodiscard]] double centsFrom (const std::vector<float>& x, double frequency, double specRate = rate,
-                                double seconds = 0.15)
-{
-    const auto length = static_cast<size_t> (seconds * specRate);
-    const auto apart = static_cast<size_t> (0.02 * specRate);
-    const auto from = x.size() - length - apart;
-    const auto time = static_cast<double> (apart) / specRate;
-    const auto turned =
-        std::arg (sineIn (x, frequency, from + apart, length, specRate) / sineIn (x, frequency, from, length, specRate)
-                  * std::polar (1.0, std::remainder (-twoPi * frequency * time, twoPi)));
-    return 1200.0 * std::log2 (1.0 + turned / (twoPi * time * frequency));
-}
 } // namespace
 
 TEST_CASE ("Pipe is in tune from C1 to C8, however hard it is blown", "[pipe]")
@@ -145,7 +42,7 @@ TEST_CASE ("Pipe is in tune from C1 to C8, however hard it is blown", "[pipe]")
                 for (const auto breath : { 15.0, 50.0, 100.0 })
                 {
                     CAPTURE (specRate, end, key, breath);
-                    const auto out = Blown ({ { "end", end }, { "pitch", key - 60.0 }, { "breath", breath } }, specRate)
+                    const auto out = Pipe ({ { "end", end }, { "pitch", key - 60.0 }, { "breath", breath } }, specRate)
                                          .run (1.0, specRate);
                     CHECK (std::abs (centsFrom (out, frequencyOf (key), specRate)) < 3.0);
                     CHECK (peakOf (out, out.size() / 2) > 0.1);
@@ -161,11 +58,11 @@ TEST_CASE ("Pipe stays in tune at any Aim, Tone and Air", "[pipe]")
                 for (const auto tone : { 0.0, 50.0, 100.0 })
                 {
                     CAPTURE (end, key, aim, tone);
-                    const auto out = Blown ({ { "end", end },
-                                              { "pitch", key - 60.0 },
-                                              { "aim", aim },
-                                              { "tone", tone },
-                                              { "air", 60.0 } })
+                    const auto out = Pipe ({ { "end", end },
+                                             { "pitch", key - 60.0 },
+                                             { "aim", aim },
+                                             { "tone", tone },
+                                             { "air", 60.0 } })
                                          .run (2.0);
                     // A longer look than elsewhere, which this much air needs.
                     CHECK (std::abs (centsFrom (out, frequencyOf (key), rate, 0.6)) < 5.0);
@@ -177,7 +74,7 @@ TEST_CASE ("Pipe blown harder gets more overtones, and little more of the note",
 {
     const auto levels = [] (double breath)
     {
-        const auto out = Blown ({ { "breath", breath }, { "air", 0.0 } }).run (1.0);
+        const auto out = Pipe ({ { "breath", breath }, { "air", 0.0 } }).run (1.0);
         std::array<double, 4> result {};
 
         for (size_t n = 0; n < result.size(); ++n)
@@ -199,7 +96,7 @@ TEST_CASE ("Pipe's Aim decides the even harmonics", "[pipe]")
         CAPTURE (end);
         const auto second = [end] (double aim)
         {
-            const auto out = Blown ({ { "end", end }, { "aim", aim }, { "air", 0.0 } }).run (1.0);
+            const auto out = Pipe ({ { "end", end }, { "aim", aim }, { "air", 0.0 } }).run (1.0);
             return levelIn (out, 2.0 * frequencyOf (60.0), 38400, 9600)
                    - levelIn (out, frequencyOf (60.0), 38400, 9600);
         };
@@ -216,7 +113,7 @@ TEST_CASE ("Pipe overblows to the octave, and to the twelfth when it is closed",
                std::pair { 84.0, 70.0 } })
         {
             CAPTURE (end, key, breath);
-            const Blown pipe ({ { "end", end }, { "pitch", key - 60.0 }, { "breath", breath }, { "air", 10.0 } });
+            const Pipe pipe ({ { "end", end }, { "pitch", key - 60.0 }, { "breath", breath }, { "air", 10.0 } });
             const auto note = frequencyOf (key);
             const auto stands = [&] (double at, double other)
             {
@@ -241,7 +138,7 @@ TEST_CASE ("Pipe speaks soon, and sooner the higher it is", "[pipe]")
 {
     const auto speaks = [] (double key, double breath)
     {
-        const auto out = Blown ({ { "pitch", key - 60.0 }, { "breath", breath }, { "air", 0.0 } }).run (1.0);
+        const auto out = Pipe ({ { "pitch", key - 60.0 }, { "breath", breath }, { "air", 0.0 } }).run (1.0);
         const auto half = 0.5 * peakOf (out, 24000);
         const auto at =
             std::ranges::find_if (out, [half] (float x) { return static_cast<double> (std::abs (x)) > half; });
@@ -257,7 +154,7 @@ TEST_CASE ("Pipe's Air is noise, and gone at 0", "[pipe]")
 {
     const auto between = [] (double air)
     {
-        const auto out = Blown ({ { "air", air }, { "pitch", 12.0 } }).run (1.0);
+        const auto out = Pipe ({ { "air", air }, { "pitch", 12.0 } }).run (1.0);
         double most = -200.0;
 
         for (const auto at : { 2.35, 3.4, 4.6, 5.5 }) // between the harmonics
@@ -279,7 +176,7 @@ TEST_CASE ("Pipe's harmonics are those its panel shows", "[pipe]")
         auto quiet = settings;
         quiet["air"] = 0.0;
         const auto partials = pipePartials (settings, rate);
-        const auto out = Blown (quiet).run (1.5);
+        const auto out = Pipe (quiet).run (1.5);
         REQUIRE (partials.size() >= 4);
 
         for (const auto& partial : partials)
@@ -300,7 +197,7 @@ TEST_CASE ("a slur on Pipe is in tune at once and doesn't click", "[pipe]")
         for (const auto interval : { -12.0f, 2.0f, 7.0f, 12.0f })
         {
             CAPTURE (end, interval);
-            const Blown pipe ({ { "end", end }, { "air", 0.0 } });
+            const Pipe pipe ({ { "end", end }, { "air", 0.0 } });
             const auto before = pipe.run (1.0);
             std::vector<float> pitch (24000, interval);
             std::fill (pitch.begin(), pitch.begin() + 100, 0.0f);
@@ -328,7 +225,7 @@ TEST_CASE ("Pipe plays the same at any block size", "[pipe]")
 
     const auto play = [&] (const std::vector<int>& sizes)
     {
-        const Blown pipe ({ { "air", 40.0 } });
+        const Pipe pipe ({ { "air", 40.0 } });
         std::vector<float> joined;
         size_t at = 0;
 
@@ -350,7 +247,7 @@ TEST_CASE ("Pipe plays the same at any block size", "[pipe]")
 
 TEST_CASE ("what goes into a Pipe without breath rings in it", "[pipe]")
 {
-    const Blown pipe ({ { "breath", 0.0 } });
+    const Pipe pipe ({ { "breath", 0.0 } });
     std::vector<float> click (24000, 0.0f);
     click.front() = 0.5f;
     const auto out = pipe.run (click);
@@ -361,7 +258,7 @@ TEST_CASE ("what goes into a Pipe without breath rings in it", "[pipe]")
 
 TEST_CASE ("Pipe stays finite at both ends of every parameter", "[pipe]")
 {
-    const auto& descriptor = Blown (Settings {}).node->descriptor();
+    const auto& descriptor = Pipe (Settings {}).node->descriptor();
     juce::Random random (1);
     std::vector<float> noise (4000);
 
@@ -371,7 +268,7 @@ TEST_CASE ("Pipe stays finite at both ends of every parameter", "[pipe]")
     for (unsigned ends = 0; ends < (1u << descriptor.params.size()); ++ends)
     {
         CAPTURE (ends);
-        const Blown pipe (Settings {});
+        const Pipe pipe (Settings {});
 
         for (size_t i = 0; i < descriptor.params.size(); ++i)
             pipe.node->params().set (i, (ends >> i & 1u) != 0 ? descriptor.params[i].maxValue
@@ -382,7 +279,7 @@ TEST_CASE ("Pipe stays finite at both ends of every parameter", "[pipe]")
     }
 
     // It gets over a sample that is no number.
-    const Blown pipe (Settings {});
+    const Pipe pipe (Settings {});
     std::vector<float> broken (100, 0.0f);
     broken[50] = std::nanf ("");
     std::ignore = pipe.run (broken);
@@ -393,7 +290,7 @@ TEST_CASE ("Pipe stays finite at both ends of every parameter", "[pipe]")
 
 TEST_CASE ("Pipe falls silent, rests, speaks again and allocates nothing", "[pipe][realtime]")
 {
-    const Blown pipe ({ { "air", 50.0 } });
+    const Pipe pipe ({ { "air", 50.0 } });
     const auto first = pipe.run (0.5);
     pipe.set ("breath", 0.0);
     CHECK (peakOf (pipe.run (1.0), 40000) <= 0.0);

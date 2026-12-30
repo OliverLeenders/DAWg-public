@@ -206,7 +206,10 @@ export function ExposedControl({ trackId, node, param, name }: { trackId: number
   // A choice is picked from its names and a toggle switched, not dragged as a number (docs/ui-review-2026-11-10.md, 1.2).
   if (param.kind === 'choice' || param.kind === 'toggle') {
     return (
-      <div className="graph-exposed">
+      <div
+        className={`graph-exposed ${param.modulatable && drop.over ? 'mod-drop' : ''} ${param.modulatable && drop.marked ? 'mod-target' : ''}`}
+        {...(param.modulatable ? drop.handlers : {})}
+      >
         <span title={name}>{name}</span>
         {param.kind === 'choice' ? (
           <select className="graph-exposed-choice nodrag" aria-label={name} value={Math.round(value)} onChange={(e) => set(Number(e.target.value))}>

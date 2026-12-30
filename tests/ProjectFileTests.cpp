@@ -5,6 +5,7 @@
 #include "dawg/Session.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
@@ -451,59 +452,79 @@ TEST_CASE ("version 18 modulation, lanes and links of an ADSR's Decay and Releas
     }
 }
 
-TEST_CASE ("version 19 lanes and links on a Filter's mode keep their modes among more of them", "[file][filter]")
+TEST_CASE ("older files' lanes and links on a longer list of choices keep their choices", "[file][filter][oscillator]")
 {
+    // The Filter's mode and the oscillator's Table, with the last choice in the list that each version had.
+    struct Case
+    {
+        const char* type;
+        const char* param;
+        int version;
+        int last;
+    };
+
+    const auto [type, param, version, last] =
+        GENERATE (Case { nodetype::filter, "mode", 19, 4 }, Case { nodetype::filter, "mode", 20, 6 },
+                  Case { nodetype::oscillator, "table", 19, 4 }, Case { nodetype::oscillator, "table", 20, 4 },
+                  Case { nodetype::oscillator, "frameSize", 20, 4 });
+    INFO (type << ", version " << version);
+
     auto project = apply ({}, "addTrack", {});
     const auto trackId = project.tracks[0]->id;
-    const auto add = [&] (const char* type)
+    const auto add = [&] (const char* nodeType)
     {
-        project = apply (project, "addNode", { { "trackId", trackId }, { "type", type } });
+        project = apply (project, "addNode", { { "trackId", trackId }, { "type", nodeType } });
         return project.tracks[0]->graph.nodes.back().id;
     };
-    const auto address = [&] (ObjectId node, const char* param)
-    { return makeObject ({ { "trackId", trackId }, { "nodeId", node }, { "param", param } }); };
+    const auto address = [&] (ObjectId node, const char* id)
+    { return makeObject ({ { "trackId", trackId }, { "nodeId", node }, { "param", id } }); };
 
-    const auto filter = add (nodetype::filter);
+    const auto node = add (type);
     const auto follower = add (nodetype::filter);
     project = apply (project, "setNodeParam",
-                     { { "trackId", trackId }, { "nodeId", filter }, { "param", "mode" }, { "value", 4.0 } });
+                     { { "trackId", trackId }, { "nodeId", node }, { "param", param }, { "value", 4.0 } });
     project = apply (project, "addAutomationLane",
                      { { "trackId", trackId },
-                       { "target", makeObject ({ { "kind", "node" }, { "nodeId", filter }, { "param", "mode" } }) } });
-    project = apply (project, "addLink",
-                     { { "source", address (filter, "mode") },
-                       { "target", address (follower, "resonance") },
-                       { "mapping", makeObject ({ { "kind", "range" }, { "inMin", 0.25 }, { "outMax", 0.5 } }) } });
+                       { "target", makeObject ({ { "kind", "node" }, { "nodeId", node }, { "param", param } }) } });
+    project =
+        apply (project, "addLink",
+               { { "source", address (node, param) },
+                 { "target", address (follower, "resonance") },
+                 { "mapping", makeObject ({ { "kind", "range" }, { "inMin", 1.0 / last }, { "outMax", 0.5 } }) } });
 
-    // As a version 19 file: a lane through all five modes, the ends of the list at 0 and 1.
+    // As an old file: a lane through all its modes, the ends of the list at 0 and 1.
+    juce::Array<juce::var> lane;
+
+    for (int i = 0; i <= last; ++i)
+        lane.add (array ({ 100 * i, static_cast<double> (i) / last, 0, 0.0 }));
+
     auto json = toVar (project);
     json["tracks"][juce::Identifier (juce::String (trackId))]["automation"]
         .getDynamicObject()
         ->getProperties()
         .getValueAt (0)
         .getDynamicObject()
-        ->setProperty ("points",
-                       array ({ array ({ 0, 0.0, 0, 0.0 }), array ({ 100, 0.25, 0, 0.0 }), array ({ 200, 0.5, 0, 0.0 }),
-                                array ({ 300, 0.75, 0, 0.0 }), array ({ 400, 1.0, 0, 0.0 }) }));
+        ->setProperty ("points", lane);
 
     const auto migrated = projectfile::migrate (makeObject ({ { "format", projectfile::formatName },
-                                                              { "version", 19 },
+                                                              { "version", version },
                                                               { "nextId", project.nextId },
                                                               { "project", json } }));
     const auto loaded = projectfile::fromVar (migrated, [] (const juce::String&) { return nullptr; }).project;
-    const auto& mode = NodeRegistry::builtin().find (nodetype::filter)->params[0];
+    const auto* descriptor = NodeRegistry::builtin().find (type);
+    const auto& info = descriptor->params[static_cast<size_t> (descriptor->indexOfParam (param))];
 
-    CHECK_THAT (loaded.tracks[0]->findNode (filter)->params.at ("mode"), WithinAbs (4.0, 1e-9));
+    CHECK_THAT (loaded.tracks[0]->findNode (node)->params.at (param), WithinAbs (4.0, 1e-9));
     REQUIRE (loaded.tracks[0]->automation.size() == 1);
     const auto& points = loaded.tracks[0]->automation[0].points;
-    REQUIRE (points.size() == 5);
+    REQUIRE (points.size() == static_cast<size_t> (last) + 1);
 
     for (size_t i = 0; i < points.size(); ++i)
-        CHECK_THAT (paramFromNormalised (mode, points[i].value), WithinAbs (static_cast<double> (i), 1e-6));
+        CHECK_THAT (paramFromNormalised (info, points[i].value), WithinAbs (static_cast<double> (i), 1e-6));
 
     REQUIRE (loaded.links.size() == 1);
-    CHECK_THAT (loaded.links[0].mapping.inMin * 6.0, WithinAbs (1.0, 1e-9)); // the High-pass, as before
-    CHECK_THAT (loaded.links[0].mapping.inMax * 6.0, WithinAbs (4.0, 1e-9)); // the Ladder
+    CHECK_THAT (loaded.links[0].mapping.inMin * static_cast<double> (info.maxValue), WithinAbs (1.0, 1e-9));
+    CHECK_THAT (loaded.links[0].mapping.inMax * static_cast<double> (info.maxValue), WithinAbs (last, 1e-9));
     CHECK_THAT (loaded.links[0].mapping.outMax, WithinAbs (0.5, 1e-9));
 }
 

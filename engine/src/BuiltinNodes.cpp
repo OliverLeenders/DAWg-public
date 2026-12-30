@@ -772,6 +772,7 @@ void registerBuiltinNodes (NodeRegistry& registry)
     registry.add (faustDescriptor(), [] { return std::make_unique<FaustNode> (nullptr, nullptr); });
     registerModulationNodes (registry);
     registerModulationUtilities (registry);
+    registerSteps (registry);
     registerOscillator (registry);
     registerNoise (registry);
     registerRingMod (registry);
@@ -781,7 +782,15 @@ void registerBuiltinNodes (NodeRegistry& registry)
     registerResonators (registry);
     registerString (registry);
     registerPipe (registry);
+    registerReed (registry);
+    registerLips (registry);
+    registerPartials (registry);
     registerRotary (registry);
+    registerOtt (registry);
+    registerFrequencyShifter (registry);
+    registerPitchShifter (registry);
+    registerLowPassGate (registry);
+    registerGrains (registry);
     registerVoiceNodes (registry);
     registerSampler (registry);
     registerDrumSynth (registry);

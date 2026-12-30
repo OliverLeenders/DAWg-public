@@ -42,6 +42,7 @@ target_sources(dawg_tests PRIVATE
     FreezeTests.cpp
     PunchTests.cpp
     ConvolutionReverbTests.cpp
+    CycleCutterTests.cpp
     ConvolverTests.cpp
     WaveshaperTests.cpp
     BitCrusherTests.cpp
@@ -71,11 +72,20 @@ target_sources(dawg_tests PRIVATE
     VoiceFilterTests.cpp
     ResonatorsTests.cpp
     RotaryTests.cpp
+    FrequencyShifterTests.cpp
+    PitchShifterNodeTests.cpp
+    LowPassGateTests.cpp
+    GrainsTests.cpp
+    OttTests.cpp
     StringTests.cpp
     PipeTests.cpp
+    LipsTests.cpp
+    PartialsTests.cpp
+    ReedTests.cpp
     VoiceBenchTests.cpp
     WavetableTests.cpp
     ModulationUtilityTests.cpp
+    StepsTests.cpp
     DrumDspTests.cpp
     DrumVoiceTests.cpp
     DrumSynthTests.cpp

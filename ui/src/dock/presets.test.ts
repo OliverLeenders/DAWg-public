@@ -33,11 +33,20 @@ describe('plugin presets', () => {
     expect(hasPresetsFor(NODE_TYPES.flanger)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.phaser)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.rotary)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.ott)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.frequencyShifter)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.pitchShifter)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.lowPassGate)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.pipe)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.reed)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.lips)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.grains)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.partials)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.utility)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.lfo)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.adsr)).toBe(true);
     expect(hasPresetsFor(NODE_TYPES.stages)).toBe(true);
+    expect(hasPresetsFor(NODE_TYPES.steps)).toBe(true);
     expect(hasPresetsFor('dawg.unknownNode')).toBe(false);
   });
 

@@ -4,6 +4,7 @@
 #include "dawg/NodeRegistry.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
@@ -212,7 +213,7 @@ TEST_CASE ("String's overtones lie and die where its panel shows them", "[string
         CHECK_THAT (actual.decaySeconds, WithinRel (expected.decaySeconds, 0.06));
     }
 
-    // As stiff as a piano's: partial n at n f sqrt (1 + B n²), here with the B of section 2, within what eight all-passes can do.
+    // As stiff as a piano's: partial n at n f sqrt (1 + B n²), here with the B of section 2, within what the all-passes can do.
     const auto b = std::exp (-0.0847 * 48.0 - 5.82) + std::exp (0.0926 * 48.0 - 13.64);
 
     for (size_t n = 2; n * 131 < 4000; ++n)
@@ -228,6 +229,23 @@ TEST_CASE ("String's overtones lie and die where its panel shows them", "[string
     CHECK (plain[1].levelDb < -60.0);
     CHECK (plain[2].levelDb > -0.1);
     CHECK_THAT (plain[9].decaySeconds, WithinRel (4.0, 0.01)); // and none dies sooner
+}
+
+TEST_CASE ("a low String's lower overtones are as sharp as stiff wire's", "[string]")
+{
+    const auto at = GENERATE (44100.0, 48000.0, 96000.0);
+    const auto key = GENERATE (21.0, 33.0, 45.0, 57.0);
+    CAPTURE (at, key);
+    const auto partials = stringPartials ({ { "pitch", static_cast<float> (key - 60.0) }, { "stiffness", 50.0f } }, at);
+    const auto b = std::exp (-0.0847 * key - 5.82) + std::exp (0.0926 * key - 13.64);
+
+    for (size_t n = 2; n <= 8; ++n)
+    {
+        CAPTURE (n);
+        const auto k = static_cast<double> (n);
+        const auto stiff = k * frequencyOf (key) * std::sqrt ((1.0 + b * k * k) / (1.0 + b));
+        CHECK (std::abs (centsBetween (partials[n - 1].frequency, stiff)) < 12.0);
+    }
 }
 
 TEST_CASE ("String plays the same at any block size", "[string]")

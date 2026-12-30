@@ -496,6 +496,19 @@ TEST_CASE ("a duplicated track is an independent copy right below the original",
     CHECK_THROWS_AS (apply (project, "duplicateTrack", { { "id", 999999 } }), CommandError);
 }
 
+TEST_CASE ("a Low-pass Gate starts open in a chain, where no note reaches it, and shut in a graph", "[commands]")
+{
+    auto project = apply ({}, "addTrack", { { "kind", "audio" } });
+    const auto trackId = project.tracks[0]->id;
+    project = apply (project, "insertNode", { { "trackId", trackId }, { "type", nodetype::lowPassGate } });
+    CHECK (nodeOfType (*project.tracks[0], nodetype::lowPassGate).params.at ("open") >= 100.0);
+
+    auto other = apply ({}, "addTrack", { { "kind", "audio" } });
+    other = apply (other, "addNode",
+                   { { "trackId", other.tracks[0]->id }, { "type", nodetype::lowPassGate }, { "x", 0 }, { "y", 0 } });
+    CHECK (! nodeOfType (*other.tracks[0], nodetype::lowPassGate).params.contains ("open"));
+}
+
 TEST_CASE ("a duplicated track and a pasted plugin node take the states the app gives for copies",
            "[commands][plugins]")
 {

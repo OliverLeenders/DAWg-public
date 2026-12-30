@@ -12,7 +12,7 @@ resolve and the owner can review them. The open questions are in section 4.
 * Patches survive chain edits in the inspector and round-trip through project files.
 
 Non-goals (for now): per-note (polyphonic) modulation, which belongs to the voice-scope phase (phase12-voice-scope.md);
-audio-rate parameter modulation; modulating choice and toggle parameters; modulation sources outside the track.
+audio-rate parameter modulation; modulating toggles and choices without an order; modulation sources outside the track.
 
 ## 2. Decisions
 
@@ -34,8 +34,9 @@ A1): modulation ports it reads itself, per sample, from `ProcessContext::audioIn
 sources as it does a slot's. A signal port is never a slot: it has no target, and the graph view always shows it, by
 its name.
 
-A built-in parameter can be a target unless it is a choice, a toggle or marked not modulatable
-(`ParamInfo::modulatable`, `acceptsModulation()`). The gain's dB is such a trim: its Amplitude, 0..200 % around a
+A built-in parameter can be a target unless it is a toggle, a choice without an order or marked not modulatable
+(`ParamInfo::modulatable`, `ParamInfo::ordered`, `acceptsModulation()`). The LFO's Cycle is a choice with an order, from short to long
+notes, and moves in whole steps (modern-bass.md, MB8). The gain's dB is such a trim: its Amplitude, 0..200 % around a
 default of 100 %, is the one target, so tremolo, ducking and an amp envelope all use it. An envelope that opens a gain
 from silence starts at Amplitude 0 % with a depth of +100 %. Format version 10 (`migrate9To10`) moves old slots on
 the gain's dB to its Amplitude.
@@ -58,7 +59,7 @@ release only when the last one ends. One envelope per track (see the non-goals).
 (voice-instrument-roadmap.md) a **Delay** holds the level before the attack, a **Hold** stays at the top before the
 decay, and **Loop** starts the attack again from the sustain level each time the decay ends, while the gate is held;
 the dock's graph draws the delay and hold flat, in narrower slots. An envelope with four levels and
-four times is a node of its own, Stages (sound-nodes.md, ND1).
+four times is a node of its own, Stages (sound-nodes.md, ND1); one that goes through a row of values is Steps (ND17).
 
 **(M4) The LFO.** A modulation source with the same two inputs. It runs free at a rate in ms, or tempo-synced with a
 cycle picked as a note length: straight, dotted and triplet values from a 64th note to four whole notes. With sync on
