@@ -5,6 +5,7 @@ import { useUi } from '../store/uiStore';
 import { DeviceStrip } from './DeviceStrip';
 import { ModulationColumn } from './ModulationColumn';
 import { dockTrack } from './dockTrack';
+import { levelOf } from '../graph/voice';
 import { TrackFader } from './TrackFader';
 import { outputTracksOf } from '../arrangement/groups';
 
@@ -22,7 +23,8 @@ export function DeviceDock() {
   // Inside a component or a Voice Instrument while the graph view is: the arrangement shows the track's own level (D4).
   // A track with output tracks is only their header: its outputs have the faders (multi-output-instruments.md, MO12).
   const header = !!project && !!track && outputTracksOf(project, track.id) > 0;
-  const scope = useUi((s) => (s.centre === 'graph' && s.graphScope && s.graphScope.trackId === track?.id ? s.graphScope.nodeId : undefined));
+  const graphScope = useUi((s) => (s.centre === 'graph' ? s.graphScope : null));
+  const scope = levelOf(track, graphScope);
 
   return (
     <div className="device-dock" style={{ height }}>

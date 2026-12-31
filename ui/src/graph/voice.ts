@@ -69,6 +69,14 @@ export function graphOf(track: Track, ownerId: number | undefined): TrackGraph |
   return ownerId === undefined ? track.graph : heldGraph(findNode(track, ownerId));
 }
 
+/** The level a view shows of a track: the node whose graph `scope` names, or undefined for the track's own graph. Also
+    undefined when that node is gone (replaced or undone while its graph was open), so every view falls back to the
+    track together instead of adding to a graph that isn't there. */
+export function levelOf(track: Track | null | undefined, scope: { trackId: number; nodeId: number } | null): number | undefined {
+  if (!track || !scope || scope.trackId !== track.id) return undefined;
+  return graphOf(track, scope.nodeId) ? scope.nodeId : undefined;
+}
+
 /** Whether what a node holds runs per voice: it's a Voice Instrument, or inside one. */
 export function runsPerVoice(track: Track, ownerId: number | undefined): boolean {
   if (ownerId === undefined) return false;

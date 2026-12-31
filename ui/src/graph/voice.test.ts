@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, type GraphNode, type Track } from '../bridge/protocol';
-import { allowedInVoiceGraph, findNode, graphOf, ownerChain, ownerOf, runsPerVoice, scopeName, showScope } from './voice';
+import { allowedInVoiceGraph, findNode, graphOf, levelOf, ownerChain, ownerOf, runsPerVoice, scopeName, showScope } from './voice';
 import { useUi } from '../store/uiStore';
 
 const node = (id: number, type: string, extra: Partial<GraphNode> = {}): GraphNode =>
@@ -34,6 +34,16 @@ describe('voice scope', () => {
     expect(graphOf(track, undefined)).toBe(track.graph);
     expect(graphOf(track, 2)).toBe(voice);
     expect(graphOf(track, 1)).toBeUndefined();
+  });
+
+  it('falls back to the track when the node whose graph was open is gone', () => {
+    expect(levelOf(track, { trackId: 1, nodeId: 2 })).toBe(2);
+    expect(levelOf(track, null)).toBeUndefined();
+    expect(levelOf(track, { trackId: 7, nodeId: 2 })).toBeUndefined();
+    // Replaced by another instrument, or one that holds no graph.
+    expect(levelOf(track, { trackId: 1, nodeId: 99 })).toBeUndefined();
+    expect(levelOf(track, { trackId: 1, nodeId: 1 })).toBeUndefined();
+    expect(levelOf(undefined, { trackId: 1, nodeId: 2 })).toBeUndefined();
   });
 
   it('allows only nodes that can run per voice', () => {

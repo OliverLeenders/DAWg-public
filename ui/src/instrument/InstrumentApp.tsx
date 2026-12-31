@@ -13,7 +13,7 @@ import { panelFor } from '../dock/panels';
 import { paramApplies } from '../graph/lfo';
 import { GraphView } from '../graph/GraphView';
 import { infoOf } from '../graph/nodeInfo';
-import { findNode, heldGraph, ownerChain } from '../graph/voice';
+import { findNode, heldGraph, levelOf, ownerChain } from '../graph/voice';
 import { keyBelongsToFocus, sharedShortcut } from '../keys';
 import { actions, initialise, useDawg } from '../store/store';
 import { useUi } from '../store/uiStore';
@@ -44,7 +44,7 @@ export function InstrumentApp() {
   const node = track && target ? findNode(track, target.nodeId) : undefined;
   const holdsGraph = heldGraph(node) !== undefined;
   // The strip and the sources follow the graph view: into a component inside the instrument, or out to the track.
-  const level = useUi((s) => (s.graphScope && s.graphScope.trackId === track?.id ? s.graphScope.nodeId : undefined));
+  const level = levelOf(track, useUi((s) => s.graphScope));
   // A Drum Synth's window shows its panel, or the graph of a pad opened from it (docs/design/drum-synth.md, DR17).
   const inPad = !holdsGraph && track != null && level !== undefined && (ownerChain(track, level) ?? []).some((owner) => owner.id === node?.id);
   const startWindowDrag = useWindowDrag();

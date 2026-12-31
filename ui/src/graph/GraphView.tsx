@@ -34,7 +34,7 @@ import { RoutedEdge } from './RoutedEdge';
 import { detachment, graphAfter, insertionCables, makeRoom, ShakeDetector, type Box, type Detachment } from './insertNode';
 import { PATCHES, patchCommand } from './patches';
 import { closesLoop, connectionProblem, feedbackChips, feedbackNodes, isLoopBack, loopNodePosition } from './validate';
-import { findNode, graphOf, ownerChain, runsPerVoice, scopeName, showScope } from './voice';
+import { findNode, graphOf, levelOf, ownerChain, runsPerVoice, scopeName, showScope } from './voice';
 import { isModulationSource, nodeLabels, nodeName } from '../components/chain';
 import { DeviceMenu } from '../components/DeviceMenu';
 import { openInstrument } from '../components/instrumentWindow';
@@ -1148,8 +1148,8 @@ export function GraphView() {
   const atProject = useUi((s) => s.projectGraph);
 
   // The voice graph shown, while its Voice Instrument is on the shown track; otherwise the track's graph.
-  const voiceGraph = track && graphScope?.trackId === track.id ? graphOf(track, graphScope.nodeId) : undefined;
-  const voiceNodeId = voiceGraph ? graphScope?.nodeId : undefined;
+  const voiceNodeId = levelOf(track, graphScope);
+  const voiceGraph = track && voiceNodeId !== undefined ? graphOf(track, voiceNodeId) : undefined;
   const graph = voiceGraph ?? track?.graph;
   const owner = track && voiceNodeId !== undefined ? findNode(track, voiceNodeId) : undefined;
   const inside = owner?.component;
