@@ -1120,7 +1120,7 @@ namespace
         context.numSamples = count;
         context.audioInputs = inputs;
         context.audioOutputs = outputs;
-        const std::array modulated { ModulatedParam { 8, widths.data() + from } };
+        const std::array modulated { ModulatedParam { 8, widths.empty() ? nullptr : widths.data() + from } };
 
         if (! widths.empty())
             context.modulatedParams = modulated;
