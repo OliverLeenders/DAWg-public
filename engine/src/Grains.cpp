@@ -396,8 +396,9 @@ public:
             }
 
             // The grains born in this piece, each on the first sample after its time.
-            for (auto at = std::ceil (m_untilNext); at < static_cast<double> (count); at = std::ceil (m_untilNext))
+            while (m_untilNext <= static_cast<double> (count - 1))
             {
+                const auto at = std::ceil (m_untilNext);
                 const auto first = static_cast<int> (at);
                 const Birth birth { from + first, at - m_untilNext, rate, speed, m_travelled + speed * m_untilNext };
 

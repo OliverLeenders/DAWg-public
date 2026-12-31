@@ -42,8 +42,8 @@ struct Material
     */
     struct Level
     {
-        std::vector<float> samples;
-        int frames = 0; ///< Without the guards.
+        std::vector<float> samples; ///< The frames and the guards.
+        int frames = 0;             ///< Without the guards.
 
         /**
             Returns a frame's left sample; the right one follows.
@@ -80,6 +80,9 @@ struct Recipe
     bool file = false;                         ///< Whether to use `source`.
     std::shared_ptr<const AudioSource> source; ///< The file, or null for a missing one, which is silent.
 
+    /**
+        Whether both ask for the same recording.
+    */
     [[nodiscard]] bool operator== (const Recipe&) const = default;
 };
 

@@ -49,9 +49,13 @@ struct LadderSettings
 [[nodiscard]] std::vector<float> ladderCycles (int frames, const LadderSettings& settings);
 
 /**
-    The two built-in sweeps: Ladder sweep and Driven ladder.
+    The built-in Ladder sweep.
 */
 inline constexpr LadderSettings ladderSweep { 2.6, 1.2 };
+
+/**
+    The built-in Driven ladder.
+*/
 inline constexpr LadderSettings drivenLadder { 3.7, 3.0 };
 
 } // namespace dawg::wavetable
