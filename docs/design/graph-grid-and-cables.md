@@ -71,16 +71,19 @@ same `Connection` and get the same editing.
 
 ### Layout
 
-**(G10) Only the signal path sets the columns; the modulation sources go in a band beside it.** ELK puts a node after
-everything that feeds it, so a modulation cable pushed its target a column on: of three oscillators in parallel, the
-one an LFO modulates landed a column after the others. Layout now runs ELK on the signal path alone (the nodes with
-an audio or notes output, and the cables among them; FM is audio, so a modulating oscillator stays a column ahead of
-the one it modulates). The modulation sources (nodes whose every output is a modulation output: LFO, ADSR, Random,
-Curve, Slew, ...) are laid out in their groups (a source into a utility, say), and the groups put in a band before
-the signal path across the flow: above it left to right, left of it top to bottom, 70 px from it. Each group ends
-50 px ahead of the first node it modulates, in that order, 50 px apart. Cables between the band and the path get no
-bends: the graph's router draws them, around the nodes (G7's `routing.ts`). Within a column, nodes line up on the
-column's start (`elk.alignment` LEFT, or TOP when vertical) rather than centring by size.
+**(G10) The notes, then the modulation sources, then the signal path; modulation never moves a node to another
+column (2027-01-01).** Layout gives ELK three parts along the flow (its partitions): the node the notes come in
+through (a Voice Input, a Sequencer, a component's Input), the modulation sources (nodes whose every output is a
+modulation output: LFO, ADSR, Random, Curve, Slew, ...), and the signal path. A source into another source takes a
+column for each; a source the path itself feeds, such as an Envelope Follower, comes after what feeds it. Each node is
+in the first column it can be in (`LONGEST_PATH_SOURCE`), so oscillators in parallel stand together, modulated or not.
+ELK now routes every cable, and keeps the path's own straight first. Within a column, nodes line up on the column's
+start (`elk.alignment` LEFT, or TOP when vertical) rather than centring by size.
+
+Before this the sources were in a band above the path (left of it top to bottom), laid out apart from it. The owner
+found that the two got in each other's way: the cables between them had no routes of their own, and a voice graph's
+Voice Input, which mostly feeds sources, landed among the oscillators. In the 93 stock sounds no cable now runs
+backwards, but for loops, or behind a node.
 
 ## 3. Not now
 
