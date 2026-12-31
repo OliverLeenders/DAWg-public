@@ -6617,10 +6617,13 @@ void addCombFrequencies (std::vector<double>& frequencies, double cutoff, double
         if (peak > shapedPeaks)
             continue;
 
-        for (auto away = narrowest * spacing; away < half; away *= 1.6)
+        auto away = narrowest * spacing;
+
+        while (away < half)
         {
             frequencies.push_back (at - away);
             frequencies.push_back (at + away);
+            away *= 1.6;
         }
     }
 
