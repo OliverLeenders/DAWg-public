@@ -184,6 +184,13 @@ public:
         m_engine.play();
     }
 
+    // Stops the song and plays a key.
+    void playStopped (double pitch, float velocity)
+    {
+        m_engine.stop();
+        REQUIRE (m_engine.auditionNoteOn (m_project.tracks[0]->id, pitch, velocity) != 0);
+    }
+
     // Turns one of the sound's controls all the way.
     void turn (size_t control, bool up)
     {
@@ -298,6 +305,22 @@ private:
 
     if (const auto* list = value.getArray())
         return std::ranges::any_of (*list, [] (const juce::var& item) { return hasString (item); });
+
+    return false;
+}
+
+// Whether a sound has an LFO that follows the tempo.
+[[nodiscard]] bool hasSyncedLfo (const juce::var& value)
+{
+    if (value["type"].toString() == nodetype::lfo)
+        return static_cast<double> (value["params"]["sync"]) > 0.5;
+
+    if (const auto* object = value.getDynamicObject())
+        return std::ranges::any_of (object->getProperties(),
+                                    [] (const auto& property) { return hasSyncedLfo (property.value); });
+
+    if (const auto* list = value.getArray())
+        return std::ranges::any_of (*list, [] (const juce::var& item) { return hasSyncedLfo (item); });
 
     return false;
 }
@@ -425,6 +448,33 @@ TEST_CASE ("stock sounds: every key plays, and harder is louder", "[sounds]")
                 CHECK (decibels (peakOf (soft)) > -60.0);
                 CHECK (loudnessOf (hard) > loudnessOf (soft) + 1.0);
             }
+        }
+    }
+}
+
+TEST_CASE ("stock sounds: a key wobbles the same while the song is stopped", "[sounds][stopped]")
+{
+    for (const auto& sound : sounds())
+    {
+        if (! hasSyncedLfo (sound.json))
+            continue;
+
+        DYNAMIC_SECTION (sound.name)
+        {
+            constexpr double velocity = 0.8;
+            constexpr Hit hit { 0.0, 4.0, 48.0, velocity };
+            const auto withSong = Player (deviceOf (sound), { hit }).next (1.0);
+
+            // The same key as another note, by adding one far behind it: a sound with random parts differs from itself.
+            const auto otherNote = Player (deviceOf (sound), { { 60.0, 1.0, 48.0 }, hit }).next (1.0);
+
+            Player player (deviceOf (sound), {});
+            player.playStopped (hit.pitch, static_cast<float> (velocity));
+            const auto stopped = player.next (1.0);
+            CHECK (finite (stopped));
+
+            if (difference (otherNote, withSong) < 0.001)
+                CHECK (difference (stopped, withSong) < 0.001);
         }
     }
 }
@@ -560,6 +610,7 @@ TEST_CASE ("Stock sounds: loudness and cost", "[.sound-bench]")
     const auto report = [] (const juce::String& name, const juce::var& device, const Category& category)
     {
         std::vector<Hit> held;
+        held.reserve (16);
 
         for (int i = 0; i < 16; ++i)
             held.push_back ({ 0.0, 16.0, 40.0 + 2.0 * i });

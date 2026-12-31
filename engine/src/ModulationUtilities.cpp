@@ -277,16 +277,14 @@ private:
         m_snap = true;
     }
 
-    // How far a sample moves through a period: free at the rate, or synced to a note length while the transport runs.
+    // How far a sample moves through a period: free at the rate, or synced to a note length.
     [[nodiscard]] double phaseIncrement (const ProcessContext& context) const noexcept
     {
         if (on (params(), syncParam) && context.transport != nullptr && context.numSamples > 0)
         {
-            const auto& transport = *context.transport;
-            const auto ticksPerSample = (transport.endTick - transport.startTick) / context.numSamples;
             const auto beats = lfoCycleBeats[static_cast<size_t> (
                 choiceOf (params(), cycleParam, static_cast<int> (lfoCycleBeats.size())))];
-            return ticksPerSample / static_cast<double> (ticksPerBeat) / beats;
+            return beatsPerSampleIn (*context.transport, context.numSamples) / beats;
         }
 
         const auto rateMs = static_cast<double> (std::max (minRateMs, params().get (rateParam)));

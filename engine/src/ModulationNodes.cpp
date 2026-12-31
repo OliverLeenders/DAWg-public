@@ -402,9 +402,8 @@ public:
         const auto* triggerInput = context.audioInputs.size() > 1 ? &context.audioInputs[1] : nullptr;
         const auto events = context.eventsIn != nullptr ? context.eventsIn->events() : std::span<const NoteEvent>();
         size_t nextEvent = 0;
-        const auto ticksPerSample =
-            context.numSamples > 0 ? (transport.endTick - transport.startTick) / context.numSamples : 0.0;
-        const auto beatsPerSample = ticksPerSample / static_cast<double> (ticksPerBeat);
+        const auto beatsPerSample = beatsPerSampleIn (transport, context.numSamples);
+        const auto startBeat = transport.startTick / static_cast<double> (ticksPerBeat);
         const Speed speed { follow (context, cycleParam), follow (context, rateParam), sync, beatsPerSample,
                             m_sampleRate };
         const auto samplesOf = [this] (size_t param)
@@ -455,10 +454,13 @@ public:
             }
 
             // A tempo-synced LFO without retriggering follows the timeline. MIDI or audio retriggering, and free
-            // running, advance from the phase instead.
+            // running, advance from the phase instead. While the song is stopped it goes on from where the song stood.
             const auto timeline = sync && ! retrigger && ! audioTrigger;
-            const auto beats = (transport.startTick + ticksPerSample * s) / static_cast<double> (ticksPerBeat);
-            const auto level = timeline ? levelAt (shape, zero, speed.cycleAt (s), phaseOffset, beats, true, phase)
+
+            if (timeline && transport.playing)
+                m_beats = startBeat + beatsPerSample * s;
+
+            const auto level = timeline ? levelAt (shape, zero, speed.cycleAt (s), phaseOffset, m_beats, true, phase)
                                         : levelAt (shape, zero, sync ? speed.cycleAt (s) : noCycle, m_startPhase,
                                                    m_beats, false, phase);
             const auto value = level * fadeGain();
@@ -663,7 +665,7 @@ private:
     double m_sampleRate = 48000.0;
     double m_phase = 0.0;
     double m_startPhase = 0.0; // where the last trigger put m_phase
-    double m_beats = 0.0;      // since that trigger
+    double m_beats = 0.0;      // since that trigger, or on the timeline
     static constexpr size_t noCycle = std::numeric_limits<size_t>::max();
     size_t m_cycle = noCycle; // the synced cycle playing, an index into lfoCycleBeats
     static constexpr double jumpSeconds = 0.005;

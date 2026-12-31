@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -495,6 +496,95 @@ TEST_CASE ("a synced LFO whose cycle changes stays on the beat", "[modulation][d
 
     // It doesn't matter where the blocks begin.
     CHECK (largestDifference (changed, lfoWithCycles (cycles, retrigger, phase, 37), 0, length) < 1e-5f);
+}
+
+namespace
+{
+// A transport that stands still at `tick`. The tempo there is 120, so a beat still is 24000 samples.
+[[nodiscard]] Transport stoppedAt (double tick)
+{
+    auto transport = transportAt (tick, 0);
+    transport.playing = false;
+    return transport;
+}
+
+// A synced LFO over a quarter note, or a Random with a new value every eighth.
+[[nodiscard]] SourceHarness syncedSource (const char* type, float retrigger)
+{
+    SourceHarness source { type };
+    setParam (*source.node, "sync", 1.0f);
+
+    if (std::string_view (type) == nodetype::lfo)
+    {
+        setParam (*source.node, "retrigger", retrigger);
+        setParam (*source.node, "phase", 0.1f);
+    }
+    else
+    {
+        setParam (*source.node, "cycle", eighthNoteCycle);
+    }
+
+    source.node->prepare (SourceHarness::directSpec);
+    return source;
+}
+
+[[nodiscard]] std::vector<float> blockOf (Node& node, const Transport& transport, size_t length, bool withNote)
+{
+    EventBuffer events;
+
+    if (withNote)
+        REQUIRE (events.add ({ 0, NoteEventType::noteOn, 1, nullptr }));
+
+    std::vector<float> left (length);
+    std::vector<float> right (length);
+    processSource (node, left, right, transport, &events, nullptr);
+    return left;
+}
+} // namespace
+
+TEST_CASE ("a synced LFO or Random runs at the song's tempo while the song is stopped", "[modulation][dsp][stopped]")
+{
+    const auto* const type = GENERATE (nodetype::lfo, nodetype::random);
+    const auto retrigger = GENERATE (0.0f, 1.0f);
+    INFO (type << ", retrigger " << retrigger);
+    constexpr size_t length = 60000;
+    constexpr size_t block = 500;
+
+    // From the start of the song and from the first note, playing and stopped are the same. Where the song stands doesn't
+    // matter.
+    const auto playing = syncedSource (type, retrigger);
+    const auto stopped = syncedSource (type, retrigger);
+    std::vector<float> withSong;
+    std::vector<float> without;
+
+    for (size_t start = 0; start < length; start += block)
+    {
+        const auto tick = static_cast<double> (start) * ticksPerBeat / 24000.0;
+        const auto a = blockOf (*playing.node, transportAt (tick, static_cast<int> (block)), block, start == 0);
+        const auto b = blockOf (*stopped.node, stoppedAt (777.0), block, start == 0);
+        withSong.insert (withSong.end(), a.begin(), a.end());
+        without.insert (without.end(), b.begin(), b.end());
+    }
+
+    CHECK (largestDifference (withSong, without, 0, length) < 1e-4f);
+    CHECK (*std::ranges::max_element (without) - *std::ranges::min_element (without) > 0.2f);
+}
+
+TEST_CASE ("a synced LFO on the timeline goes on from where the song stopped", "[modulation][dsp][stopped]")
+{
+    const auto lfo = syncedSource (nodetype::lfo, 0.0f);
+    const auto last = blockOf (*lfo.node, transportAt (5.0 * ticksPerBeat, 7000), 7000, false);
+    const auto stopTick = (5.0 + 7000.0 / 24000.0) * ticksPerBeat;
+    const auto after = blockOf (*lfo.node, stoppedAt (stopTick), 7000, false);
+    CHECK (std::abs (after.front() - last.back()) < 0.001f);
+
+    const auto straightOn = syncedSource (nodetype::lfo, 0.0f);
+    const auto expected = blockOf (*straightOn.node, transportAt (stopTick, 7000), 7000, false);
+    CHECK (largestDifference (after, expected, 0, 7000) < 1e-4f);
+
+    // Playing again, it is where the song is.
+    const auto again = blockOf (*lfo.node, transportAt (stopTick, 7000), 7000, false);
+    CHECK (largestDifference (again, expected, 0, 7000) < 1e-6f);
 }
 
 TEST_CASE ("an LFO's changing cycle stays within its zero position's range", "[modulation][dsp][lfosteps]")

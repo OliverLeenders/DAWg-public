@@ -211,7 +211,7 @@ public:
         const auto& transport = *context.transport;
         const auto withSong = sync && ! retrigger && transport.playing;
         const auto startBeat = transport.startTick / static_cast<double> (ticksPerBeat);
-        const auto beatsPerSample = beatsIn (transport, context.numSamples);
+        const auto beatsPerSample = beatsPerSampleIn (transport, context.numSamples);
 
         const auto sequence = sequenceOf (context);
         const auto notes = follow (context, noteParam);
@@ -372,18 +372,6 @@ private:
     {
         return lfoCycleBeats[std::min (static_cast<size_t> (std::max (0L, std::lround (note))),
                                        lfoCycleBeats.size() - 1)];
-    }
-
-    // The beats a sample lasts. While the song is stopped its position stands still, and a note played then takes the tempo
-    // there.
-    [[nodiscard]] static double beatsIn (const Transport& transport, int numSamples) noexcept
-    {
-        if (numSamples <= 0)
-            return 0.0;
-
-        const auto ticks = transport.playing ? (transport.endTick - transport.startTick) / numSamples
-                                             : 1.0 / transport.timeMap.samplesPerTickAt (transport.startTick);
-        return ticks / static_cast<double> (ticksPerBeat);
     }
 
     double m_sampleRate = 48000.0;

@@ -64,7 +64,10 @@ four times is a node of its own, Stages (sound-nodes.md, ND1); one that goes thr
 **(M4) The LFO.** A modulation source with the same two inputs. It runs free at a rate in ms, or tempo-synced with a
 cycle picked as a note length: straight, dotted and triplet values from a 64th note to four whole notes. With sync on
 and retrigger off it follows the timeline; otherwise note-ons (when retrigger is on) and the audio trigger restart it
-at its phase. Its one-cycle shape is a curve over `modulationShapeTicks`, values -1..1 (`setModulationShape`),
+at its phase. While the song is stopped a synced LFO runs on at the tempo there, so a wobble moves when one plays the
+keys: with retrigger from the note, without it from where the song stopped (in a voice, from the note as well). When the
+song plays again, one without retrigger goes straight to its place on the timeline. A synced Random keeps the tempo in
+the same way. Its one-cycle shape is a curve over `modulationShapeTicks`, values -1..1 (`setModulationShape`),
 edited in its device dock panel with sine, triangle, saw, ramp and square presets. The editor
 (`ui/src/graph/CurveEditor.tsx`) is the one every one-cycle curve uses: the LFO's shape, the Oscillator's drawn cycle, the
 Curve utility's remapping and the Waveshaper's drawn curve. A point that is added or dragged snaps, within 6 px, to the

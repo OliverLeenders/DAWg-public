@@ -492,7 +492,7 @@ Sequencer, which makes notes.
   it (modulation.md, M5).
 * **The first step of a note doesn't glide,** as there is nothing before it. The second time round it glides from the last.
 * **A sequence that runs with the song goes on when the song stands still,** at the tempo there, so that one can play it without starting the song. An
-  LFO or a Random that is synced waits instead.
+  LFO or a Random that is synced does the same (modulation.md, M4).
 * **Values, glides and the unit can be modulated;** the lengths can't, as every step after would move. A new unit takes the place it would have had
   all along, as the LFO's does (modern-bass.md, MB8), so it stays on the beat.
 * **Two in a row make a strike:** a value, then one of nothing with a glide of 100 %, which is its decay.
