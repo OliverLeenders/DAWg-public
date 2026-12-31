@@ -1,16 +1,16 @@
-import { Readout, Readouts } from '../components/Readouts';
 import { glyphFor } from '../components/Glyphs';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ParamValueText } from '../components/ValueText';
 import { readTheme } from '../canvas/theme';
 import { useCanvas } from '../canvas/useCanvas';
 import { fromPosition } from '../graph/params';
 import { useNodeAnalysis, useNodeDrag, useResponse } from './analysis';
-import { MidiLearnable } from '../components/MidiLearn';
-import { Knob, ParamField } from './Knob';
-import { Section } from './Section';
+import { Fader, FADER } from './Fader';
+import { useGrip, type Travel } from './Grip';
+import { ParamField } from './Knob';
+import { EDGE } from './SpectrumEdge';
+import { PlanePoint } from './PlanePoint';
 import type { PanelProps } from './panels';
-import { drawCurve, drawFrequencyGrid, drawHandle, drawSpectrum, freqToX, xToFreq } from './panelDraw';
+import { drawCurve, drawFrequencyGrid, drawSpectrum, freqToX, xToFreq } from './panelDraw';
 import { useDawg } from '../store/store';
 import { laneFor, playedPosition } from '../automation/automation';
 import { nodeTarget } from '../automation/touch';
@@ -19,13 +19,19 @@ import { Segmented } from '../ui/controls';
 import { PictureSelect } from '../ui/PictureSelect';
 import { paramActive } from '../graph/lfo';
 
-// The filter's panel (docs/design/phase11-faust-panels.md, P4): the response curve with one handle (cutoff on x,
-// resonance on y), the mode and slope as dropdowns (the Notches and the Disperser have a count in the slope's place), and
-// drive and the FM amount as knobs. While something plays into the FM input, a bar through the handle shows how far it swings the
-// cutoff (sound-nodes.md, ND13). When modulated (automation, LFO, or ADSR),
-// a faint additional response curve is rendered showing the modulated result.
+// The filter's panel (docs/design/phase11-faust-panels.md, P4): the response curve with one point on it (cutoff sideways,
+// resonance up and down), which shows both values while it is pointed at, to type into (Grip.tsx); the mode and slope as
+// dropdowns above it (the Notches and the Disperser have a count in the slope's place); and drive and the FM amount as
+// faders beside it. While something plays into the FM input, a bar through the point shows how far it swings the cutoff
+// (sound-nodes.md, ND13). When modulated (automation, LFO, or ADSR), a faint additional response curve is rendered showing the
+// modulated result.
 
 const RANGE = 24;
+/** The resonance's room at the picture's top and foot, in pixels. */
+const MARGIN = 12;
+
+const DRIVE: Travel = { ...FADER, snap: (db) => Math.round(db * 10) / 10 };
+const RESONANCE: Travel = { axis: 'y', pixels: (held) => held.closest('.spectrum-graph')!.getBoundingClientRect().height - 2 * MARGIN };
 
 /** The cutoffs an FM input swings between, held to the plot's range, or null when it moves the cutoff too little to see. */
 export function fmSpan(cutoff: number, octaves: number | undefined): [number, number] | null {
@@ -104,7 +110,11 @@ export function FilterPanel({ track, node, info }: PanelProps) {
   const edit = useNodeDrag(track.id, node.id, node.params);
   const param = (id: string) => info.params.find((p) => p.id === id)!;
   const value = (id: string) => edit.values[id] ?? param(id).default;
-  const params = Object.fromEntries(info.params.map((p) => [p.id, value(p.id)]));
+  const cutoff = useGrip(track, node, param('cutoff'), EDGE);
+  const resonance = useGrip(track, node, param('resonance'), RESONANCE);
+  const drive = useGrip(track, node, param('drive'), DRIVE);
+  const fm = useGrip(track, node, param('fmAmount'), DRIVE);
+  const params: Record<string, number> = { ...Object.fromEntries(info.params.map((p) => [p.id, value(p.id)])), drive: drive.value };
   const curve = useResponse(node.type, params);
   const analysis = useNodeAnalysis(track.id, node.id);
   const spectrum = analysis?.spectrum ?? null;
@@ -142,7 +152,7 @@ export function FilterPanel({ track, node, info }: PanelProps) {
 
   const baseCutoff = value('cutoff');
   const baseResonance = value('resonance');
-  const baseDrive = value('drive');
+  const baseDrive = drive.value;
   const baseSlope = value('slope');
   const baseMode = value('mode');
 
@@ -171,12 +181,12 @@ export function FilterPanel({ track, node, info }: PanelProps) {
   // Resonance runs from the bottom (0 %) to the top (100 %) of the canvas.
   const handle = () => ({
     x: freqToX(baseCutoff, canvas.size.width),
-    y: canvas.size.height - 12 - (baseResonance / 100) * (canvas.size.height - 24),
+    y: canvas.size.height - MARGIN - (baseResonance / 100) * (canvas.size.height - 2 * MARGIN),
   });
 
   const modHandle = () => ({
     x: freqToX(activeParams.cutoff, canvas.size.width),
-    y: canvas.size.height - 12 - (activeParams.resonance / 100) * (canvas.size.height - 24),
+    y: canvas.size.height - MARGIN - (activeParams.resonance / 100) * (canvas.size.height - 2 * MARGIN),
   });
 
   useLayoutEffect(() => {
@@ -204,7 +214,7 @@ export function FilterPanel({ track, node, info }: PanelProps) {
       ctx.restore();
     }
 
-    // Base curve and primary interactive handle
+    // The base curve, under its point
     if (curve) drawCurve(ctx, canvas.size, curve.x, curve.y, RANGE, theme.accent, 2, true);
 
     const span = fmSpan(activeParams.cutoff, meters?.fmSwing);
@@ -220,14 +230,14 @@ export function FilterPanel({ track, node, info }: PanelProps) {
       ctx.stroke();
       ctx.restore();
     }
-
-    drawHandle(ctx, theme, h.x, h.y, theme.accent, active);
   });
 
   const local = (e: React.PointerEvent) => {
     const rect = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
+  // The names go where there is room: over the point near the picture's foot, and towards the middle.
+  const nameSide = `${baseResonance < 25 ? 'above-' : ''}${handle().x > canvas.size.width * 0.6 ? 'left' : 'right'}` as const;
   const mode = param('mode');
   const slope = info.params.find((p) => p.id === 'slope');
   const count = info.params.find((p) => p.id === 'count');
@@ -237,7 +247,8 @@ export function FilterPanel({ track, node, info }: PanelProps) {
   const oversampling = info.params.find((p) => p.id === 'oversampling');
 
   return (
-    <div className="device-panel filter-panel">
+    <div className="device-panel filter-panel dense-controls">
+      <Fader grip={drive} name="Drive" />
       <div className="panel-main">
         <div className="filter-header">
           <PictureSelect
@@ -256,8 +267,8 @@ export function FilterPanel({ track, node, info }: PanelProps) {
             // The Ladder and the Diode are always 24 dB/oct and the Sallen-Key 12, so their slope is dimmed and locked
             // (voice-instrument-roadmap.md, E1; sound-nodes.md, ND8).
             <label className={`field ${slopeActive ? '' : 'inactive'}`} inert={!slopeActive}>
-              <span>Slope</span>
               <select
+                aria-label="Slope"
                 value={Math.round(value('slope'))}
                 title="Filter slope"
                 onChange={(e) => {
@@ -288,13 +299,13 @@ export function FilterPanel({ track, node, info }: PanelProps) {
             />
           )}
         </div>
-        <canvas
-          ref={canvas.ref}
-          className="panel-canvas"
+        <div
+          className={`filter-graph spectrum-graph ${active ? 'held' : ''}`}
           onPointerDown={(e) => {
+            if (e.button !== 0) return;
             const { x, y } = local(e);
             const h = handle();
-            // Anywhere on the canvas grabs the handle, which jumps to the pointer.
+            // Anywhere in the picture grabs the handle, which jumps to the pointer.
             e.currentTarget.setPointerCapture(e.pointerId);
             dragging.current = true;
             setActive(true);
@@ -316,35 +327,26 @@ export function FilterPanel({ track, node, info }: PanelProps) {
             dragging.current = false;
             setActive(false);
           }}
-        />
-        <Readouts pairs={2}>
-          <Readout label="Cutoff">
-            <MidiLearnable target={{ trackId: track.id, nodeId: node.id, param: 'cutoff' }}>
-              <ParamValueText trackId={track.id} nodeId={node.id} param={param('cutoff')} value={value('cutoff')} />
-            </MidiLearnable>
-          </Readout>
-          <Readout label="Resonance">
-            <MidiLearnable target={{ trackId: track.id, nodeId: node.id, param: 'resonance' }}>
-              <ParamValueText trackId={track.id} nodeId={node.id} param={param('resonance')} value={value('resonance')} />
-            </MidiLearnable>
-          </Readout>
-        </Readouts>
+        >
+          <canvas ref={canvas.ref} />
+          <PlanePoint
+            x={{ grip: cutoff, name: 'Cutoff' }}
+            y={{ grip: resonance, name: 'Resonance' }}
+            style={{ left: handle().x, top: handle().y }}
+            side={nameSide}
+            held={active}
+            onReset={() => edit.set({ cutoff: param('cutoff').default, resonance: param('resonance').default })}
+          />
+        </div>
       </div>
-      <div className="panel-sections">
-        <Section label="Drive">
-          <Knob track={track} node={node} param={param('drive')} />
-        </Section>
-        {/* The FM input is cabled in the graph. The Notches and the Disperser have none. */}
-        <Section label="FM">
-          <Knob track={track} node={shown} param={param('fmAmount')} label="Amount" />
-        </Section>
-      </div>
+      {/* The FM input is cabled in the graph. The Notches and the Disperser have none. */}
+      <Fader grip={fm} name="FM" idle={paramActive(shown, 'fmAmount') ? undefined : `${mode.choices[Math.round(value('mode'))]} has no FM input`} />
     </div>
   );
 
   function move(x: number, y: number) {
     const cutoff = Math.min(param('cutoff').max, Math.max(param('cutoff').min, xToFreq(x, canvas.size.width)));
-    const resonance = Math.min(100, Math.max(0, ((canvas.size.height - 12 - y) / (canvas.size.height - 24)) * 100));
+    const resonance = Math.min(100, Math.max(0, ((canvas.size.height - MARGIN - y) / (canvas.size.height - 2 * MARGIN)) * 100));
     edit.drag({ cutoff, resonance: Math.round(resonance * 10) / 10 });
   }
 }

@@ -27,5 +27,18 @@ export function microphones(distanceCm: number, widthDegrees: number): [{ x: num
   ];
 }
 
+/** The parameters that put a microphone where it is drawn at `x`, `y`: the way back from microphones(), for the right one. */
+export function microphoneAt(x: number, y: number): { distance: number; width: number } {
+  const share = (Math.hypot(x, y) - NEAREST.drawn) / (FARTHEST.drawn - NEAREST.drawn);
+  return {
+    distance: NEAREST.cm * Math.pow(FARTHEST.cm / NEAREST.cm, Math.min(1, Math.max(0, share))),
+    width: (Math.min(Math.PI / 2, Math.max(0, Math.atan2(x, y))) / Math.PI) * 360,
+  };
+}
+
+/** The part of the plane the picture shows, and where a place in it is as shares of its width and height. */
+export const VIEW = { x: -86, y: -30, width: 172, height: 116 };
+export const inView = ({ x, y }: { x: number; y: number }) => ({ across: (x - VIEW.x) / VIEW.width, down: (y - VIEW.y) / VIEW.height });
+
 /** What a rotor's speed reads as. */
 export const rpm = (hz: number) => `${Math.round(hz * 60)}`;

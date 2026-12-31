@@ -38,7 +38,7 @@ Plugin GUIs aren't embedded: they have fixed sizes and run in helper processes. 
 
 **(D4) The strip shows the same level as the graph view.** Open on a component or Voice Instrument takes the graph view, and with it the strip, inside. A narrow bar at the strip's left edge, kept there as it scrolls, has the way up a level and the path from the track, written upwards like a collapsed card's name; each name in it goes back to that level. In the arrangement it shows the selected track's top level, even while the graph view is still inside something.
 
-**(D5) Width and collapse are the user's layout, not the project's.** A width belongs to a node type, is set by dragging a card's right edge, and is remembered across projects, with a default and a minimum for each type. The type's minimum is only a floor: a card is never narrower than its panel needs at the dock's current height, which is measured live (the panel's min-content width, `ui/src/dock/panelMinWidth.ts`) or reported by a panel that trades space itself, such as the compressor shrinking its curve. Resizing stops there and a narrower remembered width is raised to it, so controls can never be pushed over a graph or out of the card. Square graphs (the Saturator's curve, the Utility's goniometer) prefer the body's height as their width, through container query units, and narrow with the card down to a small floor. Collapsing, to a 28 px card of its power switch over its name written upwards, belongs to a node: it's kept by project file and node, the latest 500. A collapsed card runs no analyser. Neither is in undo or marks a project as changed.
+**(D5) Width and collapse are the user's layout, not the project's.** A width belongs to a node type, is set by dragging a card's right edge, and is remembered across projects, with a default and a minimum for each type. The type's minimum is only a floor: a card is never narrower than its panel needs at the dock's current height, which is measured live (the panel's min-content width, `ui/src/dock/panelMinWidth.ts`) or reported by a panel that trades space itself, such as the compressor shrinking its curve. Resizing stops there and a narrower remembered width is raised to it, so controls can never be pushed over a graph or out of the card. Square graphs (the Waveshaper's drawn curve, the Utility's goniometer) prefer the body's height as their width, through container query units, and narrow with the card down to a small floor. Collapsing, to a 28 px card of its power switch over its name written upwards, belongs to a node: it's kept by project file and node, the latest 500. A collapsed card runs no analyser. Neither is in undo or marks a project as changed.
 
 **(D6) The tabs go.** The strip covers both. A selected device is a highlighted card: selecting a node elsewhere scrolls to it, and clicking a card selects its node. The dock's own header goes with them, to give the panels its height; the View menu hides the dock.
 
@@ -67,11 +67,15 @@ Measured in the app at the dock's default height of 220 px, by narrowing each pa
 | Device | Default | Minimum | Note |
 |---|---|---|---|
 | EQ | 420 | 240 | Its curve takes any width; below 240 the band handles crowd |
-| Filter | 360 | 280 | Overflow-free from 160, but its labels collide there |
-| Compressor | 320 | 280 | The curve, meter and knobs just fit |
-| Saturator | 300 | 280 | |
-| Delay | 300 | 300 | Narrower, its Sync and Link switches and note value are cut off |
-| Limiter, Utility | 260 | 200 | |
+| Filter | 400 | 330 | Its menus stay on one row |
+| Compressor | 460 | 440 | The curve, meter, knobs, Sidechain and faders just fit; the level history comes in from about 650 |
+| Saturator | 300 | 230 | Its curve takes the room between the faders |
+| Clipper | 340 | 260 | |
+| Waveshaper | 390 | 320 | Room for a drawn curve's square and the menus beside it |
+| Bit Crusher | 600 | 480 | Its two pictures are as wide as the choices over them |
+| Delay | 590 | 460 | Its echoes, Width, spectrum and Wet side by side; narrower, the two times run out of the header |
+| Limiter | 260 | 200 | |
+| Utility | 310 | 240 | The goniometer shrinks first |
 | Feedback | 340 | 320 | Narrower, its Clear button runs into the Time knob |
 | ADSR | 320 | 200 | |
 | LFO | 420 | 320 | |

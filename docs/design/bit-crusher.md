@@ -198,21 +198,22 @@ high-resolution signal) doesn't apply at 4 to 8 bits.
 
 ## 4. The panel
 
-`ui/src/dock/BitCrusherPanel.tsx`, the Waveshaper's and Gate's layout:
+`ui/src/dock/BitCrusherPanel.tsx`, from left to right as the signal goes and without knobs (`Grip`, design-system.md):
 
-* **The graph**, two views side by side when wide, one above the other when tall, the scope alone when narrow:
-  * **Transfer**: input −1..1 on x, output on y, the quantiser's staircase (with drive, clip and bias) over the
-    identity's faint diagonal. At 24 bits it is the diagonal.
-  * **Scope**: one cycle of a test sine (a fixed fraction of the rate, so the steps are visible at any rate), the
-    dry wave faint, the held and quantised wave in the accent colour, the smooth filter's effect not drawn (it would
-    need the engine's response; the label says "Smooth on").
-  Both are computed in TypeScript from the same formulas as the engine (`bitCrusherCurves.ts`, tested against the
-  engine's numbers like `dynamicsCurves.ts`), so the graph redraws as knobs move without a round trip.
-* **Sections**: Bits (Bits, Quantiser segmented, Dither, Bias), Rate (Hz/Note segmented, Rate or Note, Jitter, AA and
-  Smooth buttons), Output (Drive, Clip segmented, Mix, Output).
-* **Readouts**: the levels count ("8.0 bits · 257 levels") and the ratio ("11.0 kHz · ÷ 4.36").
-* **Layout**: the card's min-content width is reported (`panelMinWidth.ts`), the graph has a floor height, and no
-  control ever covers the graph at any dock height or card width; `deviceWidths.ts` gets a measured width.
+* **Drive** as a fader.
+* **Transfer**: input −1..1 on x, output on y, the quantiser's staircase (with drive, clip and bias) over the identity's
+  faint diagonal. At 24 bits it is the diagonal. Bits is a point up its left side and Bias one along its foot. Over it, the
+  Clip and the Quantiser as pictures, and Dither.
+* **Scope**: one cycle of a 220 Hz test sine, the dry wave faint, the held and quantised wave in the accent colour, the
+  smooth filter's effect not drawn (it would need the engine's response; the label says so). Rate, or Note, is a point
+  along its foot and Jitter one up its right side. Over it, Hz or Note, Anti-alias and Smooth.
+* **Out** and **Mix** as faders.
+* **Readouts**: pointing at Bits shows the levels too ("8.0 bits · 257 levels") and at the rate its ratio
+  ("11.0 kHz · ÷4.36").
+* Both pictures are computed in TypeScript from the same formulas as the engine (`bitCrusher.ts`), so they redraw as the
+  points move without a round trip.
+* **Layout**: each picture is at least as wide as the choices over it, which sets the card's measured minimum width
+  (`panelMinWidth.ts`).
 * **Presets** (`presets.ts`): "Default"; "8-bit" (8 bits, 22 kHz); "Console" (4 bits, Mid-rise, 16 kHz, Note off);
   "Telephone" (12 bits, 8 kHz, AA and Smooth); "Old sampler" (12 bits, 26 kHz, Smooth); "1-bit fuzz" (1 bit,
   Mid-rise, Full rate, Drive +12 dB, Soft); "Broken" (5 bits, 6 kHz, jitter 60 %, bias 50 %); "Tuned" (Note mode,
@@ -300,6 +301,5 @@ The questions as asked:
 * **Dither and jitter** share one `juce::Random`, seeded in `reset()`: renders repeat, and blocks don't matter, since
   the draws happen in sample order.
 * **The panel** is `BitCrusherPanel.tsx`, with its curves in `bitCrusher.ts` (tested against the engine's cases in
-  `bitCrusher.test.ts`). Rate mode, AA and Smooth sit above the graph, on one row; the Quantiser and the Clip are
-  menus in knob-sized slots (`ChoiceSlot`), and Dither a toggle in the Bits section (`SlotToggle`). The sections are a two-row grid beside the graph, one row in a short dock, as
-  the modulation effects'.
+  `bitCrusher.test.ts`). The points along the pictures' edges are `EdgePoint`s; the choices over them are
+  `ParamChoice` and `ParamToggle` (`ParamButtons.tsx`).

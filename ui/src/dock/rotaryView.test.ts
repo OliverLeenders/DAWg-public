@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CABINET, drumDegrees, hornDegrees, microphones, rpm } from './rotaryView';
+import { CABINET, drumDegrees, hornDegrees, inView, microphoneAt, microphones, rpm } from './rotaryView';
 
 describe('the Rotary picture', () => {
   it('puts the microphones in front, left and right, as far apart as Width says', () => {
@@ -23,5 +23,27 @@ describe('the Rotary picture', () => {
     expect(hornDegrees(0.25)).toBe(90);
     expect(drumDegrees(0.25)).toBe(-90);
     expect(rpm(400 / 60)).toBe('400');
+  });
+
+  it('finds what puts a microphone where it is dragged to', () => {
+    for (const [distance, width] of [[30, 20], [80, 100], [200, 180]]) {
+      const [, right] = microphones(distance, width);
+      expect(microphoneAt(right.x, right.y).distance).toBeCloseTo(distance);
+      expect(microphoneAt(right.x, right.y).width).toBeCloseTo(width);
+    }
+    // Past the front's middle, behind it, or into the cabinet it stays at the nearest place there is.
+    expect(microphoneAt(-20, 40).width).toBe(0);
+    expect(microphoneAt(60, -20).width).toBe(180);
+    expect(microphoneAt(5, 5).distance).toBe(30);
+  });
+
+  it('has the whole way of the microphones in the picture', () => {
+    for (const width of [0, 90, 180]) {
+      for (const place of microphones(200, width).map(inView)) {
+        expect(place.across).toBeGreaterThan(0);
+        expect(place.across).toBeLessThan(1);
+        expect(place.down).toBeLessThan(1);
+      }
+    }
   });
 });

@@ -124,10 +124,13 @@ one sample and only matters against a parallel path in the same graph, where it 
 smoothed values, at the base rate and held across the oversampled samples of one base sample.
 
 **(W9) Panel: the transfer curve.** `effectResponse` gets `dawg.saturator`: the static curve
-`(tanh(g · (x + b)) − tanh(g · b)) / g` for x in −1..1, scaled by Output, drawn as y over x with both axes −1..1 and
-a diagonal for reference, so the bias shows as the curve's asymmetry. The device dock shows it above the controls, as
-the Filter shows its response. A dot marks the input level on the curve, as on the Compressor: the node's meters give
-`input`, the input's peak before Drive, held and falling with a 50 ms time constant.
+`(tanh(g · (x + b)) − tanh(g · b)) / g` for x in −1..1, drawn as y over x with a diagonal for reference, so the bias
+shows as the curve's asymmetry. The panel reads from left to right as the signal goes, without knobs (`Grip`,
+design-system.md): Drive as a fader with the level that comes in, the curve with Bias as a point on its foot, dragged
+sideways, and Out and Mix as faders. The curve is drawn without Output and Mix, so those two never bend it. Its output
+axis follows the curve's peak, named in the corner; the plot takes the room the card has. Oversampling stands over it.
+A dot marks the input level on the curve, as on the Compressor: the node's meters give `input`, the input's peak before
+Drive, held and falling with a 50 ms time constant.
 
 ## 4. Not taken from the plugin
 
@@ -187,9 +190,8 @@ the Filter shows its response. A dot marks the input level on the curve, as on t
   argument; the dB curves keep two decimals).
 * Measured aliasing (the test's 7 kHz sine at 40 dB drive, power outside the harmonics relative to the
   fundamental): naive tanh −15.8 dB, ADAA −28.0 dB, ADAA at 2x −47.4 dB, at 4x −92.8 dB.
-* Panel (ui/src/dock/SaturatorPanel.tsx, `NODE_TYPES.saturator`): the transfer curve in a square plot with both axes
-  −1..1, grid lines at ±0.5 and 0 and a dashed unity line; the curve is clipped to the plot when Output lifts it past
-  ±1. Oversampling is a segmented control above it; Drive and Bias (Shape) and Output and Mix are knobs. Node menus
-  come from the registry, so the node needed no other UI entry.
+* Panel (ui/src/dock/SaturatorPanel.tsx, `NODE_TYPES.saturator`): laid out as in W9, with grid lines at ±0.5 and 0 and a
+  dashed unity line; the bias is an `EdgePoint`, which the Waveshaper and the Bit Crusher share. Node menus come from the
+  registry, so the node needed no other UI entry.
 * Tests: tests/SaturatorTests.cpp (including the recompile and the automation refusal), plus the Saturator in the registry test (NodeGraphTests.cpp) and in the
   reset-equals-fresh table (ModulationTests.cpp).

@@ -1,19 +1,24 @@
 import { useLayoutEffect, useRef } from 'react';
 import { font, readTheme } from '../canvas/theme';
 import { useCanvas } from '../canvas/useCanvas';
-import { formatParam } from '../graph/params';
 import { useNodeAnalysis } from './analysis';
-import { Knob } from './Knob';
-import { ParamSlider } from './ParamSlider';
-import { Section } from './Section';
+import { EdgePoint, edgeTravel } from './EdgePoint';
+import { Fader, FADER } from './Fader';
+import { useGrip, type Travel } from './Grip';
+import { LevelLine } from './LevelLine';
 import type { PanelProps } from './panels';
 
-// The limiter's panel (docs/design/sampler-midi-delay-limiter.md, section 2): the gain reduction hanging from the top,
-// scrolling right to left, with the ceiling as an upright slider beside it (its 0 to -24 dB on the same scale as the
-// reduction's 0 to 24) and its value in the readout below, and the gain and release as knobs.
+// The limiter's panel (docs/design/sampler-midi-delay-limiter.md, section 2): Gain as a fader, and the gain reduction hanging
+// from the top, scrolling right to left, with the ceiling as a line across it (its 0 to -24 dB on the same scale as the
+// reduction's 0 to 24) and the release, how slowly the reduction lets go, on its foot (Grip.tsx).
 
 const RANGE_DB = 24; // of gain reduction, top to bottom
 const HISTORY = 240; // frames kept
+
+const tenths = (db: number) => Math.round(db * 10) / 10;
+const GAIN: Travel = { ...FADER, snap: tenths };
+const CEILING: Travel = { axis: 'y', pixels: (held) => held.closest('.limiter-graph')!.getBoundingClientRect().height, snap: tenths };
+const RELEASE = edgeTravel('foot', (ms) => Number(ms.toPrecision(2)));
 
 export function LimiterPanel({ track, node, info }: PanelProps) {
   const canvas = useCanvas();
@@ -22,6 +27,9 @@ export function LimiterPanel({ track, node, info }: PanelProps) {
   const history = useRef<number[]>([]);
   const lastFrame = useRef(analysis);
   const param = (id: string) => info.params.find((p) => p.id === id)!;
+  const gain = useGrip(track, node, param('gain'), GAIN);
+  const ceiling = useGrip(track, node, param('ceiling'), CEILING);
+  const release = useGrip(track, node, param('release'), RELEASE);
 
   if (lastFrame.current !== analysis) {
     lastFrame.current = analysis;
@@ -61,23 +69,12 @@ export function LimiterPanel({ track, node, info }: PanelProps) {
   });
 
   return (
-    <div className="device-panel limiter-panel">
-      <div className="panel-main">
-        <div className="panel-plot">
-          <canvas ref={canvas.ref} className="panel-canvas" />
-          <ParamSlider track={track} node={node} param={param('ceiling')} className="wide" />
-        </div>
-        <div className="panel-readout">
-          <span>Reduction {reduction.toFixed(1)} dB</span>
-          <span>Ceiling {formatParam(param('ceiling'), node.params.ceiling ?? param('ceiling').default)}</span>
-        </div>
-      </div>
-      <div className="panel-sections">
-        <Section label="Limiter">
-          {['gain', 'release'].map((id) => (
-            <Knob key={id} track={track} node={node} param={param(id)} />
-          ))}
-        </Section>
+    <div className="device-panel shaper-panel dense-controls">
+      <Fader grip={gain} name="Gain" />
+      <div className="limiter-graph edged" title={`Reduction ${reduction.toFixed(1)} dB`}>
+        <canvas ref={canvas.ref} />
+        <LevelLine grip={ceiling} name="Ceiling" at={(db) => -db / RANGE_DB} />
+        <EdgePoint grip={release} name="Release" edge="foot" />
       </div>
     </div>
   );

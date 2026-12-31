@@ -4,7 +4,7 @@ import type { GraphNode, ParamDescriptor, Track } from '../bridge/protocol';
 import { nodeName } from '../components/chain';
 import { useDawg } from '../store/store';
 import { KeySelector } from './KeySelector';
-import { Knob } from './Knob';
+import { KeyFilterView } from './KeyFilterView';
 import { Section } from './Section';
 import { Button } from '../ui/controls';
 
@@ -24,7 +24,8 @@ interface Props {
 export function SidechainSection({ track, node, param, value, toggle, keyLateMs }: Props) {
   const types = useDawg((s) => s.nodeTypes);
   const name = nodeName(node, types).toLowerCase();
-  const filters = (['keyHp', 'keyLp'] as const).filter((id) => value(id) > 0.5);
+  const highPass = value('keyHp') > 0.5;
+  const lowPass = value('keyLp') > 0.5;
 
   return (
     <div className="panel-sections key-sections">
@@ -56,13 +57,7 @@ export function SidechainSection({ track, node, param, value, toggle, keyLateMs 
             <Headphones size={13} />
           </Button>
         </div>
-        {filters.length > 0 && (
-          <div className="key-knobs">
-            {filters.map((id) => (
-              <Knob key={id} track={track} node={node} param={param(`${id}Freq`)} label={id === 'keyHp' ? 'HP' : 'LP'} />
-            ))}
-          </div>
-        )}
+        {(highPass || lowPass) && <KeyFilterView track={track} node={node} param={param} highPass={highPass} lowPass={lowPass} />}
         {keyLateMs > 0.5 && (
           <span className="key-late" title={`The key source has more latency than the path to this ${name}, so its key arrives late`}>
             Sidechain {keyLateMs.toFixed(1)} ms late

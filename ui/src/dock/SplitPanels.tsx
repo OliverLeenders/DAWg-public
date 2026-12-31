@@ -1,14 +1,17 @@
-import type { GraphNode, Track } from '../bridge/protocol';
-import { BandSplitView } from '../graph/BandSplitView';
-import { BAND_NAMES, bandCount, isLeftRight } from '../graph/splits';
+import type { GraphNode, ParamDescriptor, Track } from '../bridge/protocol';
+import { BAND_NAMES, bandCount, bandLevel, isLeftRight, orderCrossovers, playedCrossovers } from '../graph/splits';
 import { ownerOf } from '../graph/voice';
 import { MidiLearnable } from '../components/MidiLearn';
 import { dispatch } from '../store/store';
-import { Segmented } from '../ui/controls';
-import { ChoiceSlot, Knob } from './Knob';
+import { Segmented, TrackSwitch } from '../ui/controls';
+import { useGrip } from './Grip';
+import { freqToX } from './panelDraw';
+import { ParamChoice } from './ParamButtons';
 import type { PanelProps } from './panels';
 import { Section } from './Section';
+import { EDGE, EdgeSwing, SpectrumEdge } from './SpectrumEdge';
 import { useParam } from './useParam';
+import { logFrequencies } from './voiceFilters';
 
 // The split nodes' panels (docs/design/split-nodes.md, section 6). Their band count and stereo mode change the node's
 // ports, so they are commands of their own rather than parameters; they used to be set only in the inspector, which no
@@ -20,56 +23,93 @@ function scopeOf(track: Track, node: GraphNode): { voiceNodeId?: number } {
   return owner ? { voiceNodeId: owner.id } : {};
 }
 
-/** Solo as a menu of the bands' names for the current count (Low, Mid, High), not the parameter's generic "Band 2". */
-function SoloSlot({ track, node, info, count }: PanelProps & { count: number }) {
-  const param = info.params.find((p) => p.id === 'solo')!;
-  const edit = useParam(track, node, param);
-  const names = ['Off', ...(BAND_NAMES[count] ?? [])];
-  const solo = Math.round(edit.value);
+const FREQUENCIES = logFrequencies(200);
+const GRID = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
+const TOP_DB = 6;
+const FLOOR_DB = -36;
+const toY = (db: number) => ((TOP_DB - Math.max(FLOOR_DB, db)) / (TOP_DB - FLOOR_DB)) * 100;
+const percent = (share: number) => `${share * 100}%`;
 
-  return (
-    <div className="knob" title="Only one band plays, to hear it while setting the crossovers">
-      <select className="choice-slot" value={solo} aria-label="Solo" onChange={(e) => edit.set(Number(e.target.value))}>
-        {names.map((name, i) => (
-          <option key={name} value={i}>
-            {name}
-          </option>
-        ))}
-      </select>
-      <MidiLearnable target={{ trackId: track.id, nodeId: node.id, param: param.id }}>
-        <span className="knob-label">Solo</span>
-      </MidiLearnable>
-    </div>
-  );
+/** A crossover, which pushes the others along when it is dragged past them (SP2), all in one undo step. */
+function useCrossover(track: Track, node: GraphNode, params: ParamDescriptor[], count: number, index: number) {
+  const values = params.slice(0, count - 1).map((p) => node.params[p.id] ?? p.default);
+  const ordered = (value: number) => orderCrossovers(values, index, value);
+  return useGrip(track, node, params[index], {
+    ...EDGE,
+    snap: (value) => ordered(value)[index],
+    along: (value, gesture) =>
+      ordered(value).forEach((other, i) => {
+        if (i !== index && Math.abs(other - values[i]) > 1e-6)
+          dispatch({ command: 'setNodeParam', args: { trackId: track.id, nodeId: node.id, param: params[i].id, value: other } }, gesture);
+      }),
+  });
 }
 
+/** The Band Split's: each band's response in its port's colour, with its name and a solo button, and the crossovers as lines to
+    drag. */
 export function BandSplitPanel({ track, node, info }: PanelProps) {
   const count = bandCount(node);
+  const names = BAND_NAMES[count] ?? BAND_NAMES[3];
   const param = (id: string) => info.params.find((p) => p.id === id)!;
-  const crossovers = Array.from({ length: count - 1 }, (_, i) => param(`crossover${i + 1}`)).filter(Boolean);
+  const params = [1, 2, 3].map((i) => param(`crossover${i}`));
+  const crossovers = [
+    useCrossover(track, node, params, count, 0),
+    useCrossover(track, node, params, count, 1),
+    useCrossover(track, node, params, count, 2),
+  ].slice(0, count - 1);
+  const solo = useParam(track, node, param('solo'));
+  const soloed = Math.round(solo.value);
+  const played = playedCrossovers(crossovers.map((grip) => grip.value));
+  const edges = [0, ...played.map((hz) => freqToX(hz, 1)), 1];
 
   return (
-    <div className="device-panel band-split-panel">
-      <BandSplitView trackId={track.id} node={node} info={info} />
-      <div className="panel-sections">
-        <Section label="Bands">
-          <div className="knob">
-            <Segmented
-              label="Bands"
-              value={count}
-              onChange={(bands) => dispatch({ command: 'setBandCount', args: { trackId: track.id, ...scopeOf(track, node), nodeId: node.id, bands } })}
-              options={[2, 3, 4].map((bands) => ({ value: bands, label: bands }))}
-            />
-            <span className="knob-label">Count</span>
-          </div>
-          {crossovers.map((p) => (
-            <Knob key={p.id} track={track} node={node} param={p} />
+    <div className="device-panel band-split-panel dense-controls">
+      <div className="shaper-header">
+        <Segmented
+          label="How many bands"
+          value={count}
+          onChange={(bands) => dispatch({ command: 'setBandCount', args: { trackId: track.id, ...scopeOf(track, node), nodeId: node.id, bands } })}
+          options={[2, 3, 4].map((bands) => ({ value: bands, label: `${bands} bands` }))}
+        />
+        <ParamChoice track={track} node={node} param={param('phase')} label="Phase: Linear keeps the bands in step with each other, for some latency" />
+      </div>
+      <div className="band-graph spectrum-graph">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Bands">
+          {GRID.map((hz) => (
+            <line key={hz} x1={freqToX(hz, 100)} x2={freqToX(hz, 100)} y1={0} y2={100} className="response-grid" />
           ))}
-        </Section>
-        <Section label="Listen">
-          <SoloSlot track={track} node={node} info={info} count={count} />
-          <ChoiceSlot track={track} node={node} param={param('phase')} />
-        </Section>
+          <line x1={0} x2={100} y1={toY(0)} y2={toY(0)} className="response-zero" />
+          {names.map((name, band) => {
+            const path = FREQUENCIES.map((hz, i) => `${i ? 'L' : 'M'}${freqToX(hz, 100).toFixed(2)} ${toY(bandLevel(played, band, hz)).toFixed(2)}`).join('');
+            return (
+              <g key={name} className={`tone-band-${band} ${soloed > 0 && soloed <= count && soloed !== band + 1 ? 'silent' : ''}`}>
+                <path d={`${path}L100 100L0 100Z`} className="band-fill" />
+                <path d={path} className="band-curve" />
+              </g>
+            );
+          })}
+        </svg>
+        {crossovers.map((grip) => (
+          <EdgeSwing key={grip.param.id} grip={grip} />
+        ))}
+        {names.map((name, band) => (
+          <div key={name} className="band-name" style={{ left: percent(edges[band]), width: percent(edges[band + 1] - edges[band]) }}>
+            <MidiLearnable target={{ trackId: track.id, nodeId: node.id, param: 'solo' }} contents>
+              <TrackSwitch
+                kind="solo"
+                on={soloed === band + 1}
+                title={`Solo ${name}: only this band plays, to hear it while setting the crossovers`}
+                onClick={() => solo.set(soloed === band + 1 ? 0 : band + 1)}
+              >
+                S
+              </TrackSwitch>
+            </MidiLearnable>
+            <span>{name}</span>
+          </div>
+        ))}
+        {crossovers.map((grip) => (
+          <SpectrumEdge key={grip.param.id} grip={grip} leftwards={freqToX(grip.value, 1) > 0.7} />
+        ))}
       </div>
     </div>
   );

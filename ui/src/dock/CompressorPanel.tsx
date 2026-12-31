@@ -1,60 +1,85 @@
-import { Readout, Readouts } from '../components/Readouts';
-import { useLayoutEffect, useRef, useState } from 'react';
-import { ParamValueText } from '../components/ValueText';
+import { useLayoutEffect, useRef } from 'react';
 import { font, readTheme } from '../canvas/theme';
 import { useCanvas } from '../canvas/useCanvas';
 import { useNodeAnalysis, useNodeDrag, useResponse } from './analysis';
 import { CompressorHistory, type CompressorMeters } from './CompressorHistory';
+import { CurvePoint, type NameSide } from './CurvePoint';
+import { RATIO_AT_DB, ratioToShare, shareToRatio } from './dynamicsCurves';
+import { MIN_CURVE, useCurveLayout } from './dynamicsLayout';
+import { Fader, FADER } from './Fader';
+import { useGrip, type Travel } from './Grip';
 import { Knob } from './Knob';
-import { Section } from './Section';
-import { SidechainSection } from './SidechainSection';
+import { drawLevelDot } from './panelDraw';
 import type { PanelProps } from './panels';
-import { useCurveLayout } from './dynamicsLayout';
-import { drawHandle, drawLevelDot } from './panelDraw';
+import { SidechainSection } from './SidechainSection';
 
-// The compressor's panel (docs/design/phase11-faust-panels.md, P4): the transfer curve with a threshold handle (drag
-// along the curve) and a ratio handle (drag its end up or down), the input/output level as a dot on the curve, a
-// level history beside it (a gain-reduction meter instead when the dock is narrow), and attack, release, makeup and
-// mix as knobs.
+// The compressor's panel (docs/design/phase11-faust-panels.md, P4): the transfer curve with the threshold and the ratio on it as
+// points to drag, typed into like every value (Grip.tsx), and the level as a dot; a level history beside it (a gain-reduction
+// meter instead when the card is narrow); attack and release as knobs; the sidechain; and at the right the makeup as a fader with
+// the level that comes out, and the mix. The curve is the compression alone, so neither of those two moves it.
 
 const MIN_DB = -60;
 const MAX_DB = 6;
+const RANGE = MAX_DB - MIN_DB;
+const percent = (share: number) => `${share * 100}%`;
+const across = (db: number) => (db - MIN_DB) / RANGE;
+const curveOf = (held: HTMLElement) => held.closest('.transfer-curve')!.getBoundingClientRect();
+const round = (value: number) => Math.round(value * 10) / 10;
+
+/** The threshold goes sideways with the level that comes in. */
+const THRESHOLD: Travel = { axis: 'x', pixels: (held) => (curveOf(held).width * -MIN_DB) / RANGE, snap: round };
+const MIX: Travel = { ...FADER, snap: Math.round };
 
 export function CompressorPanel({ track, node, info }: PanelProps) {
   const canvas = useCanvas();
   const edit = useNodeDrag(track.id, node.id, node.params);
   const param = (id: string) => info.params.find((p) => p.id === id)!;
   const value = (id: string) => edit.values[id] ?? param(id).default;
-  const params = Object.fromEntries(info.params.map((p) => [p.id, value(p.id)]));
-  const curve = useResponse(node.type, params);
-  const meters = (useNodeAnalysis(track.id, node.id)?.meters ?? null) as CompressorMeters | null;
-  const drag = useRef<'threshold' | 'ratio' | null>(null);
-  const [active, setActive] = useState<'threshold' | 'ratio' | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const fit = useCurveLayout(panel);
+  const meters = (useNodeAnalysis(track.id, node.id)?.meters ?? null) as CompressorMeters | null;
 
-  // A square plot: input level on x, output level on y, both MIN_DB..MAX_DB.
-  const side = () => Math.min(canvas.size.width, canvas.size.height);
-  const toX = (db: number) => ((db - MIN_DB) / (MAX_DB - MIN_DB)) * side();
-  const toY = (db: number) => side() - ((db - MIN_DB) / (MAX_DB - MIN_DB)) * side();
-  const fromX = (x: number) => MIN_DB + (x / Math.max(1, side())) * (MAX_DB - MIN_DB);
+  const threshold = useGrip(track, node, param('threshold'), THRESHOLD);
+  // The ratio goes down with the output it leaves above the threshold.
+  const most = param('ratio').max;
+  const reach = (RATIO_AT_DB - threshold.value) * (1 - 1 / most);
+  const ratio = useGrip(track, node, param('ratio'), {
+    axis: 'y',
+    pixels: (held) => -Math.max(40, (curveOf(held).height * reach) / RANGE),
+    toShare: (v) => ratioToShare(v, most),
+    fromShare: (share) => shareToRatio(share, most),
+    snap: round,
+  });
+  const makeup = useGrip(track, node, param('makeup'), { ...FADER, snap: round });
+  const mix = useGrip(track, node, param('mix'), MIX);
+
+  const curve = useResponse(node.type, {
+    ...Object.fromEntries(info.params.map((p) => [p.id, value(p.id)])),
+    threshold: threshold.value,
+    ratio: ratio.value,
+    makeup: 0,
+  });
   const outputAt = (inputDb: number) => {
     if (!curve) return inputDb;
     const i = Math.round((inputDb - curve.x[0]) / (curve.x[1] - curve.x[0]));
     return curve.y[Math.min(curve.y.length - 1, Math.max(0, i))];
   };
-  const handles = () => ({
-    threshold: { x: toX(value('threshold')), y: toY(outputAt(value('threshold'))) },
-    ratio: { x: toX(0), y: toY(outputAt(0)) },
-  });
+  /** How far down the curve's square a level is. */
+  const down = (db: number) => percent(1 - across(db));
+  const outputFor = (r: number) => threshold.value + (RATIO_AT_DB - threshold.value) / r;
+
+  // The names go where the curve isn't: the threshold's left of it, above the line of equal levels, as long as there is room; the
+  // ratio's under its end, unless that is far down.
+  const thresholdSide: NameSide = threshold.value >= -35 ? 'left' : threshold.value >= -50 ? 'below-right' : 'above-right';
+  const ratioSide: NameSide = outputFor(ratio.value) > -30 ? 'below-left' : 'above-left';
 
   useLayoutEffect(() => {
     const ctx = canvas.context();
-    if (!ctx || canvas.size.width < 16 || canvas.size.height < 16) return;
+    const { width: s } = canvas.size;
+    if (!ctx || s < 16 || canvas.size.height < 16) return;
     const theme = readTheme();
-    const s = side();
-    ctx.fillStyle = theme.bgRaised;
-    ctx.fillRect(0, 0, canvas.size.width, canvas.size.height);
+    const toX = (db: number) => across(db) * s;
+    const toY = (db: number) => s - across(db) * s;
     ctx.fillStyle = theme.bg;
     ctx.fillRect(0, 0, s, s);
     ctx.lineWidth = 1;
@@ -71,7 +96,7 @@ export function CompressorPanel({ track, node, info }: PanelProps) {
       ctx.globalAlpha = 1;
     }
     ctx.fillStyle = theme.textDim;
-    ctx.fillText('in', s - 14, s - 14);
+    ctx.fillText('in', s - 14, s - 5);
     ctx.fillText('out', 4, 12);
 
     // Unity, then the curve.
@@ -90,24 +115,14 @@ export function CompressorPanel({ track, node, info }: PanelProps) {
       ctx.stroke();
     }
 
-    // The signal: input level on the curve.
+    // The signal: the level that comes in, and what the compression makes of it.
     if (meters && meters.input > MIN_DB) {
-      const x = toX(Math.min(MAX_DB, meters.input));
-      const y = toY(Math.min(MAX_DB, meters.output));
-      drawLevelDot(ctx, theme, x, y);
+      const input = Math.min(MAX_DB, meters.input);
+      drawLevelDot(ctx, theme, toX(input), toY(Math.max(MIN_DB, input + meters.reduction)));
     }
-
-    const h = handles();
-    drawHandle(ctx, theme, h.threshold.x, h.threshold.y, theme.accent, active === 'threshold', 'T');
-    drawHandle(ctx, theme, h.ratio.x, h.ratio.y, theme.accent, active === 'ratio', 'R');
   });
 
-  const local = (e: React.PointerEvent) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-  };
   const reduction = Math.max(-24, Math.min(0, meters?.reduction ?? 0));
-  const keyLate = meters?.keyLateMs ?? 0;
   const toggle = (id: string) => {
     edit.begin([id]);
     edit.set({ [id]: value(id) > 0.5 ? 0 : 1 });
@@ -115,67 +130,45 @@ export function CompressorPanel({ track, node, info }: PanelProps) {
   };
 
   return (
-    <div ref={panel} className={`device-panel compressor-panel dense-controls fit-${fit.mode}${fit.beside ? ' readouts-beside' : ''}`}>
-      <div className="panel-main" style={{ width: fit.beside ? undefined : fit.curve }}>
-        <canvas
-          ref={canvas.ref}
-          className="panel-canvas"
-          style={{ width: fit.curve, height: fit.curve }}
-          onPointerDown={(e) => {
-            const { x, y } = local(e);
-            const h = handles();
-            const which =
-              Math.hypot(h.ratio.x - x, h.ratio.y - y) < 12 ? 'ratio' : Math.hypot(h.threshold.x - x, h.threshold.y - y) < 12 ? 'threshold' : null;
-            setActive(which);
-            if (!which) return;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            drag.current = which;
-            edit.begin([which]);
-          }}
-          onPointerMove={(e) => {
-            const which = drag.current;
-            if (!which) return;
-            const { x, y } = local(e);
-            if (which === 'threshold') {
-              const threshold = Math.min(0, Math.max(-60, fromX(x)));
-              edit.drag({ threshold: Math.round(threshold * 10) / 10 });
-            } else {
-              // The output at 0 dB in: threshold + (0 - threshold) / ratio (makeup aside).
-              const out = MIN_DB + ((side() - y) / Math.max(1, side())) * (MAX_DB - MIN_DB) - value('makeup');
-              const threshold = value('threshold');
-              const ratio = out <= threshold ? 20 : -threshold / Math.max(0.001, out - threshold);
-              edit.drag({ ratio: Math.round(Math.min(20, Math.max(1, ratio)) * 10) / 10 });
-            }
-          }}
-          onPointerUp={() => {
-            if (drag.current) edit.end();
-            drag.current = null;
-            setActive(null);
-          }}
-          onPointerCancel={() => {
-            if (drag.current) edit.end();
-            drag.current = null;
-            setActive(null);
-          }}
-        />
-        <Readouts>
-          <Readout label="Threshold">
-            <ParamValueText trackId={track.id} nodeId={node.id} param={param('threshold')} value={value('threshold')} />
-          </Readout>
-          <Readout label="Ratio">
-            <ParamValueText trackId={track.id} nodeId={node.id} param={param('ratio')} value={value('ratio')} />
-          </Readout>
-        </Readouts>
+    <div ref={panel} className={`device-panel compressor-panel dense-controls fit-${fit.mode}`}>
+      <div className="panel-main">
+        <div className={`transfer-curve ${fit.curve < MIN_CURVE ? 'small' : ''}`} style={{ width: fit.curve, height: fit.curve }}>
+          <canvas ref={canvas.ref} />
+          {threshold.swing && (
+            <span
+              className="grip-swing across"
+              style={{ left: percent(across(threshold.swing.low)), right: percent(1 - across(threshold.swing.high)) }}
+            />
+          )}
+          {threshold.swing?.now !== undefined && <span className="grip-now across" style={{ left: percent(across(threshold.swing.now)) }} />}
+          {ratio.swing && (
+            <span
+              className="grip-swing point-swing"
+              style={{ left: percent(across(RATIO_AT_DB)), top: down(outputFor(ratio.swing.low)), bottom: percent(across(outputFor(ratio.swing.high))) }}
+            />
+          )}
+          {ratio.swing?.now !== undefined && (
+            <span className="grip-now point-swing" style={{ left: percent(across(RATIO_AT_DB)), top: down(outputFor(ratio.swing.now)) }} />
+          )}
+          <CurvePoint
+            grip={threshold}
+            name="Threshold"
+            side={thresholdSide}
+            style={{ left: percent(across(threshold.value)), top: down(outputAt(threshold.value)) }}
+          />
+          <CurvePoint
+            grip={ratio}
+            name="Ratio"
+            side={ratioSide}
+            style={{ left: percent(across(RATIO_AT_DB)), top: down(outputAt(RATIO_AT_DB)) }}
+          />
+        </div>
       </div>
       <CompressorHistory
         meters={meters}
-        threshold={value('threshold')}
+        threshold={threshold.value}
         keyed={value('detector') > 0.5}
-        onThreshold={{
-          begin: () => edit.begin(['threshold']),
-          set: (threshold) => edit.drag({ threshold }),
-          end: () => edit.end(),
-        }}
+        onThreshold={{ begin: threshold.edit.begin, set: threshold.edit.drag, end: threshold.edit.end }}
       />
       <div className="gr-meter" title={`Gain reduction ${reduction.toFixed(1)} dB`}>
         <div className="gr-meter-track">
@@ -183,19 +176,16 @@ export function CompressorPanel({ track, node, info }: PanelProps) {
         </div>
         <span>GR</span>
       </div>
-      <div className="panel-sections">
-        <Section label="Timing">
-          {['attack', 'release'].map((id) => (
-            <Knob key={id} track={track} node={node} param={param(id)} />
-          ))}
-        </Section>
-        <Section label="Output">
-          {['makeup', 'mix'].map((id) => (
-            <Knob key={id} track={track} node={node} param={param(id)} />
-          ))}
-        </Section>
+      <div className="panel-sections compressor-timing">
+        {['attack', 'release'].map((id) => (
+          <Knob key={id} track={track} node={node} param={param(id)} />
+        ))}
       </div>
-      <SidechainSection track={track} node={node} param={param} value={value} toggle={toggle} keyLateMs={keyLate} />
+      <SidechainSection track={track} node={node} param={param} value={value} toggle={toggle} keyLateMs={meters?.keyLateMs ?? 0} />
+      <div className="panel-faders">
+        <Fader grip={makeup} name="Out" level={meters?.output ?? -120} />
+        <Fader grip={mix} name="Mix" />
+      </div>
     </div>
   );
 }

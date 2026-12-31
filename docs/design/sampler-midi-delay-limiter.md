@@ -18,11 +18,30 @@ mix from clipping transparently, and without MIDI files existing parts must be r
 | Feedback | 0 to 100 % | 35 % | |
 | Low cut, High cut | 20 to 2000 Hz, 500 to 20000 Hz | 20 Hz, 12 kHz | One-pole filters on the echoes, so repeats get thinner and darker |
 | Wet | 0 to 100 % | 30 % | The echoes' level, added to the dry sound, which always passes at full (2026-11-12; it was a crossfade that turned the dry down) |
+| Width | 0 to 100 % | 100 % | How far apart the sides' echoes are: 100 % leaves each on its side, 0 % puts both in the middle. For ping-pong and for unlinked times; otherwise the sides are the same and it does nothing (2026-12-31) |
 
 The read position glides to a new time (a one-pole, about 100 ms), read with four-point interpolation, so changing the
 time or the tempo bends the pitch of the echoes instead of clicking, as tape does. The line holds 8 seconds, the longest
 time at any tempo. A value written back is clamped well above full scale, so interpolation overshoot at 100 % feedback
 can't grow without bound.
+
+Width mixes the sides after the feedback loop, so it changes neither the echoes' times nor how they die away, and the sum in
+mono stays the same. It stops at 100 %, because more would put the opposite side's echo in out of phase.
+
+The panel (`DelayPanel.tsx`, `delayView.ts`; 2026-12-31) has no knobs: its picture is the controls (`Grip.tsx`). The echoes
+stand on a time line, left above the middle and right below, as tall as they are loud in dB, so they die away in a straight
+line.
+
+* The first echo drags sideways for its side's time, by note values when synced. The time line keeps its scale during the
+  drag, so the echo stays under the pointer, unless the echoes would leave the picture.
+* The top of the second echo drags up and down for Feedback, the slope of the line.
+* Width opens from the middle of a column beside it, and each echo shows how much of it is on the other side. It is dimmed
+  where it does nothing.
+* Low cut and High cut are two lines over the spectrum that comes out, with the curve they leave.
+* Wet is a fader at the right, after everything else. It only mixes the echoes in, so the picture doesn't show it: the first
+  echo always stands at full.
+* A click on a handle and a number typed sets its value, as a click on the value beside it does.
+* The toggles and the times, as a note menu or a number, stay above the picture.
 
 In a voice graph each voice has its own line. A note start clears it, about 3 MB per voice. It has no latency.
 
@@ -49,6 +68,10 @@ monitoring. The project's total latency, and so the timing of what plays, shifts
 
 It's a node you add where you want it. The 0 dBFS safety ceiling at the device output (output-protection.md, S2) stays.
 Peaks are sample peaks; true-peak detection is a later option.
+
+The panel has Gain as a fader and the gain reduction hanging from the top, scrolling right to left. The Ceiling is a line across it,
+on the same scale, dragged up and down, and the Release a point on its foot, dragged sideways. The reduction's number is in the
+picture's tooltip.
 
 ## 3. MIDI files (engine/src/MidiFileIO.cpp)
 

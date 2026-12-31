@@ -223,8 +223,16 @@
 .device-panel { display: flex; gap: var(--space-6); height: 100%; min-height: 0; }
 /* The Band Split's panel: its bands across the top, as on its graph node, the controls under them. */
 .band-split-panel { flex-direction: column; gap: var(--space-2); }
-.band-split-panel .band-split-view { width: 100%; margin: 0; flex: none; }
-.band-split-panel .panel-sections { flex-direction: row; gap: var(--space-6); }
+.band-split-panel > .shaper-header { min-width: max-content; }
+.band-graph { position: relative; flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius); background: var(--lcd); }
+.band-graph svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.band-fill { fill: var(--tone); fill-opacity: 0.16; }
+.band-curve { fill: none; stroke: var(--tone); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.band-graph .silent { opacity: 0.3; }
+.band-name { container-type: inline-size; position: absolute; height: 16px; top: 3px; box-sizing: border-box; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: var(--space-2); overflow: hidden; font-size: var(--text-xs); color: var(--text-dim); white-space: nowrap; pointer-events: none; }
+.band-name .switch { flex: none; width: 16px; height: 16px; font-size: var(--text-xs); pointer-events: auto; }
+@container (width < 66px) { .band-name > span { display: none; } }
+@container (width < 16px) { .band-name .switch { display: none; } }
 .panel-main { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; min-height: 0; flex: 1; }
 .panel-canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--border); border-radius: var(--radius); touch-action: none; cursor: crosshair; }
 /* Readouts under a graph (components/Readouts.tsx): labels and boxed values in a grid. */
@@ -235,8 +243,6 @@
 .readouts .value-text { display: inline-flex; align-items: center; min-width: 56px; height: 20px; box-sizing: border-box; padding: 1px var(--space-3) 0; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); color: var(--text); font-family: var(--mono); line-height: 1; text-decoration: none; white-space: nowrap; }
 .readouts .value-text:hover { border-color: var(--accent); color: var(--text); }
 .readouts input.value-text.editing { width: 64px; height: 20px; }
-.gate-readouts { display: flex; align-items: flex-start; gap: var(--space-4); }
-.gate-readouts .gate-light { margin-top: 6px; }
 .panel-readout { display: flex; gap: var(--space-6); font-family: var(--mono); font-size: var(--text-s); color: var(--text); min-height: 16px; }
 .panel-readout .dim { font-family: inherit; color: var(--text-dim); }
 .panel-readout-title { font-weight: 600; }
@@ -247,10 +253,6 @@
 /* The curve is square, its side set by CompressorPanel's measured layout; the columns beside it keep their width. */
 .compressor-panel .panel-main { flex: none; }
 .compressor-panel .panel-canvas { flex: none; }
-/* The readouts keep their own width (measured), under the curve or, when the body is too short for both, beside it
-   (BESIDE_GAP apart, in dynamicsLayout.ts). */
-.compressor-panel .panel-main > :last-child { align-self: flex-start; }
-.compressor-panel.readouts-beside .panel-main { flex-direction: row; align-items: flex-start; gap: 8px; }
 .compressor-panel .panel-sections, .compressor-panel > .gr-meter { flex: none; }
 .compressor-history { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 /* The history follows the body's height, down as well as up (flex: none would keep the canvas at its drawn size). */
@@ -271,7 +273,7 @@
 .compressor-legend .key::before { background: var(--signal-key); }
 /* The compressor's key (docs/design/sidechain.md, K8). */
 .key-sections { min-width: 132px; }
-.key-sections .panel-section-items.column { gap: var(--space-4); align-items: flex-start; }
+.compressor-panel .key-sections .panel-section-items.column { gap: var(--space-4); align-items: flex-start; }
 .key-selector { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-xs); color: var(--text-dim); }
 .key-selector select { min-width: 0; max-width: 110px; }
 .key-switches { display: flex; gap: var(--space-2); }
@@ -282,19 +284,35 @@
    when the body is too short for both), the open light. */
 @container (height < 124px) { .dynamics-panel .dynamics-sections { flex-direction: row; gap: var(--space-6); } }
 .dynamics-sections > .panel-section { min-width: max-content; }
-.dynamics-sections .panel-section-items.column { gap: var(--space-4); align-items: flex-start; }
+.compressor-panel .panel-sections.dynamics-sections .panel-section-items { align-items: flex-start; }
+.compressor-panel .panel-sections.dynamics-sections .panel-section-items.column { gap: var(--space-4); }
+@container (height < 124px) { .compressor-panel .panel-sections.dynamics-sections .panel-section-items.column { gap: var(--space-1); } }
 
 .dynamics-lookahead { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .dynamics-lookahead select { height: var(--control); font-size: var(--text-xs); }
-.key-knobs { display: flex; gap: 0 4px; }
-.gate-light { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
-.gate-light.open { background: var(--ok); box-shadow: 0 0 4px var(--ok); }
+.key-filter { position: relative; align-self: stretch; height: 48px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); }
+.key-filter > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The Compressor's curve, with its points over it. */
+.transfer-curve { position: relative; flex: none; border: 1px solid var(--border); border-radius: var(--radius); box-sizing: border-box; background: var(--lcd); }
+.transfer-curve > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.compressor-panel .panel-faders { flex: none; display: flex; gap: var(--space-3); min-height: 0; }
+.compressor-timing { justify-content: center; }
+.point-swing { width: 10px; margin-left: -5px; right: auto; }
+.gate-state { position: absolute; left: 4px; top: 16px; display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); line-height: 14px; color: var(--text-dim); }
+.gate-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); }
+.gate-state.open { color: var(--text); }
+.gate-state.open::before { background: var(--ok); box-shadow: 0 0 4px var(--ok); }
 .gr-meter { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-dim); }
 .gr-meter-track { position: relative; flex: 1; width: 10px; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius-s); overflow: hidden; }
 .gr-meter-fill { position: absolute; top: 0; left: 0; right: 0; background: var(--warn); }
 /* As wide as the body is tall (at most 260 px) when there's room, narrowing with the card down to 96 px (or the height,
    if that's less): the measured minimum (panelMinWidth.ts) is that floor. */
 .utility-panel .goniometer { flex: 0 1 min(260px, 100cqh); min-width: min(96px, 100cqh); max-width: min(260px, 100cqh); }
+.utility-panel { gap: var(--space-3); }
+.goniometer-plot { position: relative; flex: 1; min-height: 0; }
+.goniometer-plot > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.utility-switches { flex: none; display: flex; flex-direction: column; gap: var(--space-2); }
+.utility-switches button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-width: 48px; }
 .correlation { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-dim); }
 .correlation-track { position: relative; flex: 1; height: 6px; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius-s); overflow: hidden; }
 .correlation-fill { position: absolute; top: 0; bottom: 0; background: var(--meter-low); }
@@ -317,13 +335,12 @@
 .eq-legend { position: absolute; top: 6px; right: 8px; display: flex; gap: var(--space-4); pointer-events: none; font-size: var(--text-xs); font-weight: 600; }
 .eq-legend-mid { color: var(--tone-mid); }
 .eq-legend-side { color: var(--tone-side); }
-.filter-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
+.filter-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .filter-header .field select { height: var(--control); font-size: var(--text-xs); }
 /* The Count stands where the Slope does, so its name is beside it too. */
 .filter-header .param-field { flex-direction: row; align-items: center; gap: var(--space-2); }
 .filter-header .param-field .number-box { width: 4em; }
-/* Under the curve: Threshold and Ratio wrap onto two lines rather than run into the knobs beside it. */
-/* The readout takes the curve's width rather than widening the column past it. */
+/* The history's legend takes the history's width rather than widening the column past it. */
 .compressor-panel .panel-readout { flex-wrap: wrap; row-gap: 0; font-size: var(--text-xs); width: 0; min-width: 100%; }
 .compressor-panel .panel-readout span { white-space: nowrap; }
 
@@ -447,35 +464,30 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .loop-reverb-seed { display: flex; align-items: center; gap: var(--space-4); }
 .loop-reverb-seed .drag-number { min-width: 64px; }
 .loop-reverb-groups { flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, auto); gap: var(--space-4) var(--space-6); align-content: start; }
-.convolution-panel .panel-main { flex: 1 1 auto; min-width: 160px; }
+.convolution-panel { gap: var(--space-3); }
+.convolution-panel .panel-main { flex: 2.4 1 0; min-width: 230px; }
 .convolution-main { border-radius: var(--radius); }
-.convolution-main.dropping .panel-canvas { border-color: var(--accent); }
+.convolution-main.dropping .impulse-graph { border-color: var(--accent); }
 .convolution-header { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .convolution-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-s); }
 .convolution-name.missing { color: var(--danger); }
 .convolution-rt { flex: none; color: var(--text-dim); font-size: var(--text-xs); font-variant-numeric: tabular-nums; margin-left: 6px; }
-.convolution-groups { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--space-4); }
-.convolution-row { display: flex; gap: var(--space-6); }
-/* Too short for two rows of knobs (each about 56 px): one row, and the card grows to fit it (device-strip.md, D5). */
-@container (height < 124px) {
-  .convolution-groups { flex-direction: row; gap: var(--space-6); }
-}
+.impulse-graph { flex: 1; }
+/* The lines that trim the impulse end above the points on the axis that move and stretch it. */
+.impulse-graph > .grip-edge { bottom: 18px; }
+.impulse-graph > .grip-edge .grip-tag { bottom: 2px; }
 
-/* Chorus, Flanger and Phaser panels: the sweep beside two rows of sections (LFO and Output, then the delay or sweep),
-   one row when the body is too short for two rows of knobs (docs/design/modulation-effects.md, the panels). */
-.modfx-panel .panel-main { flex: 1 1 auto; min-width: 160px; }
-.modfx-header { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+/* Chorus, Flanger and Phaser panels: the sweep, what it does to the spectrum, Feedback and Mix (docs/design/modulation-effects.md). */
+.modfx-panel { gap: var(--space-3); }
+.modfx-main { flex: 1.6 1 0; min-width: max-content; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.modfx-header { flex: none; display: flex; align-items: center; gap: var(--space-4); white-space: nowrap; }
 .modfx-header .field select { height: var(--control); font-size: var(--text-xs); }
-.modfx-sections { flex: none; display: grid; grid-template-columns: auto auto; gap: var(--space-4) var(--space-6); align-content: start; }
-.modfx-sections > .panel-section:last-child { grid-column: 1 / -1; }
-/* Sections keep their knobs' width, so the panel's min-content width (what the card measures) includes them. */
-.modfx-sections > .panel-section { min-width: max-content; }
-.modfx-select { flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-left: 8px; }
-.modfx-select select { height: var(--control); font-size: var(--text-xs); }
-@container (height < 124px) {
-  .modfx-sections { grid-template-columns: none; grid-auto-flow: column; }
-  .modfx-sections > .panel-section:last-child { grid-column: auto; }
-}
+/* Its header is what it can't be narrower than, whatever is in it. */
+.sweep-graph { flex: 1; min-width: 220px; }
+.modfx-panel > .grip-column { width: auto; min-width: 28px; }
+.answer-graph { flex: 1 1 0; min-width: 130px; }
+.point-swing-across { right: auto; height: 10px; margin-top: -5px; }
+.point-now-across { right: auto; width: 2px; height: 10px; margin: -5px 0 0 -1px; }
 
 /* A part of a picture that is a parameter's control (Grip.tsx): its name, and its value in the same place while pointed at. */
 .grip-label { position: relative; flex: none; height: 14px; line-height: 14px; font-size: var(--text-xs); text-align: center; white-space: nowrap; }
@@ -488,28 +500,55 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .grip.mod-drop { background: color-mix(in srgb, var(--mod) 35%, transparent); }
 .grip.mod-mapping { outline: 1px dashed color-mix(in srgb, var(--mod) 55%, transparent); outline-offset: -1px; }
 .grip.link-marked, .grip.link-from { outline: 1px solid var(--link); outline-offset: -1px; }
-.grip:is(.link-source, .link-target) :is(.grip-label, .ott-name, .ott-tag) { box-shadow: inset 0 -1px var(--link); }
+.grip:is(.link-source, .link-target) :is(.grip-label, .ott-name, .grip-tag) { box-shadow: inset 0 -1px var(--link); }
 .grip:is(.mod-mapping, .link-linking) [role='slider'] { cursor: crosshair; }
 .grip:has(.midi-learning) { animation: midi-learn 0.8s ease-in-out infinite alternate; outline: 1px solid var(--learn); outline-offset: -1px; }
 
+/* A point on a curve (CurvePoint.tsx): a ring, and its name where there is room. */
+.curve-point { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
+.curve-point-body { position: absolute; inset: 0; touch-action: none; }
+.curve-point-body.x { cursor: ew-resize; }
+.curve-point-body.y { cursor: ns-resize; }
+.curve-point-body::before { content: ''; position: absolute; inset: 4px; box-sizing: border-box; border: 2px solid var(--text); border-radius: 50%; background: var(--lcd); }
+.curve-point:is(:hover, .held) .curve-point-body::before { inset: 3px; }
+/* A name beside a grip, and its value with it while pointed at. It starts where the grip ends, so the pointer can go from one to the other. */
+.point-name { position: absolute; padding: 0 var(--space-1); font-size: var(--text-xs); line-height: 14px; color: var(--text-dim); white-space: nowrap; pointer-events: none; }
+.point-name :is(.value-text, input) { font-family: var(--mono); }
+.point-name input.value-text.editing { width: 9ch; }
+.grip:is(:hover, .held, :focus-within) > .point-name { background: var(--bg-float); border-radius: var(--radius-s); color: var(--text); pointer-events: auto; }
+.grip:not(:hover, .held, :focus-within) > .point-name .value-text { display: none; }
+:is(.curve-point, .delay-level, .grip-edge):is(:hover, .held, :focus-within) { z-index: 2; }
+.curve-point:not(:hover, .held, :focus-within) .point-name { background: color-mix(in srgb, var(--bg) 70%, transparent); }
+/* On a curve too small for them, only the value shows, while pointed at. */
+.transfer-curve.small .curve-point:not(:hover, .held, :focus-within) .point-name { display: none; }
+.curve-point.right .point-name { left: 18px; top: 2px; }
+.curve-point.left .point-name { right: 18px; top: 2px; }
+.curve-point.below-left .point-name { right: 0; top: 18px; }
+.curve-point.below-right .point-name { left: 9px; top: 18px; }
+.curve-point.above-left .point-name { right: 0; bottom: 18px; }
+.curve-point.above-right .point-name { left: 0; bottom: 18px; }
+.curve-point:is(:hover, .held, :focus-within) .point-title { display: none; }
+.grip-tag input.value-text.editing { width: 9ch; }
+
 /* OTT (docs/design/modern-bass.md, section 3): faders at both ends, and the bands over the spectrum with their controls in them. */
 .ott-panel { gap: var(--space-3); }
-.ott-column { flex: none; width: 28px; display: flex; flex-direction: column; gap: var(--space-1); min-height: 0; }
-.ott-track { position: relative; flex: 1; min-height: 0; width: 14px; margin: 0 auto; box-sizing: border-box; background: var(--lcd); border: 1px solid var(--border-strong); border-radius: var(--radius-s); cursor: ns-resize; touch-action: none; }
-.ott-meter { position: absolute; left: 2px; right: 2px; bottom: 0; background: var(--meter-low); opacity: 0.75; }
-.ott-meter.hot { background: var(--meter-mid); }
-.ott-thumb { position: absolute; left: -3px; right: -3px; height: 5px; margin-bottom: -2.5px; background: var(--text); border-radius: var(--radius-s); }
-.ott-swing { position: absolute; left: 0; right: 0; background: var(--mod); opacity: 0.3; pointer-events: none; }
-.ott-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--mod-point); pointer-events: none; }
+.grip-column { flex: none; width: 28px; display: flex; flex-direction: column; gap: var(--space-1); min-height: 0; }
+.grip-track { position: relative; flex: 1; min-height: 0; width: 14px; margin: 0 auto; box-sizing: border-box; background: var(--lcd); border: 1px solid var(--border-strong); border-radius: var(--radius-s); cursor: ns-resize; touch-action: none; }
+.grip-meter { position: absolute; left: 2px; right: 2px; bottom: 0; background: var(--meter-low); opacity: 0.75; }
+.grip-meter.hot { background: var(--meter-mid); }
+.grip-fill { position: absolute; left: 2px; right: 2px; background: var(--accent); opacity: 0.5; }
+.grip-thumb { position: absolute; left: -3px; right: -3px; height: 5px; margin-bottom: -2.5px; background: var(--text); border-radius: var(--radius-s); }
+.grip-swing { position: absolute; left: 0; right: 0; background: var(--mod); opacity: 0.3; pointer-events: none; }
+.grip-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--mod-point); pointer-events: none; }
 .ott-reach { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .ott-reach.up { flex-direction: column-reverse; margin-bottom: calc(-1 * var(--space-1)); }
-.ott-reach.up .ott-track { border-bottom: 0; border-radius: var(--radius-s) var(--radius-s) 0 0; }
-.ott-reach.down .ott-track { border-top-color: var(--text-faint); border-radius: 0 0 var(--radius-s) var(--radius-s); }
+.ott-reach.up .grip-track { border-bottom: 0; border-radius: var(--radius-s) var(--radius-s) 0 0; }
+.ott-reach.down .grip-track { border-top-color: var(--text-faint); border-radius: 0 0 var(--radius-s) var(--radius-s); }
 .ott-reach-fill { position: absolute; left: 2px; right: 2px; background: var(--accent); opacity: 0.25; }
 .ott-reach-fill.bright { opacity: 0.8; }
-.ott-end { position: absolute; left: -4px; width: 20px; height: 7px; fill: var(--text); }
-.ott-reach.up .ott-end { margin-bottom: -7px; }
-.ott-reach.down .ott-end { margin-top: -7px; }
+.grip-end { position: absolute; left: -4px; width: 20px; height: 7px; fill: var(--text); }
+.ott-reach.up .grip-end { margin-bottom: -7px; }
+.ott-reach.down .grip-end { margin-top: -7px; }
 .ott-graph { position: relative; flex: 1 1 0; min-width: 200px; min-height: 0; overflow: hidden; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius); }
 .ott-graph > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ott-band { position: absolute; top: 0; bottom: 0; }
@@ -522,15 +561,15 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .ott-name :is(.value-text, input) { font-family: var(--mono); pointer-events: auto; }
 .ott-name input.value-text.editing { width: 9ch; }
 .ott-band:not(:hover, .held, :focus-within) .ott-name:not(.set) .value-text { visibility: hidden; }
-.ott-edge { position: absolute; top: 0; bottom: 0; width: 11px; margin-left: -5.5px; }
-.ott-edge-body { position: absolute; inset: 0; cursor: ew-resize; touch-action: none; }
-.ott-edge-body::before { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px; background: var(--text); opacity: 0.7; }
-.ott-edge:is(:hover, .held) .ott-edge-body::before { left: 4px; width: 3px; opacity: 1; }
-.ott-tag { display: none; position: absolute; bottom: 18px; left: 9px; padding: 0 var(--space-2); background: var(--bg-float); border-radius: var(--radius-s); font-family: var(--mono); font-size: var(--text-xs); line-height: 16px; white-space: nowrap; }
-.ott-edge.leftwards .ott-tag { left: auto; right: 9px; }
-.ott-edge:is(:hover, .held, :focus-within) .ott-tag { display: block; }
-.ott-swing.across { top: 0; bottom: 0; opacity: 0.18; }
-.ott-now.across { top: 0; bottom: 0; right: auto; width: 2px; height: auto; margin-left: -1px; }
+.grip-edge { position: absolute; top: 0; bottom: 0; width: 11px; margin-left: -5.5px; }
+.grip-edge-body { position: absolute; inset: 0; cursor: ew-resize; touch-action: none; }
+.grip-edge-body::before { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px; background: var(--text); opacity: 0.7; }
+.grip-edge:is(:hover, .held) .grip-edge-body::before { left: 4px; width: 3px; opacity: 1; }
+.grip-tag { display: none; position: absolute; bottom: 18px; left: 9px; padding: 0 var(--space-2); background: var(--bg-float); border-radius: var(--radius-s); font-family: var(--mono); font-size: var(--text-xs); line-height: 16px; white-space: nowrap; }
+.grip-edge.leftwards .grip-tag { left: auto; right: 9px; }
+.grip-edge:is(:hover, .held, :focus-within) .grip-tag { display: block; }
+.grip-swing.across { top: 0; bottom: 0; opacity: 0.18; }
+.grip-now.across { top: 0; bottom: 0; right: auto; width: 2px; height: auto; margin-left: -1px; }
 .ott-amount { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); }
 .ott-panel .ott-amount .knob svg { width: 44px; height: 44px; }
 .ott-time { width: 56px; display: flex; flex-direction: column; gap: var(--space-1); }
@@ -543,71 +582,89 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 }
 /* Frequency Shifter: a note's overtones, and where each side's go (docs/design/modern-bass.md, MB7). */
 .shifter-before { stroke: var(--text-dim); stroke-width: 1; stroke-opacity: 0.45; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
-.shifter-after { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.shifter-after.right { stroke: var(--signal-audio); }
+.shifter-after { stroke: var(--tone-left); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.shifter-after.right { stroke: var(--tone-right); }
 /* And the Pitch Shifter's: over the keys around the note that comes in (docs/design/sound-nodes.md, ND19). */
 .shifter-key { fill: var(--text); fill-opacity: 0.05; }
 .shifter-octave { stroke: var(--text-dim); stroke-width: 1; stroke-opacity: 0.3; vector-effect: non-scaling-stroke; }
-@container (height < 124px) {
-  .shifter-panel .partials-sections { grid-template-columns: none; grid-auto-flow: column; }
-}
 /* Low-pass Gate: a strike's low, middle and high tone, and the light there is now (docs/design/sound-nodes.md, ND14). */
 .response-curve.gate-tone-1 { stroke: var(--signal-audio); }
 .response-curve.gate-tone-2 { stroke: var(--text); }
-.response-label.gate-tones { left: auto; right: var(--space-4); display: flex; gap: var(--space-2); }
+.gate-tones { margin-left: auto; display: flex; gap: var(--space-2); font-family: var(--mono); font-size: var(--text-xs); }
 .gate-tones > .gate-tone-0 { color: var(--accent); }
 .gate-tones > .gate-tone-1 { color: var(--signal-audio); }
 .gate-tones > .gate-tone-2 { color: var(--text); }
-.gate-light { fill: var(--accent); fill-opacity: 0.8; }
-.gate-panel .partials-sections { grid-template-columns: auto; }
-@container (height < 124px) {
-  .gate-panel .partials-sections { grid-template-columns: none; grid-auto-flow: column; }
-}
+/* On the scale of the Open point beside it (EdgePoint.tsx). */
+.gate-light { position: absolute; right: 0; bottom: 29px; width: 4px; background: var(--accent); opacity: 0.8; pointer-events: none; }
 /* Rotary: the cabinet from above, with what turns in it and the microphones (docs/design/sound-nodes.md, ND9). */
 .rotary-cabinet { fill: var(--bg-panel); stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .rotary-drum circle { fill: none; stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .rotary-drum path { fill: none; stroke: var(--text-dim); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
 .rotary-horn { fill: var(--accent); }
 .rotary-horn .rotary-dummy { fill: var(--border-strong); }
-.rotary-mic.left { fill: var(--accent); }
-.rotary-mic.right { fill: var(--signal-audio); }
+.rotary-mic { fill: var(--tone-left); }
+/* The picture keeps its shape, so the points over it stand on the microphones. */
+.rotary-panel .response-display { container-type: size; display: flex; align-items: center; justify-content: center; }
+.rotary-scene { position: relative; flex: none; width: min(100cqw, 148.276cqh); aspect-ratio: 172 / 116; }
 .response-label.rotary-speeds { top: auto; bottom: 2px; left: auto; right: var(--space-2); }
-.rotary-panel .response-main > .segmented { align-self: flex-start; }
-/* The rotors' four knobs over the microphones' two and the output's two; all in one row when that is too tall. */
-.rotary-panel .partials-sections > .panel-section:first-child { grid-column: 1 / -1; }
-@container (height < 124px) {
-  .rotary-panel .partials-sections { grid-template-columns: none; grid-auto-flow: column; }
-  .rotary-panel .partials-sections > .panel-section:first-child { grid-column: auto; }
-}
+.rotary-scene .curve-point-body::before { border-color: var(--tone-right); }
+.rotary-ghost { fill: var(--mod-point); }
+@container (height < 124px) { .rotary-speeds { display: none; } }
 
 /* Delay and limiter panels */
-.delay-header { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+.delay-panel { gap: var(--space-3); }
+.delay-main { flex: 2.4 1 0; min-width: 250px; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.delay-header { flex: none; display: flex; align-items: center; gap: var(--space-4); }
+.delay-panel .delay-header .param-field { flex-direction: row; align-items: center; gap: var(--space-2); padding: 0; }
+.delay-header .param-field .number-box { width: 5.2em; white-space: nowrap; }
+.delay-graph, .cuts-view, .impulse-graph, .sweep-graph, .answer-graph { position: relative; min-height: 0; overflow: hidden; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius); }
+.delay-graph { flex: 1; }
+.cuts-view { flex: 1 1 0; min-width: 110px; }
+:is(.delay-graph, .cuts-view, .impulse-graph, .sweep-graph, .answer-graph) > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* A time's grip is its half of the picture's height, and an echo's top lies over it. */
+.delay-time.left, .delay-time-swing.left { top: 0; bottom: 50%; }
+.delay-time.right, .delay-time-swing.right { top: 50%; bottom: 0; }
+.grip-swing.delay-time-swing { right: auto; }
+.delay-time .grip-edge-body::before { opacity: 0; }
+.delay-time .grip-edge-body::after { content: ''; position: absolute; left: 1px; width: 9px; height: 9px; box-sizing: border-box; border: 2px solid var(--text); border-radius: 50%; background: var(--lcd); }
+.delay-time.left .grip-edge-body::after { bottom: -4.5px; }
+.delay-time.right .grip-edge-body::after { top: -4.5px; }
+.delay-time.left .grip-tag { bottom: 2px; }
+.delay-level { position: absolute; width: 22px; height: 13px; margin: -6.5px 0 0 -11px; }
+.delay-level-body { position: absolute; inset: 0; cursor: ns-resize; touch-action: none; }
+.delay-level-body::before { content: ''; position: absolute; left: 3px; right: 3px; top: 4.5px; height: 4px; border-radius: var(--radius-s); background: var(--text); }
+.delay-level:is(:hover, .held) .delay-level-body::before { left: 1px; right: 1px; top: 3.5px; height: 6px; }
+.delay-level .point-name { left: 22px; top: -1px; }
+.delay-level.leftwards .point-name { left: auto; right: 22px; }
+.grip-swing.delay-level-swing, .grip-now.delay-level-swing { right: auto; width: 10px; margin-left: -5px; }
+.width-column { flex: none; display: flex; min-height: 0; }
+.width-column.inactive, .grip-idle { opacity: 0.4; }
+.grip-idle { flex: none; display: flex; min-height: 0; }
+.width-mark { position: absolute; left: 0; right: 0; height: 1px; background: var(--text-faint); }
+.width-end { position: absolute; left: -3px; right: -3px; height: 4px; border-radius: var(--radius-s); }
+.width-end.left { margin-bottom: -2px; background: var(--tone-left); }
+.width-end.right { margin-top: -2px; background: var(--tone-right); }
 .delay-header .field select { height: var(--control); font-size: var(--text-xs); }
-.limiter-panel .panel-readout, .clipper-panel .panel-readout { white-space: nowrap; flex-wrap: wrap; row-gap: 0; column-gap: var(--space-4); font-size: var(--text-xs); }
 
-/* Saturator panel */
-/* The curve is square. Its column would like to be as wide as the body is tall under the oversampling choice (22 px
-   and a 4 px gap), and narrows when the card does, down to 120 px (or the height, if that's less): the measured
-   minimum (panelMinWidth.ts) is that floor, so the knobs never reach the curve. */
-.saturator-panel .panel-main {
-  flex: 0 1 calc(100cqh - 26px); min-width: min(120px, calc(100cqh - 26px)); max-width: calc(100cqh - 26px);
-}
-.saturator-panel .panel-canvas { flex: none; width: 100%; height: auto; aspect-ratio: 1; }
-.saturator-panel .choice-menu { align-self: flex-start; }
-.clipper-panel .panel-main { flex: 1 1 auto; min-width: 120px; }
-.clipper-plot { position: relative; flex: 1 1 0; min-height: 0; display: flex; }
-.clipper-panel .panel-canvas { flex: 1 1 0; width: 100%; border: none; }
-.clipper-plot .upright-slider { position: absolute; top: 0; }
-.clipper-panel .panel-sections, .filter-panel .panel-sections { flex: none; }
-.clipper-panel .choice-menu { align-self: flex-start; }
-/* Bit Crusher panel: the graph (transfer curve and scope) beside two rows of sections (Bits and Rate over Output and
-   Filters), one row when the body is too short for two rows of knobs (docs/design/bit-crusher.md, section 4). */
-.bitcrusher-panel .panel-main { flex: 1 1 auto; min-width: 176px; }
-.bitcrusher-panel .panel-canvas { border: none; }
-.bitcrusher-sections { flex: none; display: grid; grid-template-columns: auto auto; gap: var(--space-5) var(--space-7); align-content: start; }
-.bitcrusher-sections > .panel-section { min-width: max-content; }
+/* Saturator, Clipper, Waveshaper, Bit Crusher and Limiter: a fader for Drive, the picture under its choices, which takes the room there is,
+   and faders for what comes out. */
+.shaper-panel { gap: var(--space-3); }
+.shaper-panel > .gr-meter { flex: none; width: 24px; }
+.shaper-main { flex: 1 1 0; min-width: 120px; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.shaper-header { flex: none; display: flex; align-items: center; gap: var(--space-2); height: 22px; white-space: nowrap; }
+.shaper-plot, .crusher-plot, .limiter-graph { position: relative; flex: 1; min-height: 0; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius); background: var(--lcd); }
+.shaper-plot > canvas, .crusher-plot > canvas, .limiter-graph > canvas, .waveshaper-plot > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The Clipper's and the Limiter's ceiling: a line right across, to take hold of anywhere along it. */
+.level-line { position: absolute; left: 0; right: 0; height: 10px; margin-top: -5px; }
+.level-line-body { position: absolute; inset: 0; cursor: ns-resize; touch-action: none; }
+.level-line-body::before { content: ''; position: absolute; left: 0; right: 0; top: 4px; height: 2px; background: var(--text); opacity: 0.7; }
+.level-line:is(:hover, .held) .level-line-body::before { opacity: 1; }
+.level-line > .point-name { left: 24px; top: 8px; }
+.level-line.low > .point-name { top: auto; bottom: 8px; }
+/* The Bit Crusher's two pictures, each at least as wide as its choices. */
+.crusher-view { flex: 1 1 0; min-width: max-content; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 @container (height < 124px) {
-  .bitcrusher-sections { grid-template-columns: none; grid-auto-flow: column; }
+  :is(.shaper-panel, .utility-panel, .filter-panel, .picture-panel) .grip:not(:hover, .held, :focus-within) > .point-name { display: none; }
 }
 .spectrogram-panel .panel-main { flex: 1 1 auto; min-width: 240px; display: flex; flex-direction: column; gap: var(--space-2); }
 .spectrogram-header { display: flex; align-items: center; gap: var(--space-4); font-size: var(--text-xs); color: var(--text-dim); min-width: 0; }
@@ -634,21 +691,34 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 @container (height < 176px) {
   .spectrogram-sections { grid-template-columns: none; grid-auto-flow: column; }
 }
-/* Wide enough for the Shape and the oversampling on one row, so a short dock leaves the plot room. */
-.waveshaper-panel .panel-main { flex: 1 1 auto; min-width: 196px; }
-.waveshaper-panel .panel-sections { flex: none; }
-/* Clip and Output (Clipper), Drive and FM (Filter), or the Waveshaper's sections, as two rows need about 185 px of body: shorter, one row. */
-@container (height < 186px) {
-  .clipper-panel .panel-sections, .filter-panel .panel-sections, .waveshaper-panel .panel-sections { flex-direction: row; gap: var(--space-6); }
-}
+/* Filter: the picture between Drive and FM, held anywhere; its point has both values beside it. */
+.filter-panel { gap: var(--space-3); }
+/* Its choices stay on one row, which is what it can't be narrower than. */
+.filter-panel > .panel-main { min-width: max-content; }
+.filter-graph { position: relative; flex: 1; min-height: 0; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius); background: var(--lcd); cursor: crosshair; touch-action: none; }
+.filter-graph > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.plane-point { cursor: move; }
+.plane-now { position: absolute; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--mod-point); pointer-events: none; }
+.plane-values { display: flex; flex-direction: column; }
+.curve-point:is(.left, .right) > .plane-values { top: -5px; }
 /* Comb and Formant (VoiceFilterPanels.tsx): the response's picture, with the mode or the vowels over it, beside the
    controls in a column. The picture takes the card's spare width. */
 .response-panel { gap: var(--space-6); }
+/* One whose controls are faders and points in the picture. */
+.response-panel.picture-panel { gap: var(--space-3); }
+.picture-panel .response-main { min-width: max-content; }
+.picture-panel .response-display { min-width: 150px; box-sizing: border-box; }
+.picture-panel .response-display > svg { position: absolute; inset: 0; }
+.picture-panel .response-display:not(.plane) { cursor: default; }
+.plane { cursor: move; touch-action: none; }
+.picture-panel :is(.grip-column, .width-column) { width: auto; min-width: 28px; }
 .response-main { flex: 1 1 auto; min-width: 150px; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
 .response-main > :is(.segmented-knob, .knob) { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--space-3); width: auto; }
 .response-main > .segmented-knob .segmented-slot { margin: 0; }
-.response-vowels { flex: none; align-self: flex-start; }
-.response-vowels .segment { min-width: 24px; }
+/* The Formant's vowels up the side of its picture, at the height that plays them. */
+.response-vowel { position: absolute; left: 0; width: 18px; height: 16px; margin-top: -8px; padding: 0; border: 0; border-radius: var(--radius-s); background: none; font-size: var(--text-xs); line-height: 16px; color: var(--text-dim); cursor: pointer; }
+.response-vowel:hover { color: var(--text); background: var(--bg-raised); }
+.response-vowel.active { color: var(--accent-ink); font-weight: 600; }
 .response-display { flex: 1 1 0; min-height: 40px; position: relative; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; cursor: move; touch-action: none; }
 .response-display svg { display: block; width: 100%; height: 100%; }
 .response-grid { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -657,19 +727,28 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .response-fill { fill: var(--accent); fill-opacity: 0.12; stroke: none; }
 .response-curve { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .response-label { position: absolute; top: 2px; left: var(--space-2); font-family: var(--mono); font-size: var(--text-xs); color: var(--text-dim); pointer-events: none; }
-.response-sections { flex: none; gap: var(--space-3); }
 /* Resonators and String: a line for each partial, bright for what is left of it after a second. */
 .partial-struck { stroke: var(--accent); stroke-width: 1.5; stroke-opacity: 0.4; vector-effect: non-scaling-stroke; }
 .partial-later { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .partials-sections { flex: none; display: grid; grid-template-columns: auto auto; gap: var(--space-3) var(--space-5); align-content: start; }
 .mod-editor .partials-sections { grid-template-columns: auto; }
-.waveshaper-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-.waveshaper-shape { height: 22px; max-width: 100%; font-size: var(--text-xs); padding: 0 var(--space-1); }
-.waveshaper-curves { min-width: 72px; }
-.waveshaper-plot { position: relative; flex: 1 1 0; min-height: 0; }
-.waveshaper-plot .panel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; border: none; }
+/* Waveshaper: wide enough for its choices on one row. A drawn curve's plot is a square, as tall as the body leaves under the choices
+   as long as the card is wide enough, with the bias in a strip under it, and its symmetry and the ready-made curves beside it. */
+.waveshaper-panel .shaper-main { min-width: 176px; }
+.waveshaper-box, .waveshaper-plot { position: relative; flex: 1; min-height: 0; }
+.waveshaper-box { display: flex; flex-direction: column; }
+.shaper-main.drawn { display: grid; grid-template-columns: minmax(0, max(24px, calc(100cqh - 44px))) auto; align-content: start; justify-content: start; }
+/* No width of its own, so the row over both columns doesn't widen them. */
+.drawn > .shaper-header { grid-column: 1 / -1; width: 0; }
+.drawn > .waveshaper-box { padding-bottom: 18px; }
+.drawn .waveshaper-plot { flex: none; aspect-ratio: 1; }
 .curve-editor.waveshaper-editor { position: absolute; left: 0; top: 0; --curve: var(--accent); --curve-point: var(--text); --curve-width: 2; }
-.waveshaper-presets { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.waveshaper-presets { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+/* A tall body gives the square more under the choices than beside them. */
+@container (height > 220px) {
+  .shaper-main.drawn { grid-template-columns: minmax(0, calc(100cqh - 70px)); }
+  .waveshaper-presets { flex-direction: row; }
+}
 /* The Voice Instrument's voice lights (docs/ui-review-2026-12-14.md, 1.3): a dot per voice, lit while held, dim while
    releasing, red while choked or stolen. */
 .voice-lights { display: flex; flex-wrap: wrap; gap: 3px; max-width: 120px; padding: 2px 0; }

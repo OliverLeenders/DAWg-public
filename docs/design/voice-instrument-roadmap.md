@@ -325,12 +325,14 @@ and a port, which need no migration: a missing parameter takes its default.
    **S.** *Built* (`dawg.comb`): **Pitch** in semitones from C4 as the oscillator's, **Fine**, **Amount** (−100 to
    100 %; up to ±99 % fed back), **Damping** (a one-pole low-pass in the loop, so high harmonics die first), **Mix**.
    The line is read with 4-point Hermite interpolation, down to 20 Hz; peaks (feedback) or the sum (feed-forward) are
-   normalised to the input's level.
+   normalised to the input's level. In the panel one point on the response is Pitch sideways and Amount up and down, Fine
+   is a point along the foot, and Damping and Mix are faders.
 3. **(E3) Formant:** a vowel morph (A, E, I, O, U) through parallel band-passes, with **Vowel** and **Shift**, both
    modulatable. **M.** *Built* (`dawg.formant`): five band-passes at the bass voice's formants from the Csound
    manual's table, **Vowel** 0–100 % across A, E, I, O and U (frequencies interpolated on a log scale, levels in dB),
-   **Shift** ±12 semitones, **Mix**. 18 dB of make-up brings a saw through A back to about its own level. The panel
-   names the nearest vowel.
+   **Shift** ±12 semitones, **Mix**. 18 dB of make-up brings a saw through A back to about its own level. In the
+   panel one point is Shift sideways and Vowel up and down, with the five vowels to click up the side at the height that
+   plays them; Mix is a fader.
 
 ## 4. Why this order
 

@@ -14,6 +14,8 @@ export function ValueText({
   className = '',
   title,
   hint,
+  start = null,
+  onDone,
 }: {
   /** The value as shown, with its unit. The field starts with it. */
   text: string;
@@ -26,15 +28,23 @@ export function ValueText({
   /** A note beside the value, for its tooltip and under the field while typing: a frequency's nearest note (DS17).
       Given what was typed so far, read as a value, or null where it isn't one yet. */
   hint?: (typed: number | null) => string | undefined;
+  /** Opens the field from outside, with this in it: what was typed on the control the value belongs to, or '' for the value as
+      it is. `onDone` is told when the field closes. */
+  start?: string | null;
+  onDone?: () => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [clicked, setEditing] = useState(false);
+  const editing = clicked || start !== null;
   const [typed, setTyped] = useState<string | null>(null);
   const cancelled = useRef(false);
 
   if (editing) {
     const commit = (typed: string) => {
       setEditing(false);
-      if (cancelled.current) return;
+      onDone?.();
+      const dropped = cancelled.current;
+      cancelled.current = false;
+      if (dropped) return;
       const value = parse(typed);
       if (value !== null) onSet(value, newGestureId());
     };
@@ -43,11 +53,11 @@ export function ValueText({
       <input
         className={`value-text editing ${className}`}
         autoFocus
-        defaultValue={text}
+        defaultValue={start || text}
         aria-label={title ?? 'Value'}
         aria-description={note}
         onChange={(e) => setTyped(e.currentTarget.value)}
-        onFocus={(e) => e.currentTarget.select()}
+        onFocus={(e) => (start ? e.currentTarget.setSelectionRange(start.length, start.length) : e.currentTarget.select())}
         onBlur={(e) => commit(e.currentTarget.value)}
         onKeyDown={(e) => {
           e.stopPropagation(); // keys typed here aren't shortcuts

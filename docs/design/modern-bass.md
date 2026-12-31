@@ -94,9 +94,10 @@ picture, which is 426 px wide, and Depth is the only knob. From left to right, a
 * **Output,** a fader with the level that goes out.
 * **Depth,** and **Time** as a picture of what a loud note of 150 ms does to the gain. It drags sideways: further is slower.
 
-A name gives way to the value while it is pointed at, and the value can be typed into. Every one of them does what a knob does: Shift, a
+A name gives way to the value while it is pointed at, and a number can be typed in, after a click on the value or on the control itself. Every one of them does what a knob does: Shift, a
 double-click to reset, modulation dropped on it and shown on it, Alt-drag, MIDI learn, automation, links and Map mode. That is in
-`ui/src/dock/Grip.tsx`, for other panels to use; the upright slider (`ParamSlider.tsx`) is built on it too.
+`ui/src/dock/Grip.tsx`, for other panels to use, with the faders in `Fader.tsx` and the lines over a spectrum in
+`SpectrumEdge.tsx`; the upright slider (`ParamSlider.tsx`) is built on it too.
 
 ## 4. The steps to come
 
@@ -143,7 +144,9 @@ double-click to reset, modulation dropped on it and shown on it, Alt-drag, MIDI 
   * **The feedback leaves out the lowest and highest sounds** and holds the rest below four times full scale. Without that, a Shift of 100 Hz with
     all the Feedback rang for ever: at both ends of the spectrum the all-passes aren't a quarter of a cycle apart, and the shift adds level.
   * **Cost:** two thirds of an OTT.
-  * The panel shows a note's overtones and where each goes, on a linear axis; a drag across is Shift, up is Spread. Six presets.
+  * The panel shows a note's overtones and where each goes, on a linear axis. Shift is a point on the overtone at the middle, which follows the
+    pointer along that axis, and Fine a point along the foot. Spread is a column that opens from its middle, as a Width is, and Feedback and Mix
+    are faders. Six presets.
 * **(MB8) A synced LFO's Cycle** can be modulated, in whole steps, without the LFO losing its place in the bar. *Built 2026-12-29:*
   * **The LFO has modulation slots,** as the ADSR has; it had none before. So its Rate, Phase, Sustain, Delay and Fade can be modulated too.
     Cycle, Rate and Phase are followed at every sample.

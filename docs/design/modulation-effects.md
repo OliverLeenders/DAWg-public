@@ -113,7 +113,7 @@ are written with the Delay's soft limit (±4) so a feedback loop can't build up 
 **(X7) The Flanger.** One tap per channel on its delay line, with the same formula as the Chorus (X5) over shorter
 ranges: **Delay** 0.1–10 ms (default 2 ms), **Depth** 0–100 % (default 70 %). **Feedback** −95 % to +95 % (default
 50 %) feeds the tap back into the line: positive feedback sharpens the peaks between the notches, negative feedback
-moves them by half a comb spacing and gives the hollower sound. A linear sweep of the delay is the classic tape and
+moves them by half a comb spacing and gives the hollower sound (X15). A linear sweep of the delay is the classic tape and
 bucket-brigade shape: the notches race upwards as the delay nears its minimum (the "jet" at Depth 100 %).
 
 **(X8) Through-zero flanging.** A `throughZero` toggle (default off; whether v1 has it is question 1). Tape flanging
@@ -170,6 +170,16 @@ at phase 0 (as a fresh node), so reset equals fresh and the voice graph table in
 **(X14) Panel meters.** `panelMeters()` returns `{ phase }`, the left LFO's phase (0–1), so the panel can mark where
 the sweep is. Nothing else is needed: the sweep's curves are drawn from the parameters with the engine's formulas.
 
+**(X15) Negative feedback turns the delayed sound over** (2026-12-31; Flanger and Phaser). As first built, the wet signal kept
+its sign, and with Mix 50 % the output was `(1 + (1 − g) z) / (1 − g z) / 2` for a feedback `g` and a delayed sound `z`. For
+a negative `g` the loop's peaks then stand on the comb's notches and fill them: at −62 % the two cancel exactly and nothing
+is left of the effect, and at −70 %, the preset "Hollow", 3 dB between peak and notch were left of the 20 dB that +70 %
+has. With the wet signal turned over the peaks add to the dry sound again, so −g sounds as strong as +g with the notches moved
+by half their spacing, which X7 meant. The sign fades over 20 ms when Feedback crosses zero, on a drag or under modulation,
+and any setting below zero has it turned over in full, so no setting is left without the effect. Through zero, a negative
+Feedback cancels the two at the crossing. At Mix 100 % only the wet signal's polarity differs. The Chorus has no negative
+feedback.
+
 ### Parameters
 
 Chorus (`dawg.chorus`):
@@ -203,19 +213,29 @@ alike.
 `ui/src/dock/ModulationEffectPanels.tsx` (one panel component, exported for each of the three types) and
 `modulationEffects.ts` (the formulas, tested in `modulationEffects.test.ts`):
 
-* **Header row**: Sync (button), the Cycle select when synced, and the Shape as a segmented control; the Flanger
-  adds a "Through-zero" button.
-* **Graph**: the sweep over one LFO cycle, time to the right: the delay in ms (Chorus, Flanger) or the allpass
-  frequency on a log axis (Phaser), the left channel's curve in the accent colour and the right's dimmer, offset by
-  Spread, so Spread, Depth and Shape are visible at a glance; the Chorus draws each voice. A vertical line marks the
-  current phase from the meters. Through-zero draws the reference delay as a dashed line.
-* **Controls**: sections LFO (Rate or nothing when synced, Spread), and Delay (Delay, Depth, Voices) or Sweep (Stages,
-  Centre, Depth), and Output (Feedback, Mix). Voices and Stages are small segmented controls inside their section.
-* **Layout**: as the Clipper's: the graph in `panel-main` takes the width left beside `panel-sections` down to a
-  floor, its height the body's less the header, so the card's measured min-content width keeps the controls off it
-  at every dock height and card width.
-* **Card widths** (`deviceWidths.ts`): initial 560 px, minimum 440 px (the two-row layout measured 436 px in the
-  app); in a short dock the one-row layout is wider, and the card grows to its measured min-content width.
+* **No knobs** (redesigned 2026-12-31): the picture is the controls (`Grip.tsx`), as on the Delay. Each shows its value while
+  it is pointed at, a click on it and a number typed sets it, and it does the rest of what a knob does.
+* **Header row**: Sync (button), the cycle's select when synced, the Shape as a segmented control, and the Chorus's Voices (1 to
+  4), the Flanger's Through-zero or the Phaser's Stages.
+* **Graph**: the sweep over time, the left channel in its colour and the right in the other (`--tone-left`, `--tone-right`, as on
+  the Delay), offset by Spread, with a dot on each tap where the meters say the LFO is. The Chorus draws every voice, the first
+  brighter. Delays are on a linear axis in ms that fits the sweep in round steps and keeps still during a drag, unless the
+  sweep would leave it; the Phaser's allpass frequency is on a fixed log axis from 20 Hz to 20 kHz. On it:
+  * **Delay** or **Centre**: a point at the sweep's middle, where a cycle starts, dragged up and down. Through zero the sweep's
+    middle is the 5 ms reference (dashed), and the point stands as far above it as the sweep would go at Depth 100 %.
+  * **Depth**: a point at the left channel's top, dragged up and down.
+  * **Spread**: a point at the right channel's lowest, dragged sideways.
+  * **Rate**, or **Cycle** when synced: the line at the end of the first cycle, dragged sideways. The picture has no scale for
+    time: a cycle's width goes by the logarithm of its rate, from 97 % of the picture at 0.01 Hz to 15 % at 50 Hz, so
+    that a faster LFO's waves stand closer together. What comes after the first cycle is drawn fainter.
+* **Response** (Flanger and Phaser): what the sweep does to each side at this moment, from 18 dB to −36 dB, over the spectrum
+  that comes out (`effectResponseDb`, the engine's loop worked out for one frequency), so the notches move as they are heard and
+  Feedback and Mix show in their depth. From where the Flanger's notches are closer than 4 px it is fainter. The Chorus has
+  none: its notches are too close together to be told apart.
+* **Feedback** and **Mix**: faders at the far right, Feedback filled from its middle where it goes both ways.
+* **Layout**: the graph and the response share the width that is left, 1.6 to 1. The graph is no narrower than its header or
+  220 px, and the response no narrower than 130 px; both take the body's height.
+* **Card widths** (`deviceWidths.ts`): the Chorus 420 px, at least 380; the Flanger and the Phaser 580 px, at least 480.
 * **Presets** (`presets.ts`): Chorus "Subtle" (defaults), "Wide" (Spread 180°, 3 voices), "Vibrato" (Mix 100 %,
   Spread 0°, Depth 40 %, Rate 5 Hz, 1 voice), "Resonant" (Feedback 60 %, Delay 8 ms); Flanger "Classic"
   (defaults), "Jet" (Depth 100 %, Feedback 85 %, Rate 0.1 Hz), "Hollow" (Feedback −70 %), "Tape" (Through-zero,
@@ -331,7 +351,7 @@ The questions as asked:
   in the song (all three, 45°, 90° and 180°), block-size independence (bit-identical free, within 1e-5 synced), bounded
   output under every feedback extreme for 10 s, no allocation (Debug only), delays and comb notches at Depth 0,
   through-zero latency and exact delayed output at the crossing, the Phaser's analytic notch frequencies, click-free
-  control changes, Mix 0 and bypass, the phase meter. Reset equals fresh is in the table in ModulationTests.cpp.
+  control changes, negative feedback as strong as positive (X15), Mix 0 and bypass, the phase meter. Reset equals fresh is in the table in ModulationTests.cpp.
 * **Checked in the running app** (a separate dev instance, 2026-11-08): the three nodes inserted on a track, each card
   at dock heights of 140, 180, 220, 300 and 520 px with card widths asked for of 300, 560 and 1200 px: no control over
   the graph or outside the body, and no scrolling; synced (the Cycle select) and through-zero (the dashed reference)

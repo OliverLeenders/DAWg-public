@@ -202,6 +202,11 @@ Mix; a second Mix blends in the Dry port, silent at first; exposed: both crossov
 makeup, and Dry) and **Mid/Side** (a split straight into a merge, the merge's gains exposed). The dock's generic panel
 shows the Band Split's parameters, Phase's *Linear* included, which runs as *Minimum* until it is built.
 
+The Band Split's own dock panel (`ui/src/dock/SplitPanels.tsx`) draws each band's response in its port's colour, with its name and an **S**
+that solos it. The crossovers are lines over the picture to drag, which push each other along as the graph card's do, and which take a number, a
+modulation source or a controller as a knob would. The count and the Phase are menus above. There is no spectrum behind the bands: a node's analyser
+hears its first output, which here is only the Low band.
+
 **(SP9) In the device strip, only inside components.** A node with several outputs can't sit in the linear device chain,
 so the strip offers the splits only inside components; in the graph they can go anywhere.
 

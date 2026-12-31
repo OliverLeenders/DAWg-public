@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, type GraphNode, type NodeTypeInfo } from '../bridge/protocol';
-import { CROSSOVER_GAP, frequencyToPosition, orderCrossovers, positionToFrequency, splitInfo } from './splits';
+import { bandLevel, CROSSOVER_GAP, frequencyToPosition, orderCrossovers, playedCrossovers, positionToFrequency, splitInfo } from './splits';
 
 const audio = (name: string, channels = 0) => ({ type: 'audio' as const, name, channels });
 const node = (type: string, extra: Partial<GraphNode> = {}): GraphNode => ({ id: 1, type, x: 0, y: 0, params: {}, bypassed: false, ...extra }) as GraphNode;
@@ -53,5 +53,18 @@ describe('split nodes', () => {
     expect(frequencyToPosition(20)).toBeCloseTo(0);
     expect(frequencyToPosition(20000)).toBeCloseTo(1);
     expect(positionToFrequency(frequencyToPosition(1000))).toBeCloseTo(1000);
+  });
+
+  it('draws bands that meet at -6 dB and fall by 24 dB an octave', () => {
+    const crossovers = [200, 2500];
+    expect(bandLevel(crossovers, 0, 200)).toBeCloseTo(-6.02, 1);
+    expect(bandLevel(crossovers, 1, 200)).toBeCloseTo(-6.02, 1);
+    expect(bandLevel(crossovers, 2, 10000)).toBeCloseTo(0, 1);
+    expect(bandLevel(crossovers, 0, 1600) - bandLevel(crossovers, 0, 3200)).toBeCloseTo(24, 0);
+  });
+
+  it('knows that the engine plays crossovers in order, however they are set', () => {
+    expect(playedCrossovers([200, 2500])).toEqual([200, 2500]);
+    expect(playedCrossovers([1000, 500])).toEqual([1000, 1000 * CROSSOVER_GAP]);
   });
 });

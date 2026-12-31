@@ -168,13 +168,15 @@ exactly as the Saturator does.
 stays visible for at least a panel frame) in an atomic, as the Limiter keeps its reduction. Measured on the driven
 input at the shaper's rate, before ADAA, so it reads the same at every oversampling choice.
 
-**(C10) Panel.** Like the Saturator's: the static transfer curve, output over input with the input axis −1..1 (before
-Drive, so Drive moves the knee inwards) and the output axis −1..1, the ceiling drawn as dashed lines at
-`±ceiling · output`, and a diagonal for reference. Beside the curve, a vertical meter of `over` (0 to 12 dB) with a
-readout ("Clip 2.4 dB", or "—" when nothing clips) that lights in the accent colour while clipping. Oversampling is a
-segmented control above, as on the Saturator; Drive, Ceiling and Knee are the Clip section's knobs, Output and Mix the
-Output section's. `effectResponse` gets `dawg.clipper` with 201 points. A dot marks the input level on the curve, as
-on the Compressor and the Saturator (`input` in the meters, beside `over`).
+**(C10) Panel.** Like the Saturator's, from left to right as the signal goes and without knobs (`Grip`,
+design-system.md): Drive as a fader with the level that comes in; the static transfer curve, output over input with both
+axes −1..1 (before Drive, so Drive moves the knee inwards) and a diagonal for reference; and Out and Mix as faders. The
+Ceiling is a line across the curve, dragged up and down, with a dashed one at its negative. The Knee is a point where the
+curve begins to bend, dragged sideways away from the ceiling's corner. The curve is drawn without Output and Mix, so
+neither moves it. Beside it, a vertical meter of `over` (0 to 12 dB) shows how much is clipped off, with the number in
+its tooltip. Oversampling stands over the curve, as on the Saturator. `effectResponse` gets `dawg.clipper` with 201
+points. A dot marks the input level on the curve, as on the Compressor and the Saturator (`input` in the meters, beside
+`over`).
 
 ## 4. Presets
 
@@ -250,9 +252,9 @@ Factory presets in `ui/src/dock/presets.ts`, as the Saturator has: "Transparent 
   | for comparison, 2x / 4x with no correction | −36.5 / −70.5 dB | −37.3 / −76.4 dB |
 
 * The oversampling filters' gain at DC is 0.9998, so a constant input comes out 0.02 % low when oversampled.
-* Panel (ui/src/dock/ClipperPanel.tsx): the curve in a square plot as on the Saturator, the ceiling as dashed lines
-  (accent-coloured while clipping), and a meter of `over` to the plot's right with 3, 6 and 9 dB ticks, plus the
-  readout. The canvas fills the column beside the knobs (an aspect ratio let it grow under them in a tall dock); the plot and meter are drawn in its top left with their own borders. Its default width in the device strip is 440 px (minimum 380).
+* Panel (ui/src/dock/ClipperPanel.tsx): laid out as in C10, on the parts the Saturator's shares (`Fader`, `CurvePoint`,
+  `Grip`). `clipped()` places the knee's point on the curve with the engine's formula. The card is 340 px wide by default
+  (minimum 260).
 * Presets: the five of section 4, in ui/src/dock/presets.ts.
 * Tests: tests/ClipperTests.cpp, with tests/EffectTestUtils.h, which now holds the FFT and runner helpers the
   Saturator's tests had. Also the Clipper in the registry test (NodeGraphTests.cpp) and the reset-equals-fresh table

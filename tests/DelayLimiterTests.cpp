@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <map>
+#include <tuple>
 
 using namespace dawg;
 using namespace dawg::test;
@@ -197,6 +198,66 @@ TEST_CASE ("ping-pong enters left and crosses sides", "[delay][dsp]")
     CHECK (peak (out.right, 9500, 9700) > 0.1f);
     CHECK (peak (out.left, 9500, 9700) < 1.0e-3f);
     CHECK (peak (out.left, 14300, 14500) > 0.05f);
+}
+
+TEST_CASE ("Width brings echoes that differ from side to side together", "[delay][dsp]")
+{
+    const auto run = [] (float link, float pingPong, float width)
+    {
+        auto values = plainDelay;
+        values["timeR"] = 150.0f;
+        values["link"] = link;
+        values["pingPong"] = pingPong;
+        values["width"] = width;
+        Effect delay (nodetype::delay, values);
+        const std::vector<float> silent (24000);
+        return delay.run (impulse (24000), silent);
+    };
+
+    const auto apart = [] (const Stereo& out)
+    {
+        float largest = 0.0f;
+
+        for (size_t i = 100; i < out.left.size(); ++i)
+            largest = std::max (largest, std::abs (out.left[i] - out.right[i]));
+
+        return largest;
+    };
+
+    // Ping-pong: the first echo is all left at 100 %, a quarter of it comes out right at 50 %, and at 0 % it is in the middle.
+    const auto wide = run (1.0f, 1.0f, 100.0f);
+    const auto half = run (1.0f, 1.0f, 50.0f);
+    const auto mono = run (1.0f, 1.0f, 0.0f);
+    const auto first = peak (wide.left, 4700, 4900);
+    CHECK (first > 0.3f);
+    CHECK (peak (wide.right, 4700, 4900) < 1.0e-3f);
+    CHECK_THAT (peak (half.left, 4700, 4900), WithinAbs (0.75 * first, 1.0e-4));
+    CHECK_THAT (peak (half.right, 4700, 4900), WithinAbs (0.25 * first, 1.0e-4));
+    CHECK_THAT (peak (mono.left, 4700, 4900), WithinAbs (0.5 * first, 1.0e-4));
+    CHECK (apart (mono) < 1.0e-6f);
+
+    // The same for sides with times of their own.
+    CHECK (apart (run (0.0f, 0.0f, 100.0f)) > 0.3f);
+    CHECK (apart (run (0.0f, 0.0f, 0.0f)) < 1.0e-6f);
+
+    // Echoes that keep to the sound's own sides have no width to change.
+    const auto linked = run (1.0f, 0.0f, 100.0f);
+    const auto same = run (1.0f, 0.0f, 0.0f);
+    CHECK (linked.left == same.left);
+    CHECK (linked.right == same.right);
+}
+
+TEST_CASE ("moving Width doesn't click", "[delay][dsp]")
+{
+    auto values = plainDelay;
+    values["pingPong"] = 1.0f;
+    Effect delay (nodetype::delay, values);
+    std::ignore = delay.run (sine (100.0, 0.5, 24000));
+    const std::vector<float> silent (4000);
+    const auto before = delay.run (silent);
+    delay.set ({ { "width", 0.0f } });
+    const auto after = delay.run (silent);
+    CHECK (std::abs (after.left.front() - before.left.back()) < 0.02f);
 }
 
 TEST_CASE ("the filters thin the echoes", "[delay][dsp]")

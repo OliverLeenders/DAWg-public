@@ -1887,7 +1887,7 @@ private:
 constexpr float dottedEighth = 12.0f; // "1/8.", in lfoCycleChoices
 constexpr float toggleThreshold = 0.5f;
 
-constexpr std::array<ParamInfo, 11> delayParams { {
+constexpr std::array<ParamInfo, 12> delayParams { {
     { "sync", "Tempo sync", 0.0f, 1.0f, 1.0f, ParamKind::toggle },
     { "link", "Link", 0.0f, 1.0f, 1.0f, ParamKind::toggle },
     { "pingPong", "Ping-pong", 0.0f, 1.0f, 0.0f, ParamKind::toggle },
@@ -1901,6 +1901,7 @@ constexpr std::array<ParamInfo, 11> delayParams { {
     { "lowCut", "Low cut", 20.0f, 2000.0f, 20.0f, ParamKind::continuous, "Hz", 200.0f },
     { "highCut", "High cut", 500.0f, 20000.0f, 12000.0f, ParamKind::continuous, "Hz", 4000.0f },
     { "mix", "Wet", 0.0f, 100.0f, 30.0f, ParamKind::continuous, "%" },
+    { "width", "Width", 0.0f, 100.0f, 100.0f, ParamKind::continuous, "%" },
 } };
 
 const NodeDescriptor delayDescriptor { nodetype::delay, "Delay", adaptiveModPorts,    stereoPort,
@@ -2225,6 +2226,7 @@ public:
         m_glide = 1.0 - std::exp (-1.0 / (glideSeconds * spec.sampleRate));
         m_feedback.reset (spec.sampleRate, smoothingSeconds);
         m_mix.reset (spec.sampleRate, smoothingSeconds);
+        m_crossed.reset (spec.sampleRate, smoothingSeconds);
         reset();
     }
 
@@ -2241,6 +2243,7 @@ public:
         m_snap = true;
         m_feedback.setCurrentAndTargetValue (param (7) / 100.0f);
         m_mix.setCurrentAndTargetValue (param (10) / 100.0f);
+        m_crossed.setCurrentAndTargetValue (crossedShare (param (11)));
     }
 
 private:
@@ -2261,6 +2264,14 @@ private:
     [[nodiscard]] float value (const ProcessContext& context, size_t index) const noexcept
     {
         return blockValue (context, index, delayParams[index], param (index));
+    }
+
+    // How much of each side's echoes comes out of the other side, at a Width in percent. Only echoes that differ from side to
+    // side have a width: those that cross in ping-pong, or have a time of their own.
+    [[nodiscard]] float crossedShare (float width) const noexcept
+    {
+        const auto differ = param (2) >= toggleThreshold || param (1) < toggleThreshold;
+        return differ ? 0.5f - width / 200.0f : 0.0f;
     }
 
     // The delay of one side in samples, for this block's tempo.
@@ -2325,11 +2336,13 @@ private:
             static_cast<float> (1.0 - std::exp (-2.0 * pi * static_cast<double> (value (context, 8)) / m_sampleRate));
         m_feedback.setTargetValue (value (context, 7) / 100.0f);
         m_mix.setTargetValue (value (context, 10) / 100.0f);
+        m_crossed.setTargetValue (crossedShare (value (context, 11)));
 
         for (int s = 0; s < context.numSamples; ++s)
         {
             const auto feedback = m_feedback.getNextValue();
             const auto mix = m_mix.getNextValue();
+            const auto crossed = m_crossed.getNextValue();
             const std::array targets { left, right };
             std::array<float, 2> wet {};
 
@@ -2352,8 +2365,9 @@ private:
             for (size_t ch = 0; ch < 2; ++ch)
             {
                 m_channels[ch].line[static_cast<size_t> (m_write)] = std::clamp (written[ch], -writeLimit, writeLimit);
-                // The echoes' level: the dry sound always passes at full (an insert's Wet, not a crossfade).
-                out[ch][s] = dry[ch] + wet[ch] * mix;
+                // The echoes' level: the dry sound always passes at full (an insert's Wet, not a crossfade). Width comes after
+                // the loop, so it doesn't change how the echoes go round.
+                out[ch][s] = dry[ch] + (wet[ch] * (1.0f - crossed) + wet[1 - ch] * crossed) * mix;
             }
 
             m_write = (m_write + 1) % m_size;
@@ -2370,6 +2384,7 @@ private:
     std::array<Channel, 2> m_channels;
     juce::SmoothedValue<float> m_feedback { 0.35f };
     juce::SmoothedValue<float> m_mix { 0.3f };
+    juce::SmoothedValue<float> m_crossed { 0.0f };
 };
 
 // A lookahead gain stage: a stereo delay of window - 1 samples, and the moving average over the window of the sliding
@@ -5638,6 +5653,18 @@ protected:
         m_phaseMeter.store (0.0f);
     }
 
+    // The delayed sound's sign in the mix, faded over 20 ms when Feedback crosses zero (X15): turned over with a negative
+    // Feedback, whose peaks then stand where the dry sound adds to them.
+    [[nodiscard]] float followPolarity (float feedback) noexcept
+    {
+        const auto step = 2.0f * m_fadeStep;
+        m_polarity = feedback < 0.0f ? std::max (-1.0f, m_polarity - step) : std::min (1.0f, m_polarity + step);
+        return m_polarity;
+    }
+
+    // The sign at once, after a reset.
+    void setPolarityNow (float feedback) noexcept { m_polarity = feedback < 0.0f ? -1.0f : 1.0f; }
+
     // Fills the parameters' values and the LFO's increments and song-position targets for this block.
     void beginBlock (const ProcessContext& context) noexcept
     {
@@ -5717,6 +5744,7 @@ private:
     std::vector<double> m_increments;
     std::vector<double> m_targets;
     float m_modulationCoefficient = 1.0f;
+    float m_polarity = 1.0f;
     std::atomic<float> m_phaseMeter { 0.0f };
 };
 
@@ -5875,6 +5903,7 @@ public:
             line.reset();
 
         m_active = m_throughZero.load();
+        setPolarityNow (param (7));
     }
 
     // The reference while through-zero was on when the graph was last compiled (X8).
@@ -5911,6 +5940,7 @@ private:
             const auto depth = static_cast<double> (depths[s]) / 100.0;
             const auto feedback = feedbacks[s] / 100.0f;
             const auto mix = mixes[s] / 100.0f;
+            const auto polarity = followPolarity (feedback);
             const auto amplitude = std::min (delay * depth, reference - modfx::DelayLine::minDelay);
 
             for (size_t ch = 0; ch < 2; ++ch)
@@ -5921,7 +5951,7 @@ private:
                 const auto wet = line.read (tap);
                 const auto dry = m_active ? line.read (reference) : in[ch][s];
                 line.write (in[ch][s] + feedback * wet);
-                out[ch][s] = dry + (wet - dry) * mix;
+                out[ch][s] = dry + (polarity * wet - dry) * mix;
             }
         }
 
@@ -5958,6 +5988,7 @@ public:
         m_stages = stages();
         m_previousStages = m_stages;
         m_stageFade = 1.0f;
+        setPolarityNow (param (8));
     }
 
     // The allpass frequency for a centre, a depth in % and an LFO value, clamped (X10); the panel uses the same.
@@ -6008,6 +6039,7 @@ private:
             const auto spread = advance (s);
             const auto feedback = feedbacks[s] / 100.0f;
             const auto mix = mixes[s] / 100.0f;
+            const auto polarity = followPolarity (feedback);
 
             for (size_t ch = 0; ch < 2; ++ch)
             {
@@ -6034,7 +6066,7 @@ private:
 
                 const auto wet = m_stageFade < 1.0f ? previous + (tapped - previous) * m_stageFade : tapped;
                 channel.last = std::clamp (wet, -modfx::DelayLine::writeLimit, modfx::DelayLine::writeLimit);
-                out[ch][s] = dry + (wet - dry) * mix;
+                out[ch][s] = dry + (polarity * wet - dry) * mix;
             }
 
             if (m_stageFade < 1.0f)

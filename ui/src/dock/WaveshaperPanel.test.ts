@@ -139,10 +139,10 @@ describe('the waveshaper panel', () => {
   });
 
   it('keeps the plot at least 120 px wide at the card minimum', () => {
-    // The card's padding, the gap to the knob column, and the knob column: three knobs of 58 px with 4 px gaps.
+    // The card's padding, the four faders of 28 px, and the 6 px gaps between them and the plot.
     const { min } = deviceWidth(NODE_TYPES.waveshaper, 0);
-    const knobs = 3 * 58 + 2 * 4;
-    expect(min - 24 - 16 - knobs).toBeGreaterThanOrEqual(120);
+    const faders = 4 * 28 + 4 * 6;
+    expect(min - 24 - faders).toBeGreaterThanOrEqual(120);
   });
 
   it('has factory presets, one with a drawn curve', () => {

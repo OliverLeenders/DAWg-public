@@ -27,9 +27,16 @@ export function gateCloseDb(thresholdDb: number, hysteresisDb: number): number {
   return thresholdDb - Math.max(0, hysteresisDb);
 }
 
-/** The ratio that puts the Expander's curve through (levelDb, outputDb), below the threshold and outside the knee. */
-export function expanderRatioThrough(levelDb: number, outputDb: number, thresholdDb: number): number {
-  const under = levelDb - thresholdDb;
-  if (under >= 0) return 1;
-  return 1 + (outputDb - levelDb) / under;
+/** What the sidechain's filters leave of a frequency, in dB: two poles each (Butterworth), and null for one that is off. */
+export function keyFilterDb(hz: number, highPass: number | null, lowPass: number | null): number {
+  const high = highPass === null ? 0 : (highPass / hz) ** 4;
+  const low = lowPass === null ? 0 : (hz / lowPass) ** 4;
+  return -10 * Math.log10((1 + high) * (1 + low));
 }
+
+/** Where the compressor's ratio is taken hold of on its curve: 3 dB in, so it has some way to go at any threshold. */
+export const RATIO_AT_DB = 3;
+
+/** How far a compressor's ratio is between 1:1 and `most`, as the output goes: evenly in dB, and back. */
+export const ratioToShare = (ratio: number, most: number) => (1 - 1 / ratio) / (1 - 1 / most);
+export const shareToRatio = (share: number, most: number) => 1 / (1 - share * (1 - 1 / most));

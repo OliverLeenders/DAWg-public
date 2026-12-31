@@ -1,57 +1,66 @@
 import { useLayoutEffect } from 'react';
-import { Segmented } from '../ui/controls';
-import { font, readTheme } from '../canvas/theme';
+import { readTheme } from '../canvas/theme';
 import { useCanvas } from '../canvas/useCanvas';
-import { formatParam } from '../graph/params';
-import { useNodeAnalysis, useNodeDrag, useResponse } from './analysis';
-import { Knob } from './Knob';
-import { ParamSlider } from './ParamSlider';
-import { Section } from './Section';
-import { outputRange } from './SaturatorPanel';
-import type { PanelProps } from './panels';
+import { useNodeAnalysis, useResponse } from './analysis';
+import { CurvePoint } from './CurvePoint';
+import { Fader, FADER, levelDb } from './Fader';
+import { useGrip, type Travel } from './Grip';
+import { LevelLine } from './LevelLine';
 import { drawLevelDot, shaperDot } from './panelDraw';
+import { OVERSAMPLING, ParamChoice } from './ParamButtons';
+import type { PanelProps } from './panels';
 
-// The clipper's panel (docs/design/clipper.md, C10): the static transfer curve, output over input from -1 to 1 (before
-// Drive, so Drive moves the knee inwards), with the ceiling as dashed lines; beside it a meter of how far the input
-// goes above the ceiling, and a dot for the input level on the curve, as on the compressor; the ceiling itself is an
-// upright slider beside them, its value in the readout below. Oversampling is a segmented control above, as on the
-// saturator.
+// The clipper's panel (docs/design/clipper.md, C10), laid out like the saturator's: Drive as a fader with the level that comes
+// in; the static transfer curve, output over input from -1 to 1 (before Drive, so Drive moves the knee inwards), whose
+// ceiling is a line to drag up and down and whose knee a point where the curve begins to bend, dragged sideways (Grip.tsx);
+// a meter of how much is clipped off; and Out and Mix as faders. The curve is the clipping alone, so neither of those two
+// moves it. A dot marks the input level on the curve, as on the compressor.
 
-/** The meter's range: how far above the ceiling it shows, in dB. */
+/** The meter's range: how much clipped off it shows, in dB. */
 export const METER_RANGE_DB = 12;
-const METER_WIDTH = 10;
-const METER_GAP = 6;
-/** The room kept right of the meter for the Ceiling slider. */
-const SLIDER_ROOM = 12 + METER_GAP;
 
-/** The plot's side: a square as tall as the canvas, or narrower if the canvas is, with the meter and slider beside it. */
-const plotSide = (width: number, height: number) => Math.max(0, Math.min(width - METER_WIDTH - METER_GAP - SLIDER_ROOM, height));
+const DECIBELS: Travel = { ...FADER, snap: (db) => Math.round(db * 10) / 10 };
+const WHOLE: Travel = { ...FADER, snap: Math.round };
+const plotOf = (held: HTMLElement) => held.closest('.shaper-plot')!.getBoundingClientRect();
+const percent = (share: number) => `${share * 100}%`;
+
+/** The ceiling goes up and down with its level, over the upper half of the plot. */
+const CEILING: Travel = {
+  axis: 'y',
+  pixels: (held) => plotOf(held).height / 2,
+  toShare: ceilingLevel,
+  fromShare: (share) => 20 * Math.log10(Math.max(1e-3, share)),
+  snap: (db) => Math.round(db * 10) / 10,
+};
 
 export function ClipperPanel({ track, node, info }: PanelProps) {
   const canvas = useCanvas();
-  const edit = useNodeDrag(track.id, node.id, node.params);
-  const analysis = useNodeAnalysis(track.id, node.id);
-  const meters = analysis?.meters as { over?: number; input?: number } | null | undefined;
+  const meters = useNodeAnalysis(track.id, node.id)?.meters as { over?: number; input?: number } | null | undefined;
   const over = meters?.over ?? 0;
   const param = (id: string) => info.params.find((p) => p.id === id)!;
-  const value = (id: string) => edit.values[id] ?? param(id).default;
-  const params = Object.fromEntries(info.params.map((p) => [p.id, value(p.id)]));
-  const curve = useResponse(node.type, params);
-  const ceiling = ceilingLevel(value('ceiling'), value('output'));
-  const side = plotSide(canvas.size.width, canvas.size.height);
+  const drive = useGrip(track, node, param('drive'), DECIBELS);
+  const ceilingGrip = useGrip(track, node, param('ceiling'), CEILING);
+  const ceiling = ceilingLevel(ceilingGrip.value);
+  // The input that reaches the ceiling, where the hard clip's corner is; with little drive it is beyond the plot.
+  const corner = Math.min(1, ceiling / ceilingLevel(drive.value));
+  const knee = useGrip(track, node, param('knee'), {
+    axis: 'x',
+    pixels: (held) => -Math.max(40, (corner * plotOf(held).width) / 2),
+    snap: Math.round,
+  });
+  const output = useGrip(track, node, param('output'), DECIBELS);
+  const mix = useGrip(track, node, param('mix'), WHOLE);
+  const curve = useResponse(node.type, { drive: drive.value, ceiling: ceilingGrip.value, knee: knee.value, output: 0, mix: 100 });
 
   useLayoutEffect(() => {
     const ctx = canvas.context();
-    if (!ctx || canvas.size.width < 16 + METER_WIDTH + METER_GAP + SLIDER_ROOM || canvas.size.height < 16) return;
+    if (!ctx || canvas.size.width < 16 || canvas.size.height < 16) return;
     const theme = readTheme();
-    const s = plotSide(canvas.size.width, canvas.size.height);
-    const range = Math.max(1, curve ? outputRange(curve.y) : 1);
-    const toX = (x: number) => ((x + 1) / 2) * s;
-    const toY = (y: number) => s - ((y / range + 1) / 2) * s;
-    // The canvas fills the panel's column; the plot and the meter sit in its top left, each with its own border.
-    ctx.clearRect(0, 0, canvas.size.width, canvas.size.height);
+    const { width, height } = canvas.size;
+    const toX = (x: number) => ((x + 1) / 2) * width;
+    const toY = (y: number) => height - ((y + 1) / 2) * height;
     ctx.fillStyle = theme.bg;
-    ctx.fillRect(0, 0, s, s);
+    ctx.fillRect(0, 0, width, height);
 
     ctx.lineWidth = 1;
     ctx.strokeStyle = theme.border;
@@ -59,20 +68,16 @@ export function ClipperPanel({ track, node, info }: PanelProps) {
       ctx.globalAlpha = v === 0 ? 1 : 0.45;
       ctx.beginPath();
       ctx.moveTo(Math.round(toX(v)) + 0.5, 0);
-      ctx.lineTo(Math.round(toX(v)) + 0.5, s);
-      ctx.moveTo(0, Math.round(toY(v * range)) + 0.5);
-      ctx.lineTo(s, Math.round(toY(v * range)) + 0.5);
+      ctx.lineTo(Math.round(toX(v)) + 0.5, height);
+      ctx.moveTo(0, Math.round(toY(v)) + 0.5);
+      ctx.lineTo(width, Math.round(toY(v)) + 0.5);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    ctx.fillStyle = theme.textDim;
-    ctx.font = font(theme, 'xs');
-    ctx.fillText('in', s - 14, s - 6);
-    if (range > 1) ctx.fillText(`out ±${range.toFixed(1)}`, 4, 12);
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, 0, s, s);
+    ctx.rect(0, 0, width, height);
     ctx.clip();
     // Unity for reference, the ceiling, then the curve.
     ctx.setLineDash([3, 3]);
@@ -85,7 +90,7 @@ export function ClipperPanel({ track, node, info }: PanelProps) {
     ctx.beginPath();
     for (const level of [ceiling, -ceiling]) {
       ctx.moveTo(0, Math.round(toY(level)) + 0.5);
-      ctx.lineTo(s, Math.round(toY(level)) + 0.5);
+      ctx.lineTo(width, Math.round(toY(level)) + 0.5);
     }
     ctx.stroke();
     ctx.setLineDash([]);
@@ -101,79 +106,59 @@ export function ClipperPanel({ track, node, info }: PanelProps) {
     const dot = shaperDot(curve, meters?.input);
     if (dot) drawLevelDot(ctx, theme, toX(dot.x), toY(dot.y));
     ctx.restore();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = theme.border;
-    ctx.strokeRect(0.5, 0.5, s - 1, s - 1);
-
-    // The meter: how far above the ceiling, filling from the bottom.
-    const meterX = s + METER_GAP;
-    ctx.fillStyle = theme.bg;
-    ctx.fillRect(meterX, 0, METER_WIDTH, s);
-    const filled = meterFraction(over) * s;
-    ctx.fillStyle = theme.accent;
-    ctx.fillRect(meterX, s - filled, METER_WIDTH, filled);
-    ctx.strokeStyle = theme.border;
-    ctx.beginPath();
-    for (const db of [3, 6, 9]) {
-      const y = Math.round(s - meterFraction(db) * s) + 0.5;
-      ctx.moveTo(meterX, y);
-      ctx.lineTo(meterX + METER_WIDTH, y);
-    }
-    ctx.stroke();
-    ctx.strokeRect(meterX + 0.5, 0.5, METER_WIDTH - 1, s - 1);
   });
 
-  const oversampling = param('oversampling');
+  // Where a level is in the plot, and where the curve begins to bend.
+  const down = (level: number) => `clamp(6px, ${percent((1 - level) / 2)}, calc(100% - 6px))`;
+  const bendAt = (value: number) => corner * (1 - value / 100);
+  const across = (input: number) => `clamp(6px, ${percent((1 + input) / 2)}, calc(100% - 6px))`;
+  const bend = bendAt(knee.value);
+  const bendLevel = clipped(bend * ceilingLevel(drive.value), ceiling, knee.value);
 
   return (
-    <div className="device-panel clipper-panel">
-      <div className="panel-main">
-        <Segmented
-          label="Oversampling: less aliasing and brighter highs, more latency and CPU"
-          options={oversampling.choices.map((label, i) => ({ value: i, label }))}
-          value={Math.round(value('oversampling'))}
-          onChange={(i) => {
-            edit.begin(['oversampling']);
-            edit.set({ oversampling: i });
-            edit.end();
-          }}
-        />
-        <div className="clipper-plot">
-          <canvas ref={canvas.ref} className="panel-canvas" />
-          {side > 0 && (
-            <ParamSlider
-              track={track}
-              node={node}
-              param={param('ceiling')}
-              className="wide"
-              style={{ left: side + METER_WIDTH + 2 * METER_GAP, height: side }}
+    <div className="device-panel shaper-panel dense-controls">
+      <Fader grip={drive} name="Drive" level={levelDb(meters?.input)} />
+      <div className="shaper-main">
+        <div className="shaper-header">
+          <ParamChoice track={track} node={node} param={param('oversampling')} label={OVERSAMPLING} />
+        </div>
+        <div className="shaper-plot">
+          <canvas ref={canvas.ref} />
+          <LevelLine grip={ceilingGrip} name="Ceiling" at={(db) => (1 - ceilingLevel(db)) / 2} />
+          {knee.swing && (
+            <span
+              className="grip-swing point-swing-across"
+              style={{ left: across(bendAt(knee.swing.high)), top: down(bendLevel), width: percent((corner * (knee.swing.high - knee.swing.low)) / 200) }}
             />
           )}
-        </div>
-        <div className="panel-readout">
-          <span title="How far the driven input goes above the ceiling">{overReadout(over)}</span>
-          <span>Ceiling {formatParam(param('ceiling'), value('ceiling'))}</span>
+          {knee.swing?.now !== undefined && <span className="grip-now point-now-across" style={{ left: across(bendAt(knee.swing.now)), top: down(bendLevel) }} />}
+          <CurvePoint grip={knee} name="Knee" style={{ left: across(bend), top: down(bendLevel) }} side={bend > 0.4 ? 'below-left' : 'below-right'} />
         </div>
       </div>
-      <div className="panel-sections">
-        <Section label="Clip">
-          {['drive', 'knee'].map((id) => (
-            <Knob key={id} track={track} node={node} param={param(id)} />
-          ))}
-        </Section>
-        <Section label="Output">
-          {['output', 'mix'].map((id) => (
-            <Knob key={id} track={track} node={node} param={param(id)} />
-          ))}
-        </Section>
+      <div className="gr-meter" title={overReadout(over)}>
+        <div className="gr-meter-track">
+          <div className="gr-meter-fill" style={{ height: percent(meterFraction(over)) }} />
+        </div>
+        <span>Clip</span>
       </div>
+      <Fader grip={output} name="Out" />
+      <Fader grip={mix} name="Mix" />
     </div>
   );
 }
 
-/** The output peak as a linear level: the ceiling scaled by Output (C5). */
-export function ceilingLevel(ceilingDb: number, outputDb: number): number {
-  return Math.pow(10, (ceilingDb + outputDb) / 20);
+/** The ceiling, or Drive's gain, as a linear level. */
+export function ceilingLevel(db: number): number {
+  return Math.pow(10, db / 20);
+}
+
+/** What the curve makes of a driven input of 0 or more, as the engine does (C3): a line, a quadratic knee, and the ceiling. */
+export function clipped(input: number, ceiling: number, kneePercent: number): number {
+  const width = (kneePercent / 100) * ceiling;
+  const from = ceiling - width;
+  if (input <= from) return input;
+  if (input < ceiling + width) return input - (input - from) ** 2 / (4 * width);
+  return ceiling;
 }
 
 /** How full the meter is, 0 to 1, for a clip amount in dB. */
@@ -181,7 +166,7 @@ export function meterFraction(overDb: number): number {
   return Math.min(1, Math.max(0, overDb / METER_RANGE_DB));
 }
 
-/** The readout under the meter: the clip amount, or a dash when nothing clips. */
+/** The meter's tooltip: the clip amount, or a dash when nothing clips. */
 export function overReadout(overDb: number): string {
   return overDb < 0.05 ? 'Clip —' : `Clip ${overDb.toFixed(1)} dB`;
 }

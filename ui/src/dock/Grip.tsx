@@ -23,12 +23,16 @@ export interface Travel {
   /** A value's share of the way, 0 to 1, and back. The parameter's own taper if not given. */
   toShare?: (value: number) => number;
   fromShare?: (share: number) => number;
+  /** The control goes both ways from its middle: what is pressed below it (or left of it) grows the other way. */
+  mirrored?: boolean;
   /** Where a dragged value lands, if it snaps to some. */
   snap?: (value: number) => number;
+  /** What else a drag to a value changes, sent with the drag's gesture so that it is the same undo step. */
+  along?: (value: number, gesture: string) => void;
 }
 
 /** A drag's start and where it is, as shares of the way (or a modulation depth on an Alt-drag). */
-type Drag = { at: number; share: number; fine: boolean; last: number; depth?: { link: SlotLink; gesture: string } };
+type Drag = { at: number; share: number; fine: boolean; last: number; way: 1 | -1; gesture: string; pixels?: number; depth?: SlotLink };
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
@@ -38,6 +42,8 @@ export function useGrip(track: Track, node: GraphNode, param: ParamDescriptor, t
   const marks = useLinkMarks(track.id, node.id, param.id);
   const drag = useRef<Drag | null>(null);
   const [held, setHeld] = useState(false);
+  // What has been typed on it, which opens its value's field (GripValue).
+  const [typed, setTyped] = useState<string | null>(null);
   const toShare = travel.toShare ?? ((value: number) => toPosition(param, value));
   const fromShare = travel.fromShare ?? ((share: number) => fromPosition(param, share));
   const at = (e: React.PointerEvent) => (travel.axis === 'x' ? e.clientX : -e.clientY);
@@ -51,6 +57,14 @@ export function useGrip(track: Track, node: GraphNode, param: ParamDescriptor, t
       },
     [link.swing, param],
   );
+
+  // Which way a press makes it grow.
+  const wayOf = (e: React.PointerEvent): 1 | -1 => {
+    if (!travel.mirrored) return 1;
+    const box = e.currentTarget.getBoundingClientRect();
+    const beyond = travel.axis === 'x' ? e.clientX - (box.left + box.width / 2) : box.top + box.height / 2 - e.clientY;
+    return beyond < 0 ? -1 : 1;
+  };
 
   const end = () => {
     const d = drag.current;
@@ -66,31 +80,38 @@ export function useGrip(track: Track, node: GraphNode, param: ParamDescriptor, t
       if (e.button !== 0) return;
       e.currentTarget.setPointerCapture(e.pointerId);
       setHeld(true);
+      const gesture = newGestureId();
       if (e.altKey && link.depthLink) {
         e.preventDefault();
         const depth = link.depthLink.slot.depth;
-        drag.current = { at: at(e), share: depth, fine: e.shiftKey, last: depth, depth: { link: link.depthLink, gesture: newGestureId() } };
+        drag.current = { at: at(e), share: depth, fine: e.shiftKey, last: depth, way: 1, gesture, depth: link.depthLink };
         return;
       }
       const share = toShare(edit.value);
-      drag.current = { at: at(e), share, fine: e.shiftKey, last: share };
-      edit.begin();
+      drag.current = { at: at(e), share, fine: e.shiftKey, last: share, way: wayOf(e), gesture };
+      edit.begin(gesture);
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       const d = drag.current;
       if (!d) return;
       // Pressing or letting go of Shift carries on from where it is.
       if (e.shiftKey !== d.fine) Object.assign(d, { at: at(e), share: d.last, fine: e.shiftKey });
-      const moved = (at(e) - d.at) / (d.fine ? 10 : 1);
       if (d.depth) {
+        const moved = (at(e) - d.at) / (d.fine ? 10 : 1);
         d.last = clamp(d.share + moved / DEPTH_PIXELS, -1, 1);
-        setDepth(track, d.depth.link, d.last, d.depth.gesture);
+        setDepth(track, d.depth, d.last, d.gesture);
         return;
       }
       const pixels = travel.pixels(e.currentTarget);
-      d.last = clamp(d.share + moved / (Math.abs(pixels) < 1 ? 1 : pixels), 0, 1);
+      // A picture that changed its scale under the drag carries on from where it is too.
+      if (d.pixels !== undefined && Math.abs(pixels - d.pixels) > 0.5) Object.assign(d, { at: at(e), share: d.last });
+      d.pixels = pixels;
+      const moved = (at(e) - d.at) / (d.fine ? 10 : 1);
+      d.last = clamp(d.share + (d.way * moved) / (Math.abs(pixels) < 1 ? 1 : pixels), 0, 1);
       const value = clamp(fromShare(d.last), param.min, param.max);
-      edit.drag(travel.snap ? travel.snap(value) : value);
+      const landed = travel.snap ? travel.snap(value) : value;
+      edit.drag(landed);
+      if (!edit.mapping && !edit.linking) travel.along?.(landed, d.gesture);
     },
     onPointerUp: end,
     onPointerCancel: end,
@@ -106,7 +127,7 @@ export function useGrip(track: Track, node: GraphNode, param: ParamDescriptor, t
           link.depthLink ? '; Alt+drag: modulation depth' : ''
         }${marks.title ? `\n${marks.title}` : ''}`;
 
-  return { track, node, param, edit, value: edit.value, link, marks, swing, held, title, handlers };
+  return { track, node, param, axis: travel.axis, edit, value: edit.value, link, marks, swing, held, title, handlers, typed, setTyped };
 }
 
 export type GripState = ReturnType<typeof useGrip>;
@@ -121,6 +142,13 @@ export function Grip({ grip, className, style, bodyClass, children, beside }: {
   beside?: ReactNode;
 }) {
   const { track, node, param, link, marks } = grip;
+  // A click gives it the focus, and a number typed then goes into its value's field; Enter opens the field as it is.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || !(e.key === 'Enter' || /^[-+.,\d]$/.test(e.key))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    grip.setTyped(e.key === 'Enter' ? '' : e.key);
+  };
   return (
     <div
       className={`grip nodrag nowheel ${grip.held ? 'held' : ''} ${link.classes} ${marks.classes} ${className ?? ''}`}
@@ -133,12 +161,14 @@ export function Grip({ grip, className, style, bodyClass, children, beside }: {
         <div
           className={bodyClass}
           role="slider"
+          tabIndex={0}
+          onKeyDown={onKeyDown}
           aria-label={param.name}
           aria-valuemin={param.min}
           aria-valuemax={param.max}
           aria-valuenow={grip.value}
           aria-valuetext={formatParam(param, grip.value)}
-          title={grip.title}
+          title={grip.edit.linking || grip.edit.mapping ? grip.title : `${grip.title}\nTo set a number, click it and type`}
           {...grip.handlers}
         >
           {children}
@@ -149,18 +179,21 @@ export function Grip({ grip, className, style, bodyClass, children, beside }: {
   );
 }
 
-/** A grip's value, to click and type into; `narrow` leaves out dB, for a place no wider than the number. */
-export function GripValue({ grip, className, narrow }: { grip: GripState; className?: string; narrow?: boolean }) {
+/** A grip's value, to click and type into; `narrow` leaves out dB and octaves, for a place no wider than the number, and `shown` stands for
+    the value where it has a name of its own, such as −∞ dB. */
+export function GripValue({ grip, className, narrow, shown }: { grip: GripState; className?: string; narrow?: boolean; shown?: string }) {
   const { param, value, edit } = grip;
-  const text = formatParam(param, value);
+  const text = shown ?? formatParam(param, value);
   return (
     <ValueText
       className={className}
-      text={narrow ? text.replace(/ dB$/, '') : text}
+      text={narrow ? text.replace(/ (dB|oct)$/, '') : text}
       title={param.name}
       parse={(typed) => parseParam(param, typed)}
       hint={paramHint(param, value)}
       onSet={(v) => edit.set(v)}
+      start={grip.typed}
+      onDone={() => grip.setTyped(null)}
     />
   );
 }

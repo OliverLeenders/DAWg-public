@@ -259,21 +259,25 @@ node is dry until its IR is ready, usually well under a second.
 * **Header row**: the IR's name ("Default room" for the generated one, or "Missing file" with a Locate button), a
   Load button that opens the dialog, a button back to the default room, and the reverb time readout. The graph and
   header are a drop target for files from the sound explorer, highlighted while a file is dragged over them.
-* **Graph**: the file's envelope in dB (72 dB below its peak to the peak) over the file's time, filled and dim. The
-  cut parts (before Start, after Start + Length) are shaded; over the kept part, the resulting envelope after Decay
-  and the fade, in the accent colour; Reverse mirrors it within the kept part. The axis is the file's own time, so
-  trimming never moves the picture; Pre-delay and Stretch show in their knobs and in the reverb time readout
-  ("RT 2.4 s", the decay time after Decay and Stretch). "Building…" before the first build, "The file is missing" for a
-  missing file.
-* **Controls**, in two rows of sections so none is out of view: Impulse (Start, Length, Decay, Stretch) and Space
-  (Pre-delay, Width); Shape (Reverse, Normalise), Tone (Low cut, High cut) and Output (Gain, Mix).
-* **Layout**: the graph takes the space left beside the controls and gives way in width down to a floor (160 px); the
-  controls never overlap it, because the panel's min-content width is the controls' width plus the graph's floor,
-  which the card measures (D5). The controls are in two rows; when the card's body is too short for two rows of knobs
-  (under 176 px, a dock of about 230 px or less), a container query on `.device-card-body` puts them in one row, and
-  the card grows to that row's width. The graph's height is the body's less the header, never a fixed aspect ratio,
-  so it can't grow under the controls.
-* Card width in `deviceWidths.ts`: default 760 px, minimum 640 px (the two-row layout's measured minimum).
+* **No knobs** (redesigned 2026-12-31): the picture is the controls (`Grip.tsx`), as on the Delay. Each shows its value while
+  it is pointed at, a click on it and a number typed sets it, and it does the rest of what a knob does.
+* **Graph**: the file's envelope in dB (from its peak to 72 dB below it), dim, and over it the envelope that Start, Length,
+  Decay and Reverse leave, in the accent colour. The time line starts at the dry sound, so Pre-delay moves the impulse along it
+  and Stretch makes it longer, and it goes by the square root of the time: 20 ms of pre-delay can be aimed at beside a tail
+  of 3 s. It keeps its length while something on it is dragged, unless the impulse would leave the picture. On it:
+  * **Pre-delay** and **Stretch**: points on the axis where the impulse begins and ends, dragged sideways.
+  * **Start** and **Length**: the lines at the ends of what is kept, dragged sideways.
+  * **Decay**: a point on the slope, dragged up and down, an eighth of the file's decay time after the kept part's start (from
+    its end, with Reverse), where all of its way is in the picture. It is left out when the decay time isn't known, as Decay
+    does nothing then.
+
+  "Building…" before the first build and "The file is missing" for a missing file stand in the picture's place.
+* **Header toggles**: Reverse and Normalise.
+* **Beside the graph**: Width as a column open from the middle, with marks at 100 % (`WidthColumn.tsx`), Low cut and High cut
+  as lines over the spectrum that comes out, with the curve they leave (`CutsView.tsx`; both shared with the Delay), and
+  Gain and Mix as faders at the far right.
+* **Layout**: the graph and the spectrum share the width that is left, 2.4 to 1, down to 230 and 110 px, and take the body's
+  height. Card width in `deviceWidths.ts`: 610 px, at least 470 px.
 * **Presets**, which only set parameters (the IR stays): "Natural" (defaults), "Tight Room" (Length 40 %, Decay
   60 %, Low cut 150 Hz), "Dark Hall" (High cut 5 kHz, Pre-delay 30 ms, Mix 30 %), "Reverse Swell" (Reverse, Length
   60 %, Mix 40 %), "Wide Send" (Mix 100 %, Width 150 %, Low cut 200 Hz).

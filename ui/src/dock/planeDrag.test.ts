@@ -48,4 +48,15 @@ describe('a drag over a picture', () => {
     expect(x.edit.set).toHaveBeenCalledWith(25, gesture);
     expect(y.edit.set).toHaveBeenCalledWith(25, gesture);
   });
+
+  it('goes by the way there is where the edges are not part of it', () => {
+    const x = axis();
+    const y = axis();
+    const handlers = usePlaneDrag(x.axis, { ...y.axis, inset: 20 });
+
+    handlers.onPointerDown(pointer(0, 0));
+    handlers.onPointerMove(pointer(0, -8));
+
+    expect(y.edit.drag).toHaveBeenCalledWith(60);
+  });
 });

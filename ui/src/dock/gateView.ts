@@ -22,6 +22,8 @@ export type GateParams = { mode: number; strike: number; open: number; decay: nu
 
 const share = (percent: number) => Math.min(1, Math.max(0, percent / 100));
 const lightFor = (percent: number) => Math.pow(share(percent), 4);
+/** What Strike or Open, as a share of 1, would give such a light. */
+export const lampFor = (light: number) => Math.pow(Math.min(1, Math.max(0, light)), 1 / 4);
 const resistanceFor = (light: number) => 3.464 / Math.pow(Math.max(light, 1e-9) * 0.04, 1.4) + LEAST_RESISTANCE;
 
 /** The level (dB) of a tone through the gate in a light: 0 dB is the gate fully open. */

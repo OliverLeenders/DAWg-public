@@ -123,12 +123,3 @@ export function PhaseGlyph() {
     </svg>
   );
 }
-
-/** Mono: one circle where stereo would be two. */
-export function MonoGlyph() {
-  return (
-    <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden className="glyph">
-      <circle cx={7} cy={7} r={4.5} fill="none" stroke="currentColor" strokeWidth={1.4} />
-    </svg>
-  );
-}

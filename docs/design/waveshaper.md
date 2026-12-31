@@ -269,10 +269,11 @@ per sample; `g`, `b`, `f(b)` and the tone gains are computed per sample at the b
 oversampled samples of one base sample. Oversampling is taken over by the audio thread at its next block, with the
 history, the DC blocker, the tone filter and the oversamplers cleared, as the Saturator does.
 
-**(S12) Panel.** Like the Clipper's, without the meter: the static transfer curve, output over input from −1 to 1 before
-Drive, with a diagonal for reference and the output axis widened when the curve goes beyond ±1 (`outputRange`, as
-the Saturator and Clipper do). Above it, the Shape as a drop-down and Oversampling as a segmented control. Drive, Bias
-and Tone are the Shape section's knobs, Output and Mix the Output section's. `effectResponse` gets `dawg.waveshaper`
+**(S12) Panel.** Like the Saturator's, from left to right as the signal goes and without knobs (`Grip`,
+design-system.md): Drive as a fader with the level that comes in; the static transfer curve, output over input from −1
+to 1 before Drive, with Bias as a point on its foot, dragged sideways; and Tone, Out and Mix as faders. The curve has a
+diagonal for reference and is drawn without Output and Mix, and its output axis widens when it goes beyond ±1
+(`outputRange`). Above it, the Shape and Oversampling as menus. `effectResponse` gets `dawg.waveshaper`
 with 201 points; for Drawn it returns the identity, because the panel shows the drawn curve itself (below). A dot
 marks the input level on the curve, as on the Saturator; with Drawn it sits at the shaper's input `u = g x + b` on the
 drawn curve, from the meters' `shaperInput` and `shaped` (the running curve at `u`), mirrored into the positive
@@ -284,15 +285,15 @@ bend it, double-click the handle to straighten). A point that is added or dragge
 (quarters, its edges included), to the other points' heights and to the neutral diagonal, where output equals input; a
 crossing of two of them beats a single one. The lines that hold it light up while it's dragged, and Ctrl/Cmd places it
 freely. A drag never reorders the points, here or in any curve editor: a point (or a selected group) stops just short
-of its neighbours. An added point doesn't snap to a time another point has. Symmetric, it shows `u` and values from 0 to 1 (S6); asymmetric, both from −1 to 1. Below it, a
-Symmetric / Asymmetric switch and a row of curve presets: Identity, Soft, Fold and Steps, defined as positive halves
+of its neighbours. An added point doesn't snap to a time another point has. Symmetric, it shows `u` and values from 0 to 1 (S6); asymmetric, both from −1 to 1. Beside it, or under it in
+a tall dock, a Symmetric / Asymmetric menu and one of curve presets: Identity, Soft, Fold and Steps, defined as positive halves
 and mirrored, and in the asymmetric mode also Half. A light band marks the range of `u` a full-scale input reaches at
 the current Drive and Bias (`b ± g` clipped to the plot; symmetric, from 0 to `|b| + g`), so it's clear which part of
 the curve is in use. The editor dispatches `setModulationShape` as the LFO's does.
 
-The plot is a square in the panel's main column, as large as the column's width and height allow; the controls are in
-their own column beside it, so nothing overlaps it at any card width or dock height. The card's minimum width is set
-so the square is at least 120 px next to the knob sections, and checked at the dock's minimum and default heights.
+The drawn curve's plot is a square, as large as the card's width and height allow, and the Bias has a strip of its own under
+it, so it never covers the curve's points. The other shapes fill the room the card has. The card's minimum width is set so
+the plot is at least 120 px wide.
 
 ## 4. Presets
 
@@ -400,9 +401,8 @@ The Drawn preset sets the curve with `setModulationShape`, as the LFO presets se
   As S5 expects, ADAA alone gains 10–14 dB, and the folds and the full rectifier need 4x or 8x. Sine Fold at 12 dB
   is a sine of a sine, whose harmonics fall off quickly (Bessel functions), so 2x already removes most of its aliasing.
 * Panel (ui/src/dock/WaveshaperPanel.tsx, with the shared curve editor (ui/src/graph/CurveEditor.tsx) and the
-  helpers in waveshaper.ts): the Shape drop-down and Oversampling wrap onto two rows in a narrow card; the plot is the largest
-  square in its box, drawn by the canvas, with the editor's SVG laid over the same square. The card is 460 px wide by
-  default, 380 px at least, which leaves the plot about 150 px wide beside the knobs.
+  helpers in waveshaper.ts): laid out as in S12. The drawn curve's plot is drawn by the canvas, with the editor's SVG laid
+  over the same square. The card is 390 px wide by default, 320 px at least.
 * Presets: the nine of section 4, in ui/src/dock/presets.ts; the two drawn ones carry their curves.
 * Symmetric (section 7, question 5): the `symmetric` toggle is parameter 7. The node publishes both tables with each
   curve and swaps them at the start of a block, with the crossfade. The UI's mirroring is `mirrored()` and

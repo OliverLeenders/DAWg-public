@@ -147,14 +147,17 @@ node behave alike, and the first notes open the gate through its attack as they 
 
 * **Transfer curve** (input on x, output on y, −80..+6 dB): the Gate draws its step, with the open threshold and the
   close threshold as two verticals joined by arrows (the hysteresis loop); the Expander draws its curve with the knee
-  and the range's flat floor. Handles: **T** (threshold, drag sideways), **H** on the Gate (close threshold, drag
-  sideways, sets the hysteresis), **R** on the Expander (ratio, drag the curve's lower end up or down), and **F**
-  (range, the floor, drag up or down; at 0 dB in, where the floor's output is the range). The detector level is the dot on the curve.
+  and the range's flat floor. The parameters are points on it with their names beside them (`CurvePoint.tsx`, redesigned
+  2026-12-31): **Threshold** (sideways), **Hysteresis** on the Gate (sideways, at the foot of the close threshold's line, so
+  that it is clear of the threshold however small it is), **Ratio** on the Expander (up and down, on the curve below the
+  threshold), and **Range** (up and down, the floor at 0 dB in, where its output is the range). A click on a point and a
+  number typed sets it. The signal's level is the dot on the curve. On a curve under 120 px the names are left out.
 * **History** beside it (CompressorHistory: input, output, key while keyed, the reduction) with the threshold line,
   and the Gate's close threshold as a second, dashed line. The GR meter in the history's place when narrow.
-* **An open light** on the Gate in the readout (lit while open or holding).
-* **Sections**: Timing (Attack, Hold, Release), Detector (Peak/RMS segmented, Lookahead select), and Sidechain
-  (Source via KeySelector, HP and LP buttons with their frequency knobs, Listen), the Compressor's Sidechain column.
+* **An open light** on the Gate in the curve's corner, with the word (lit while open or holding).
+* **Controls**: Attack, Hold and Release as knobs, Detector (Peak/RMS segmented, Lookahead select), and Sidechain
+  (Source via KeySelector, HP and LP buttons, Listen, and while a filter is on a small picture of what it
+  leaves, with its frequency as a line to drag: `KeyFilterView.tsx`), the Compressor's Sidechain column.
 * **Layout and widths**: the Compressor's `useCurveLayout` (full, meter, compact), reporting its min-content width
   to the card, so no control covers the curve at any dock height or card width. `deviceWidths.ts` gets entries for
   both types, measured in the app.

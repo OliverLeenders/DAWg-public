@@ -94,11 +94,54 @@ export function impulseName(fileId: number | undefined, fileName: string | undef
   return fileName;
 }
 
-/** A step of 1, 2 or 5 times a power of ten giving about `count` labels over `range`. */
-export function tickStep(range: number, count = 5): number {
-  if (!(range > 0)) return 1;
-  const raw = range / count;
-  const power = Math.pow(10, Math.floor(Math.log10(raw)));
-  return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw) ?? raw;
+/** The labelled times on the panel's time line, at least `apart` pixels from each other and from both ends: later ones first, as
+    the axis (timeToShare) leaves them the least room. */
+export function timeTicks(span: number, width: number, apart = 42): number[] {
+  const shown: number[] = [];
+  let last = width;
+  for (const t of [20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01]) {
+    const x = timeToShare(t, span) * width;
+    if (t >= span || last - x < apart || x < apart) continue;
+    shown.unshift(t);
+    last = x;
+  }
+  return shown;
 }
 
+/** How far along the time line a time is, 0 to 1, and back. The axis goes by the square root, so that the pre-delay and the first
+    reflections have room beside a tail of seconds. */
+export const timeToShare = (t: number, span: number) => Math.sqrt(Math.max(0, t) / span);
+export const shareToTime = (share: number, span: number) => share * share * span;
+
+/** Where the impulse stands on the picture's time line, in seconds after the dry sound: it begins after the pre-delay, and Stretch
+    makes its time longer. */
+export function impulseTimes(seconds: number, predelayMs: number, startMs: number, lengthPercent: number, stretchPercent: number) {
+  const stretch = stretchPercent / 100;
+  const onset = Math.max(0, predelayMs) / 1000;
+  const { from, to } = keptRange(seconds, startMs, lengthPercent);
+  return { onset, start: onset + from * stretch, end: onset + to * stretch, tail: onset + seconds * stretch };
+}
+
+/** How long the time line is: the first step with a little room after what it has to show. */
+export function impulseSpan(shown: number): number {
+  const wanted = Math.max(shown, 0.001) * 1.08;
+  const ten = 10 ** Math.floor(Math.log10(wanted));
+  return ten * ([1, 1.5, 2, 3, 4, 5, 7.5, 10].find((step) => step * ten >= wanted * (1 - 1e-9)) ?? 10);
+}
+
+/** How long after the kept part's start Decay is taken hold of: an eighth of the decay time, so that all of its way is in the
+    picture, but not on top of the kept part's ends. */
+export const decayPointAge = (decaySeconds: number, seconds: number, kept: number) =>
+  Math.min(Math.max(decaySeconds / 8, seconds * 0.02), kept * 0.45);
+
+/** Decay as a share of its way, from 10 % to 100 %, evenly in what it takes off the envelope, and back. */
+export const decayToShare = (percent: number) => 1 - (100 / percent - 1) / 9;
+export const shareToDecay = (share: number) => 100 / (1 + (1 - share) * 9);
+
+/** What the low and the high cut leave of a frequency, in dB: two poles each (Butterworth), and out of the path at the ends of
+    their ranges. */
+export function reverbCutDb(hz: number, lowCut: number, highCut: number): number {
+  const low = lowCut <= 20 ? 0 : (lowCut / hz) ** 4;
+  const high = highCut >= 20000 ? 0 : (hz / highCut) ** 4;
+  return -10 * Math.log10((1 + low) * (1 + high));
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expanderGainChangeDb, expanderRatioThrough, gateCloseDb, gateFloorDb } from './dynamicsCurves';
+import { expanderGainChangeDb, gateCloseDb, gateFloorDb, keyFilterDb, ratioToShare, shareToRatio } from './dynamicsCurves';
 
 // The same cases as the engine's (tests/GateExpanderTests.cpp, "the expander's ratio and range").
 
@@ -31,10 +31,21 @@ describe('the gate', () => {
   });
 });
 
-describe('expanderRatioThrough', () => {
-  it('inverts the curve below the knee', () => {
-    const output = -60 + expanderGainChangeDb(-60, -40, 3, -80);
-    expect(expanderRatioThrough(-60, output, -40)).toBeCloseTo(3, 5);
-    expect(expanderRatioThrough(-30, -30, -40)).toBe(1);
+describe('the compressor\'s ratio on its curve', () => {
+  it('goes evenly with the output, and back', () => {
+    expect(ratioToShare(1, 20)).toBe(0);
+    expect(ratioToShare(20, 20)).toBeCloseTo(1);
+    // 2:1 takes half of what is above the threshold away, 4:1 three quarters.
+    expect(ratioToShare(4, 20) / ratioToShare(2, 20)).toBeCloseTo(1.5);
+    for (const ratio of [1, 1.5, 4, 20]) expect(shareToRatio(ratioToShare(ratio, 20), 20)).toBeCloseTo(ratio);
+  });
+});
+
+describe('keyFilterDb', () => {
+  it('is 3 dB down at a filter\'s frequency, falls 12 dB an octave and is flat with both off', () => {
+    expect(keyFilterDb(100, 100, null)).toBeCloseTo(-3.01, 1);
+    expect(keyFilterDb(1000, null, 1000)).toBeCloseTo(-3.01, 1);
+    expect(keyFilterDb(10, 100, null) - keyFilterDb(5, 100, null)).toBeCloseTo(12.04, 1);
+    expect(keyFilterDb(50, null, null)).toBeCloseTo(0);
   });
 });

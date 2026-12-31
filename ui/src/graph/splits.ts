@@ -72,3 +72,15 @@ export function orderCrossovers(values: number[], index: number, value: number):
 /** A frequency's place across the view, 0 to 1 on a log scale from 20 Hz to 20 kHz, and back. */
 export const frequencyToPosition = (hz: number) => Math.log(hz / CROSSOVER_MIN) / Math.log(CROSSOVER_MAX / CROSSOVER_MIN);
 export const positionToFrequency = (position: number) => CROSSOVER_MIN * Math.pow(CROSSOVER_MAX / CROSSOVER_MIN, Math.min(1, Math.max(0, position)));
+
+/** The crossovers as the engine plays them whatever they are set to: each at least a third of an octave over the one below. */
+export const playedCrossovers = (values: number[]): number[] =>
+  values.reduce<number[]>((played, value) => [...played, Math.min(CROSSOVER_MAX, Math.max(value, (played.at(-1) ?? 0) * CROSSOVER_GAP))], []);
+
+/** How loud (dB) a frequency is in a band: the crossovers fall by 24 dB an octave, and meet at -6 dB (SP2). */
+export function bandLevel(crossovers: number[], band: number, hz: number): number {
+  const low = (corner: number) => 1 / (1 + (hz / corner) ** 4);
+  const below = band < crossovers.length ? low(crossovers[band]) : 1;
+  const above = band > 0 ? 1 - low(crossovers[band - 1]) : 1;
+  return 20 * Math.log10(Math.max(1e-6, below * above));
+}

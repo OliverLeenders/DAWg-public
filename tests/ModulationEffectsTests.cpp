@@ -514,6 +514,32 @@ TEST_CASE ("the Phaser's notches sit where its stages turn the phase by half a c
     }
 }
 
+TEST_CASE ("negative feedback moves the notches by half their spacing and leaves them as deep", "[modfx]")
+{
+    // Delay 2 ms: with positive feedback the comb peaks at 500 Hz and has a notch at 250 Hz, with negative the other way round.
+    // Both signs at 62 %, where the delayed sound without its sign turned over left the comb flat.
+    const auto level = [] (const char* type, const std::map<juce::String, float>& values, double frequency)
+    { return rmsDb (Runner (type, values).run (tone (frequency, 24000)).left, 12000); };
+
+    for (const auto amount : { 30.0f, 62.0f, 90.0f })
+    {
+        INFO ("feedback " << amount);
+        std::map<juce::String, float> values { { "depth", 0.0f }, { "delay", 2.0f }, { "feedback", amount } };
+        const auto peakLevel = level (nodetype::flanger, values, 500.0);
+        const auto notchLevel = level (nodetype::flanger, values, 250.0);
+        values["feedback"] = -amount;
+        CHECK (peakLevel - notchLevel > 12.0);
+        CHECK_THAT (level (nodetype::flanger, values, 250.0), WithinAbs (peakLevel, 0.1));
+        CHECK_THAT (level (nodetype::flanger, values, 500.0), WithinAbs (notchLevel, 0.1));
+    }
+
+    // Four stages turn the phase by a whole cycle at the centre, so positive feedback peaks there.
+    std::map<juce::String, float> phaser { { "depth", 0.0f }, { "centre", 1000.0f }, { "feedback", 62.0f } };
+    CHECK (level (nodetype::phaser, phaser, 1000.0) > -9.0);
+    phaser["feedback"] = -62.0f;
+    CHECK (level (nodetype::phaser, phaser, 1000.0) < -18.0);
+}
+
 TEST_CASE ("the modulation effects' controls move without clicks", "[modfx]")
 {
     // A 200 Hz sine changes by at most 0.013 per sample; a control that jumped would step far more than the output
@@ -528,6 +554,7 @@ TEST_CASE ("the modulation effects' controls move without clicks", "[modfx]")
         { nodetype::flanger, "delay", 0.5f, 10.0f },     { nodetype::flanger, "feedback", -90.0f, 90.0f },
         { nodetype::flanger, "rate", 0.1f, 10.0f },      { nodetype::phaser, "stages", 0.0f, 5.0f },
         { nodetype::phaser, "centre", 100.0f, 5000.0f }, { nodetype::phaser, "depth", 0.0f, 100.0f },
+        { nodetype::phaser, "feedback", -90.0f, 90.0f },
     };
 
     for (const auto& [type, id, from, to] : jumps)

@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { decaySlopeDb, fadeDb, impulseName, keptRange, reverbTime, reverbTimeReadout, shapedEnvelope, tickStep } from './convolution';
+import {
+  decayPointAge,
+  decaySlopeDb,
+  decayToShare,
+  fadeDb,
+  impulseName,
+  impulseSpan,
+  impulseTimes,
+  keptRange,
+  reverbCutDb,
+  reverbTime,
+  reverbTimeReadout,
+  shapedEnvelope,
+  shareToDecay,
+  shareToTime,
+  timeTicks,
+  timeToShare,
+} from './convolution';
 
 describe('the convolution reverb panel', () => {
   it('keeps Length per cent of what follows Start', () => {
@@ -61,9 +78,46 @@ describe('the convolution reverb panel', () => {
     expect(impulseName(3, undefined, false)).toBe('Missing file');
   });
 
-  it('labels the time axis in steps of 1, 2 or 5', () => {
-    expect(tickStep(2.5, 5)).toBe(0.5);
-    expect(tickStep(10, 5)).toBe(2);
-    expect(tickStep(0.3, 3)).toBeCloseTo(0.1);
+  it('stands the impulse after the pre-delay, trimmed and stretched', () => {
+    const times = impulseTimes(2, 100, 500, 50, 200);
+    expect(times.onset).toBeCloseTo(0.1);
+    expect(times.start).toBeCloseTo(1.1);
+    expect(times.end).toBeCloseTo(2.6);
+    expect(times.tail).toBeCloseTo(4.1);
+  });
+
+  it('makes the time line a little longer than the impulse', () => {
+    expect(impulseSpan(2)).toBe(3);
+    expect(impulseSpan(4)).toBe(5);
+    expect(impulseSpan(0.05)).toBeCloseTo(0.075);
+    for (const shown of [0.001, 0.3, 0.95, 7, 20, 40.25]) expect(impulseSpan(shown)).toBeGreaterThan(shown);
+  });
+
+  it('gives the early times more room, and labels what fits', () => {
+    expect(timeToShare(0.25, 1)).toBeCloseTo(0.5);
+    expect(shareToTime(timeToShare(0.3, 2), 2)).toBeCloseTo(0.3);
+    const ticks = timeTicks(3, 260);
+    expect(ticks).toContain(1);
+    ticks.forEach((t, i) => {
+      if (i > 0) expect((timeToShare(t, 3) - timeToShare(ticks[i - 1], 3)) * 260).toBeGreaterThanOrEqual(42);
+    });
+    expect(timeTicks(0.05, 20)).toEqual([]);
+  });
+
+  it('takes hold of Decay where its whole way is in the picture', () => {
+    const age = decayPointAge(2, 2.5, 2.5);
+    expect(age).toBeCloseTo(0.25);
+    expect(-decaySlopeDb(2, 10) * age).toBeLessThan(72);
+    expect(decayPointAge(2, 2.5, 0.1)).toBeCloseTo(0.045);
+    expect(decayToShare(100)).toBe(1);
+    expect(decayToShare(10)).toBeCloseTo(0);
+    expect(shareToDecay(decayToShare(35))).toBeCloseTo(35);
+  });
+
+  it('draws the cuts with two poles each, and out of the path at their ends', () => {
+    expect(reverbCutDb(20, 20, 20000)).toBeCloseTo(0);
+    expect(reverbCutDb(200, 200, 20000)).toBeCloseTo(-3.01, 1);
+    expect(reverbCutDb(50, 200, 20000)).toBeCloseTo(-24.1, 1);
+    expect(reverbCutDb(8000, 20, 2000)).toBeCloseTo(-24.1, 1);
   });
 });

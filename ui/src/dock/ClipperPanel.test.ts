@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { ceilingLevel, meterFraction, METER_RANGE_DB, overReadout } from './ClipperPanel';
+import { ceilingLevel, clipped, meterFraction, METER_RANGE_DB, overReadout } from './ClipperPanel';
 
 describe('the clipper panel', () => {
-  it('draws the ceiling scaled by Output', () => {
-    expect(ceilingLevel(0, 0)).toBeCloseTo(1);
-    expect(ceilingLevel(-6, 0)).toBeCloseTo(0.501, 3);
-    expect(ceilingLevel(-6, 6)).toBeCloseTo(1);
-    expect(ceilingLevel(-12, -6)).toBeCloseTo(0.126, 3);
+  it('bends the curve as the engine does', () => {
+    expect(ceilingLevel(0)).toBeCloseTo(1);
+    expect(ceilingLevel(-6)).toBeCloseTo(0.501, 3);
+    expect(clipped(0.4, 0.5, 0)).toBe(0.4);
+    expect(clipped(2, 0.5, 0)).toBe(0.5);
+    // A knee of 50 % starts at half the ceiling, is a quarter of its half-width under it at the corner, and ends at it.
+    expect(clipped(0.25, 0.5, 50)).toBe(0.25);
+    expect(clipped(0.5, 0.5, 50)).toBeCloseTo(0.5 - 0.25 / 4);
+    expect(clipped(0.75, 0.5, 50)).toBeCloseTo(0.5);
   });
 
   it('fills the meter in proportion to the clip amount, within its range', () => {

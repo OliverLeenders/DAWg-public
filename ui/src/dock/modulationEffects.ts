@@ -57,30 +57,61 @@ export function sweepValue(type: string, params: Record<string, number>, m: numb
   return tapDelayMs(params.delay ?? defaults.delay, params.depth ?? defaults.depth, m, (params.throughZero ?? 0) >= 0.5);
 }
 
-export interface SweepCurve {
-  channel: 0 | 1;
-  /** The swept value at `points` evenly spaced phases over one cycle, from the left phase 0. */
-  values: number[];
+/** The Phaser's axis, in Hz: the hearing range, as on a spectrum. */
+const AXIS_LOW = 20;
+const AXIS_DECADES = 3;
+/** The octaves over the whole of that axis, and what a Depth of 100 % sweeps of them to either side. */
+export const DEPTH_SHARE = PHASER_OCTAVES / (AXIS_DECADES * Math.log2(10));
+export const hzToShare = (hz: number) => Math.min(1, Math.max(0, Math.log10(hz / AXIS_LOW) / AXIS_DECADES));
+export const shareToHz = (share: number) => AXIS_LOW * 10 ** (share * AXIS_DECADES);
+
+/** The height of a picture of a sweep up to `top` ms, a round number with room to drag its top further up. */
+export function sweepSpan(top: number): number {
+  const wanted = Math.max(top, 0.01) * 1.25;
+  const ten = 10 ** Math.floor(Math.log10(wanted));
+  return ten * ([1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((step) => step * ten >= wanted * (1 - 1e-9)) ?? 10);
 }
 
-/** Every tap's sweep over one cycle, left channel first. */
-export function sweepCurves(type: string, params: Record<string, number>, points = 128): SweepCurve[] {
-  const shape = params.shape ?? (type === NODE_TYPES.flanger ? 1 : 0);
-  const curves: SweepCurve[] = [];
-  for (const channel of [0, 1] as const)
-    for (const offset of tapOffsets(type, params, channel))
-      curves.push({
-        channel,
-        values: Array.from({ length: points + 1 }, (_, i) => sweepValue(type, params, lfoValue(shape, i / points + offset))),
-      });
-  return curves;
-}
+/** The slowest and the fastest an LFO goes, synced ones included, in Hz. */
+const SLOWEST = 0.01;
+const FASTEST = 50;
+/** How much of the picture's width one cycle takes at those two. */
+const WIDEST = 0.97;
+const NARROWEST = 0.15;
 
-/** The range a sweep graph shows: [low, high] in ms (from 0) or in Hz (an octave around the sweep). */
-export function sweepRange(type: string, curves: SweepCurve[]): [number, number] {
-  const all = curves.flatMap((c) => c.values);
-  const low = Math.min(...all);
-  const high = Math.max(...all);
-  if (type === NODE_TYPES.phaser) return [Math.max(PHASER_MIN_HZ, low / 1.5), Math.min(SAMPLE_RATE / 2, high * 1.5)];
-  return [0, Math.max(high * 1.1, type === NODE_TYPES.flanger ? 1 : 5)];
+/** A rate's share of the way from the slowest to the fastest, by its logarithm, and back. */
+export const rateToShare = (hz: number) => Math.min(1, Math.max(0, Math.log(hz / SLOWEST) / Math.log(FASTEST / SLOWEST)));
+export const shareToRate = (share: number) => SLOWEST * (FASTEST / SLOWEST) ** share;
+/** How much narrower the fastest cycle is drawn than the slowest, as a share of the picture. */
+export const CYCLE_TRAVEL = WIDEST - NARROWEST;
+/** How much of the picture's width one cycle takes: a fast LFO's waves stand close together. */
+export const cycleShare = (hz: number) => WIDEST - rateToShare(hz) * CYCLE_TRAVEL;
+
+/** The level in dB of a frequency that comes out of the Flanger or the Phaser with its tap at `swept` (ms or Hz): the dry sound
+    and the one that is fed back through the tap or the allpass stages, mixed. */
+export function effectResponseDb(type: string, params: Record<string, number>, swept: number, hz: number): number {
+  const w = (2 * Math.PI * hz) / SAMPLE_RATE;
+  const feedback = (params.feedback ?? 0) / 100;
+  const mix = (params.mix ?? 50) / 100;
+  let dry = 0;
+  let turn: number;
+  let loop: number;
+  if (type === NODE_TYPES.phaser) {
+    const stages = 2 * (Math.round(params.stages ?? 1) + 1);
+    turn = -2 * stages * Math.atan(Math.tan(w / 2) / Math.tan((Math.PI * swept) / SAMPLE_RATE));
+    // The Phaser feeds back what came out a sample before.
+    loop = turn - w;
+  } else {
+    turn = loop = (-2 * Math.PI * hz * swept) / 1000;
+    if ((params.throughZero ?? 0) >= 0.5) dry = (-2 * Math.PI * hz * REFERENCE_MS) / 1000;
+  }
+  // wet = e^(j turn) / (1 - feedback e^(j loop)), turned over with a negative feedback (X15)
+  const wetMix = feedback < 0 ? -mix : mix;
+  const [re, im] = [1 - feedback * Math.cos(loop), -feedback * Math.sin(loop)];
+  const size = re * re + im * im;
+  const wetRe = (Math.cos(turn) * re + Math.sin(turn) * im) / size;
+  const wetIm = (Math.sin(turn) * re - Math.cos(turn) * im) / size;
+  const outRe = (1 - mix) * Math.cos(dry) + wetMix * wetRe;
+  const outIm = (1 - mix) * Math.sin(dry) + wetMix * wetIm;
+  return 10 * Math.log10(Math.max(1e-8, outRe * outRe + outIm * outIm));
 }

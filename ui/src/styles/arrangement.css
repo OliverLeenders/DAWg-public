@@ -51,9 +51,6 @@
   background: var(--bg); border: 1px solid var(--border); cursor: ns-resize; touch-action: none;
 }
 .upright-slider.wide .upright-slider-track { width: 12px; }
-/* A picture with an upright slider beside it (LimiterPanel.tsx, ClipperPanel.tsx). */
-.panel-plot { flex: 1; min-height: 0; display: flex; gap: var(--space-2); }
-.panel-plot .panel-canvas { min-width: 0; height: auto; }
 .upright-slider-fill { width: 100%; background: var(--slider-colour, var(--accent)); border-top: 2px solid var(--text); opacity: 0.85; }
 .upright-slider:hover .upright-slider-fill { opacity: 1; }
 .upright-slider-swing { position: absolute; left: 0; right: 0; background: var(--mod); opacity: 0.35; pointer-events: none; }

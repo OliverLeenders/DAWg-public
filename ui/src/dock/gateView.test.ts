@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GATE_SECONDS, gateCurves, gateLevel, gateLight, type GateParams } from './gateView';
+import { GATE_SECONDS, gateCurves, gateLevel, gateLight, lampFor, type GateParams } from './gateView';
 
 const params: GateParams = { mode: 0, strike: 70, open: 0, decay: 600, colour: 0, resonance: 60 };
 /** The seconds until a curve is 20 dB down. */
@@ -38,5 +38,11 @@ describe("the Low-pass Gate's picture", () => {
       Math.max(...Array.from({ length: 60 }, (_, i) => gateLevel({ ...params, mode, resonance }, 0.0081, 50 * Math.pow(1.1, i))));
     expect(peak(1, 95)).toBeGreaterThan(10);
     expect(peak(0, 95)).toBeCloseTo(peak(0, 0));
+  });
+
+  it('says how far Open would have to be for a light', () => {
+    const open: GateParams = { mode: 0, strike: 0, open: 40, decay: 600, colour: 0, resonance: 0 };
+    expect(lampFor(gateLight(open, 10).at(-1)!)).toBeCloseTo(0.4);
+    expect(lampFor(0)).toBe(0);
   });
 });

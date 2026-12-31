@@ -20,3 +20,9 @@ export function overtones(shift: number): Overtone[] {
     ({ x }) => x <= 100,
   );
 }
+
+/** The overtone that Shift is taken hold of by, which starts at the middle of the picture: where a shift puts it, as shares of the
+    picture from the left and from the top. It isn't folded back at 0 Hz, so it always goes the way it is dragged. */
+const HELD = 7;
+export const heldAt = (shift: number) => (HELD * NOTE_HZ + shift) / TOP_HZ;
+export const HELD_TOP = 1 - overtones(0)[HELD - 1].height / 100;

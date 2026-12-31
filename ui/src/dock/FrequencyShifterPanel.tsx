@@ -1,58 +1,55 @@
-import { formatParam } from '../graph/params';
-import { Knob } from './Knob';
+import type { ParamDescriptor } from '../bridge/protocol';
+import { CurvePoint } from './CurvePoint';
+import { EdgePoint, edgeTravel } from './EdgePoint';
+import { Fader, FADER } from './Fader';
+import { useGrip, type Travel } from './Grip';
 import type { PanelProps } from './panels';
-import { usePlaneDrag } from './planeDrag';
-import { Section } from './Section';
-import { NOTE_HZ, overtones, TOP_HZ, type Overtone } from './shifterView';
-import { useParam } from './useParam';
+import { inPlane, SwingAcross } from './PlanePoint';
+import { HELD_TOP, heldAt, NOTE_HZ, overtones, TOP_HZ, type Overtone } from './shifterView';
+import { SPREAD, WidthColumn } from './WidthColumn';
 
 // The Frequency Shifter's panel (docs/design/modern-bass.md, MB7): the overtones of a note as faint lines, and over them where
-// the shift puts each, the two sides in two colours once Spread parts them. A drag moves them across, and apart going up.
+// the shift puts each, the two sides in two colours once Spread parts them. Shift is a point on the overtone at the middle, which
+// follows the pointer along the frequency axis, and Fine one along the foot. Beside the picture are how far Spread parts the
+// sides, Feedback and Mix.
 
-const SPREAD_UP = 400;
+/** Along the picture's frequency axis, which shows only a part of the shifts there are. */
+const alongHertz = ({ min, max }: ParamDescriptor): Travel => ({
+  axis: 'x',
+  pixels: (held) => (held.closest('.response-display')!.getBoundingClientRect().width * (max - min)) / TOP_HZ,
+});
+const FINE = edgeTravel('foot', (hz) => Math.round(hz * 100) / 100);
 
 const lines = (stems: Overtone[], className: string) =>
   stems.map(({ x, height }, i) => <line key={`${className}-${i}`} className={className} x1={x} x2={x} y1={100 - height} y2={100} />);
 
 export function FrequencyShifterPanel({ track, node, info }: PanelProps) {
   const param = (id: string) => info.params.find((p) => p.id === id)!;
-  const knob = (id: string) => <Knob track={track} node={node} param={param(id)} />;
-  const shift = useParam(track, node, param('shift'));
-  const spread = useParam(track, node, param('spread'));
-  const fine = useParam(track, node, param('fine')).value;
-  const drag = usePlaneDrag({ edit: shift, param: param('shift'), across: TOP_HZ }, { edit: spread, param: param('spread'), across: SPREAD_UP });
-  const centre = shift.value + fine;
+  const shift = useGrip(track, node, param('shift'), alongHertz(param('shift')));
+  const fine = useGrip(track, node, param('fine'), FINE);
+  const spread = useGrip(track, node, param('spread'), SPREAD);
+  const feedback = useGrip(track, node, param('feedback'), FADER);
+  const mix = useGrip(track, node, param('mix'), FADER);
+  const centre = shift.value + fine.value;
+  const across = (hz: number) => heldAt(hz + fine.value);
 
   return (
-    <div className="device-panel shifter-panel response-panel dense-controls">
+    <div className="device-panel shifter-panel response-panel picture-panel dense-controls">
       <div className="response-main">
-        <div
-          className="response-display"
-          title={`A ${NOTE_HZ} Hz note's overtones, and where they go. Drag across for Shift, up for Spread (Shift key: fine), double-click to reset`}
-          {...drag}
-        >
+        <div className="response-display edged" title={`A ${NOTE_HZ} Hz note's overtones, and where they go`}>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Where the overtones of a note go">
             {lines(overtones(0), 'shifter-before')}
             {spread.value > 0 && lines(overtones(centre - spread.value), 'shifter-after right')}
             {lines(overtones(centre + spread.value), 'shifter-after')}
           </svg>
-          <span className="response-label">
-            {formatParam(param('shift'), centre)}
-            {spread.value > 0 && ` ± ${formatParam(param('spread'), spread.value)}`}
-          </span>
+          <SwingAcross grip={shift} across={across} down={HELD_TOP} />
+          <EdgePoint grip={fine} name="Fine" edge="foot" />
+          <CurvePoint grip={shift} name="Shift" style={inPlane(across(shift.value), HELD_TOP)} side={across(shift.value) > 0.6 ? 'left' : 'right'} />
         </div>
       </div>
-      <div className="partials-sections">
-        <Section label="Shift">
-          {knob('shift')}
-          {knob('fine')}
-          {knob('spread')}
-        </Section>
-        <Section label="Output">
-          {knob('feedback')}
-          {knob('mix')}
-        </Section>
-      </div>
+      <WidthColumn grip={spread} name="Spread" />
+      <Fader grip={feedback} name="Feedback" />
+      <Fader grip={mix} name="Mix" />
     </div>
   );
 }

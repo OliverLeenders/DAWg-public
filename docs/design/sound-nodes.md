@@ -295,7 +295,9 @@ two microphones changes the delay (and so the pitch), the level and the brightne
 *Built 2026-12-29.* How, and what isn't measured:
 
 * **Speed is a knob, not a choice** of Stop, Slow and Fast, because a choice can't be modulated (modulation.md, M2) and the mod wheel has to
-  reach it. The panel has the three buttons. The Brake lets both rotors come to rest facing the front.
+  reach it. The panel has the three buttons, and Speed as a fader beside the picture. The Brake lets both rotors come to rest facing the front.
+* **The microphones are dragged to where they stand** in the panel's picture, either of them, and the other goes with it: how far from the axis is
+  Mic distance, and how far round it Width. Everything else is a fader.
 * **There is no LFO.** A mouth goes round a circle, and how long its sound travels to each microphone, how loud it is and how much of its
   highs arrive follow from where it is and where it points. All six paths move every 16 samples and in a straight line between.
 * **The horn is heard twice,** the second time from the cabinet's back wall, 26 cm behind the axis, 6 dB down. That is a horn that turns the
@@ -353,13 +355,13 @@ flutes and bottles. *Built 2026-12-29.* The owner chose it over sines and noise 
   two stay in step.
 * **The port is the last one,** after the modulation slots. Before them it would have moved the slots of every saved graph, and port 1 is where a
   key input is looked for. It is mono, as both channels share the coefficients.
-* **Not in the Notches and the Disperser,** whose rows of sections are too much work to set for every sample. Their knob is dimmed.
+* **Not in the Notches and the Disperser,** whose rows of sections are too much work to set for every sample. Their fader is dimmed.
 * **Without oversampling** the state-variable modes use the plain bilinear design once something has come in, until the next reset. It differs
   from the other design only near the top of the range.
 * **Bounded:** full-scale noise on 10 octaves at full resonance doesn't make any mode run away.
 * **Cost:** a mono voice with a cable costs 0.2 to 0.25 % of a core more at 2x, 0.1 % more for Low-pass without oversampling, and 0.45 % more
   for the Ladder at 4x. Without a cable the filter costs what it did.
-* The panel has the amount as a knob, and draws a bar through the handle that shows how far the cutoff swings.
+* The panel has the amount as a fader, and draws a bar through the filter's point that shows how far the cutoff swings.
 * **The bend has to move the cutoff too** where the filter is near whistling, as in Cross Bell. A key track from Note Expression alone leaves the
   whistle where it was.
 
@@ -394,8 +396,9 @@ values are Parker and D'Angelo's (section 10), with one state for each capacitor
 * **Not modelled:** the lamp's own circuit and the output transistor. Both and Gate are linear; in Low-pass the feedback goes through a soft limit.
 * **Against the paper:** the level at 60 Hz to 3 kHz in all three modes is within 0.5 dB of the published transfer function, at four openings.
 * **Cost:** about that of the Filter's Low-pass at 2x, some 0.15 % of a core for a voice, in any mode.
-* The panel draws one strike: how loud 100 Hz, 1 kHz and 5 kHz are over three seconds. Dragging across sets Decay, up Strike. A bar at the edge
-  shows the light there is now.
+* The panel draws one strike: how loud 100 Hz, 1 kHz and 5 kHz are over three seconds. Strike is a point at the left edge, where the strike
+  begins, Decay one along the foot, on the axis of the seconds, and Open one at the right edge, beside a bar for the light there is now, on the same
+  scale. Velocity, Colour and Resonance are faders.
 
 Three sounds were made to hear it: **West Coast Pluck**, a folded sine; **Bongo**, a drum head's first modes; and **Water Drops**, a saw through
 Low-pass close to whistling. The owner kept all three (sound-library.md, section 6).
@@ -568,7 +571,8 @@ overtone by the same number, so a note stays a note; the Frequency Shifter adds 
 * **Feedback** goes through the same limits as the Frequency Shifter's (`engine/src/ShiftLoop.h`): it can't run away. With a Loop Reverb and a Feedback
   node around it, a loop makes a shimmer (feedback-routing.md, 2.6).
 * **The panel** shows four octaves of keys with the note that comes in at the middle, and where each side's goes, then what the Feedback sends round.
-  A drag across is Shift, up is Feedback. Seven presets.
+  That line has two points: its top moves it in whole semitones, which is Shift, and its middle smoothly, which is Bend. Fine is a point along the
+  foot, Spread a column that opens from its middle, and the rest are faders. Seven presets.
 * **Cost:** about that of an OTT, up to twice that with a Spread and a long Size.
 * **Left for later:** a Delay in time with the song. Until then a Feedback node can do it.
 

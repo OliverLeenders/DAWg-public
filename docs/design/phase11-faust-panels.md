@@ -132,17 +132,23 @@ values); it keeps showing them until the model has caught up.
   their handle and removed from its menu, which also sets a band's type and puts it on the mid or the side only; the hovered band
   shows its own curve and its values, and the mid's and side's curves show when they differ (channel-strip.md,
   C1, C5 and C8).
-* **Filter:** the curve with one handle (cutoff and resonance), and the mode as a segmented control.
-* **Compressor:** the transfer curve with threshold and ratio handles, an input and output level dot moving on
-  the curve, and attack, release, makeup and mix as knobs. Beside the curve, a level history scrolls right to left
+* **Filter** (redesigned 2026-12-31): the curve with one point, dragged sideways for the cutoff and up and down for the
+  resonance, from anywhere in the picture. Pointing at it shows both values beside it, to type into. Over it the mode, the
+  slope and the oversampling as menus; beside it Drive and the FM amount as faders.
+* **Compressor** (redesigned 2026-12-31): the transfer curve with the threshold and the ratio on it as points to drag
+  (`CurvePoint.tsx`), named beside them, and a dot for the level that comes in and what the compression makes of it. Attack
+  and release are knobs. At the right are two faders: Out, the makeup with the level that goes out in it, and Mix. The curve
+  shows neither of those two, so its points stay in the picture at any makeup. Beside the curve, a level history scrolls right to left
   over 2, 4 or 8 seconds (remembered per user):
   * the input as a filled area and the output as a line, on the curve's dB scale;
   * the gain reduction hanging from the top on a 0 to −24 dB scale, with a live bar at the right edge;
   * the threshold as a dashed line that can be dragged up and down;
   * it keeps scrolling, with silence, when no audio comes in.
 
-  When the dock is narrower than 680 px, a gain-reduction meter takes the history's place.
-* **Utility:** a goniometer (stereo scatter) with a correlation meter, and gain, pan and width as knobs.
+  When the card is too narrow for it, a gain-reduction meter takes the history's place.
+* **Utility** (redesigned 2026-12-31): a goniometer (stereo scatter) with a correlation meter. The pan is a point on its rim,
+  dragged from the left's axis to the right's. Beside it the phase and mono switches, the width as a column that opens from its
+  middle (dimmed while mono), and the gain as a fader with the level that comes out.
 
 **(P5) The inspector keeps its sliders.** They still list every parameter (and are what MIDI learn and "Show
 automation" hang off). The panel is the graphical view of the same parameters.
