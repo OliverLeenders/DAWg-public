@@ -28,7 +28,7 @@ One horizontal strip across the bottom of the window shows the devices of one gr
 | Plugin (VST, CLAP) | A narrow card: name, Open, bypass, crash and latency badges |
 | Faust | Its script's controls |
 | Component | Its name, pinned knobs and Open |
-| Instruments | In the inspector and their own window since 2026-11-09 (macros-and-modulation-column.md, MC14); before, a card first in the row. A component that is the instrument keeps its card, for its knobs (sound-library.md, SL4) |
+| Instruments | In the inspector and their own window since 2026-11-09 (macros-and-modulation-column.md, MC14); before, a card first in the row. A component that is the instrument keeps its card, for its knobs (sound-library.md, SL4), and so does a Voice Instrument, for its voices, glide and unison, as their windows show the graph inside. Inside a Voice Instrument, a drum pad's included, its card is the first in the strip |
 | Feedback | Its panel, marked ↺, after what feeds it |
 | LFO, ADSR, Note Expression, Macros | In the dock's modulation column since 2026-11-09 (macros-and-modulation-column.md, MC12); before, a section after a divider labelled Modulation |
 | Sequencer, Mix Input, Track Output | Not shown |

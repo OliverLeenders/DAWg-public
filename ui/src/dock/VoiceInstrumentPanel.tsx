@@ -1,5 +1,5 @@
 import { Layers } from 'lucide-react';
-import { ui } from '../store/uiStore';
+import { ui, useUi } from '../store/uiStore';
 import { Button } from '../ui/controls';
 import { ChoiceSlot, Knob, ParamField, ParamSlot } from './Knob';
 import type { PanelProps } from './panels';
@@ -8,10 +8,11 @@ import { VoiceLights } from './VoiceLights';
 
 // The Voice Instrument's panel (docs/design/voice-instrument-roadmap.md, A6): how many voices it plays and how notes
 // take them, the glide between notes, and the unison voices each note starts. Its sound is in its voice graph, which
-// Open shows. What doesn't apply (the steal policy in Mono and Legato, detune and spread with one voice, the glide mode
+// Open shows (left out inside that graph, where the card comes first in the strip). What doesn't apply (the steal policy in Mono and Legato, detune and spread with one voice, the glide mode
 // without a glide) is dimmed in place. A light per voice shows which play (docs/ui-review-2026-12-14.md, 1.3).
 
 export function VoiceInstrumentPanel({ track, node, info }: PanelProps) {
+  const inside = useUi((s) => s.centre === 'graph' && s.graphScope?.nodeId === node.id);
   const param = (id: string) => info.params.find((p) => p.id === id)!;
   const knob = (id: string, label?: string) => <Knob track={track} node={node} param={param(id)} label={label} />;
   const field = (id: string, label?: string) => <ParamField track={track} node={node} param={param(id)} label={label} />;
@@ -36,11 +37,13 @@ export function VoiceInstrumentPanel({ track, node, info }: PanelProps) {
           {knob('unisonDetune')}
           {knob('unisonSpread')}
         </Section>
-        <Section label="Sound">
-          <Button title="Plays its voice graph once per note: open it" onClick={() => ui.enterGraph(track.id, node.id)}>
-            <Layers size={12} /> Open
-          </Button>
-        </Section>
+        {!inside && (
+          <Section label="Sound">
+            <Button title="Plays its voice graph once per note: open it" onClick={() => ui.enterGraph(track.id, node.id)}>
+              <Layers size={12} /> Open
+            </Button>
+          </Section>
+        )}
       </div>
     </div>
   );

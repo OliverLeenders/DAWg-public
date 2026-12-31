@@ -121,7 +121,9 @@ second web view on the same bridge with `?window=instrument&track=<id>&node=<id>
 windows: one window, which opening another instrument retargets, its place remembered. A Sampler or Synth shows its
 whole panel there; a Voice Instrument or component its graph view, with the strip of what it holds underneath and
 the modulation column (MC12) of the level shown on the left, where its LFOs and ADSRs are edited. A small keys icon in the track header opens it too. An instrument
-dragged from the browser onto the strip still goes to the instrument slot and adds no card.
+dragged from the browser onto the strip still goes to the instrument slot. *Changed 2026-12-31:* a Voice Instrument has its
+card in the strip again, as a component has: the window shows its graph, so its mode, stealing, glide and unison could be
+reached nowhere. The card also comes first in the strip inside its graph, so the window and a drum pad's graph have it.
 
 **(MC15) Collapse all except selected.** The strip's right-click menu has it: every card but the selected one is
 collapsed (D5).

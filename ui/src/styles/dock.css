@@ -347,6 +347,8 @@
 
 /* Panel sections: a letter-spaced header with a rule across the group, then knob-sized slots. */
 .panel-sections { display: flex; flex-direction: column; gap: var(--space-4); }
+/* The Voice Instrument's sections go on in a second column where the dock is too low for one. */
+.voice-panel .panel-sections { flex: 1; min-width: 0; min-height: 0; flex-wrap: wrap; align-content: flex-start; column-gap: var(--space-6); }
 .panel-section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .panel-section-header { display: flex; align-items: center; gap: var(--space-4); font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em; color: var(--text-dim); line-height: 1; white-space: nowrap; }
 .panel-section-header::after { content: ''; flex: 1; min-width: 12px; height: 1px; background: var(--border-strong); }

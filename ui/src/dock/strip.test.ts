@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, type GraphNode, type NodeTypeInfo, type PortDescriptor, type Track } from '../bridge/protocol';
-import { stripDevices, stripLinks } from './strip';
+import { hasTrackCard, stripDevices, stripLinks } from './strip';
 
 const node = (id: number, type: string): GraphNode => ({ id, type, params: {}, x: 0, y: 0, bypassed: false });
 
@@ -77,6 +77,14 @@ describe('the device strip', () => {
     const strip = stripDevices(t, types);
     expect(strip.simple).toBe(true);
     expect(strip.devices.map((n) => n.id)).toEqual([2, 6, 5]);
+  });
+
+  it('keeps a card for the instruments whose window shows the graph inside, not their controls', () => {
+    const component = { graph: { nodes: {}, connections: {} }, inputs: [{ type: 'events', name: 'In' }], outputs: [{ type: 'audio', name: 'Out' }], name: '', exposed: [] };
+    expect(hasTrackCard(node(1, NODE_TYPES.voiceInstrument))).toBe(true);
+    expect(hasTrackCard({ ...node(1, NODE_TYPES.component), component } as unknown as GraphNode)).toBe(true);
+    expect(hasTrackCard(node(1, NODE_TYPES.eq))).toBe(true);
+    for (const type of [NODE_TYPES.mpeSynth, NODE_TYPES.sampler, NODE_TYPES.drumSynth, NODE_TYPES.pluginInstrument]) expect(hasTrackCard(node(1, type))).toBe(false);
   });
 
   it('shows the gain of a simple chain while something modulates it', () => {

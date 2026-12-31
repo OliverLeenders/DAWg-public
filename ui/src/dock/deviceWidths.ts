@@ -57,7 +57,7 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.sampleVoice]: { initial: 880, min: 824 },
   [NODE_TYPES.drumSynth]: { initial: 860, min: 700 },
   [NODE_TYPES.component]: { initial: 320, min: 200 },
-  [NODE_TYPES.voiceInstrument]: { initial: 640, min: 520 },
+  [NODE_TYPES.voiceInstrument]: { initial: 640, min: 570 },
   [NODE_TYPES.controller]: { initial: 260, min: 200 },
   [NODE_TYPES.random]: { initial: 420, min: 240 },
   [NODE_TYPES.math]: { initial: 300, min: 220 },

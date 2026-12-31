@@ -1,5 +1,5 @@
 import { NODE_TYPES, type Connection, type GraphNode, type NodeTypeInfo, type Track } from '../bridge/protocol';
-import { isModulationSource, trackChain } from '../components/chain';
+import { isInstrument, isModulationSource, trackChain } from '../components/chain';
 import { cableId } from '../graph/layout';
 import { isLoopBack } from '../graph/validate';
 
@@ -85,6 +85,13 @@ export function stripDevices(track: Track, types: Record<string, NodeTypeInfo>):
   // On a custom graph a Gain node is a device like any other.
   const devices = stripOrder(track, types).filter((n) => editable(n) || n.type === NODE_TYPES.gain);
   return { devices, simple: false };
+}
+
+/** Whether a node has a card in the track's own strip. An instrument is in the inspector and its own window instead, but
+    the window of a Voice Instrument or a component shows the graph inside, so their own controls stay on a card
+    (docs/design/macros-and-modulation-column.md, MC14). */
+export function hasTrackCard(node: GraphNode) {
+  return !isInstrument(node) || node.component !== undefined || node.type === NODE_TYPES.voiceInstrument;
 }
 
 /** The cables between the strip's devices, modulation left out. */

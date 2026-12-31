@@ -1,7 +1,7 @@
 import { ChevronLeft, Code, CornerLeftUp, ExternalLink, Music, Plus, RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NODE_TYPES, type GraphNode, type Track } from '../bridge/protocol';
-import { isInstrument, nodeLabels, nodeName, reorderIndex, trackChain } from '../components/chain';
+import { nodeLabels, nodeName, reorderIndex, trackChain } from '../components/chain';
 import { DeviceMenu, isRemovable, removeDevice } from '../components/DeviceMenu';
 import { addToTrack, chainRole, draggedPaletteNode, isPaletteDrag } from '../components/paletteDrag';
 import { PluginPicker, pickedComponent, type PickedNode } from '../components/PluginPicker';
@@ -22,7 +22,7 @@ import { panelFor } from './panels';
 import { PanelMinWidth, useMeasuredMinWidth } from './panelMinWidth';
 import { hasPresetsFor } from './presets';
 import { PresetSelector } from './PresetSelector';
-import { stripDevices, stripLinks, type StripLink } from './strip';
+import { hasTrackCard, stripDevices, stripLinks, type StripLink } from './strip';
 import { useScrollFade } from '../ui/useScrollFade';
 import { Button, IconButton, Power } from '../ui/controls';
 import { Menu } from '../ui/overlays';
@@ -101,11 +101,16 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
   const shown = useMemo(() => (inner ? { ...track, graph: inner } : track), [track, inner]);
   // Sources are in the modulation column at every level (docs/design/macros-and-modulation-column.md, MC12, MC17); at the
   // track's level instruments are in the inspector and their own window (MC14), inside a component or Voice Instrument
-  // they stay here. A component that is the instrument keeps its card: its window shows the graph inside, not its knobs.
+  // they stay here. A Voice Instrument or component that is the instrument keeps its card (hasTrackCard).
   const { devices, simple } = useMemo(() => {
     const all = stripDevices(shown, types);
-    return scope === undefined ? { ...all, devices: all.devices.filter((n) => !isInstrument(n) || n.component) } : all;
+    return scope === undefined ? { ...all, devices: all.devices.filter(hasTrackCard) } : all;
   }, [shown, types, scope]);
+  // Inside a Voice Instrument its own card stays first: how its voices play is part of its sound, and its window and a
+  // drum pad's graph are always inside.
+  const owner = scope === undefined ? undefined : findNode(track, scope);
+  const holder = owner?.type === NODE_TYPES.voiceInstrument ? owner : undefined;
+  const cards = holder ? [holder, ...devices] : devices;
   const links = useMemo(() => (simple ? [] : stripLinks(shown, devices, types)), [simple, shown, devices, types]);
   // Numbered as the graph view numbers them, so a card and its node have the same name.
   const labels = useMemo(() => nodeLabels(Object.values(shown.graph.nodes), types), [shown, types]);
@@ -143,7 +148,7 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
   const selected = useUi((s) => (s.selectedNode?.trackId === track.id ? s.selectedNode.nodeId : null));
   const scroller = useRef<HTMLDivElement>(null);
   useScrollFade(scroller);
-  const ids = devices.map((n) => n.id).join(',');
+  const ids = cards.map((n) => n.id).join(',');
   const near = useCardsIn(scroller, ids, NEAR_MARGIN);
   const visible = useCardsIn(scroller, ids, '0px');
   const spans = useCardSpans(row, ids, links.length > 0);
@@ -225,7 +230,7 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
 
   // Plain knobs, plugin cards and collapsed cards draw no analysis.
   useWatchNodes(
-    devices
+    cards
       .filter((n) => visible.has(n.id) && panelFor(n.type) && !collapsed.has(collapseKey(n)))
       .map((n) => ({ trackId: track.id, nodeId: n.id })),
   );
@@ -357,7 +362,8 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
         // A panel inside the card with a menu of its own (EQ bands, sampler zones) has handled the click already.
         if (event.defaultPrevented) return;
         event.preventDefault();
-        setMenu({ node, x: event.clientX, y: event.clientY });
+        // The menu's actions are for a node of the level shown, not for the one that holds it.
+        if (node !== holder) setMenu({ node, x: event.clientX, y: event.clientY });
       }}
     />
   );
@@ -448,14 +454,14 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
                       {gap(midiEffects.length, 'midi')}
                     </>
                   ))}
-                {/* The instrument is in the inspector and its own window (MC14); a track without one can still choose it here. */}
+                {/* Most instruments are in the inspector and their own window (MC14); a track without one can still choose it here. */}
                 {!chain.instrument && track.kind === 'instrument' && (
                   <button className="strip-add" title="Choose the track's instrument" onClick={(event) => openPicker(event, 'instrument')}>
                     <Plus size={14} />
                     <span>Instrument</span>
                   </button>
                 )}
-                {chain.instrument?.component && card(chain.instrument)}
+                {chain.instrument && hasTrackCard(chain.instrument) && card(chain.instrument)}
                 {effects.map((effect, i) => [gap(i), card(effect, dragOf(effect, i))])}
                 {header ? (
                   <p className="strip-header-note">This track only feeds its output tracks: add effects to those.</p>
@@ -474,7 +480,7 @@ export function DeviceStrip({ track, scope }: { track: Track; scope?: number }) 
                 {devices.filter((n) => n !== chain.instrument && !effects.includes(n) && !midiEffects.includes(n)).map((n) => card(n))}
               </>
             ) : (
-              devices.map((n) => card(n))
+              cards.map((n) => card(n))
             )}
           </div>
         </div>
