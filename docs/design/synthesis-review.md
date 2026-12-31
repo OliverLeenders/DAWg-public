@@ -22,7 +22,7 @@ of synthesis, and derives which nodes are missing. The proposals are numbered SR
 |---|---|
 | Sources | Oscillator (13 built-in tables, drawn, or a file; unison, FM and sync inputs, feedback, fold, phase distortion in four shapes), Partials (up to 64 sines), Noise, Sampler, Faust |
 | Models | String, Pipe, Reed, Lips, Resonators (7 models, up to 64 partials), Comb, Formant, and loops with Feedback |
-| Filters | Filter (low-pass, high-pass, band-pass, notch, Ladder, Diode, Sallen-Key, Notches, Disperser), EQ |
+| Filters | Filter (low-pass, high-pass, band-pass, notch, Ladder, Diode, Sallen-Key, Notches, Disperser, Comb +, Comb -, Peak, Band-reject), EQ |
 | Shaping | Waveshaper, Saturator, Clipper, Bitcrusher, Ring Mod, Frequency Shifter, OTT, dynamics |
 | Space and movement | Delay, Loop Reverb, Chorus, Flanger, Phaser, Rotary |
 | Modulation | ADSR, Stages, Steps, LFO (also a drawn envelope), Random, Note Expression, Controller, Voice Info, Envelope Follower, Math, Curve, Quantise, Slew |

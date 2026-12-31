@@ -26,6 +26,10 @@ describe('a menu of pictures and names', () => {
       'Sallen-Key',
       'Notches',
       'Disperser',
+      'Comb +',
+      'Comb -',
+      'Peak',
+      'Band-reject',
     ]);
     expect(allHaveGlyphs(filters.choices)).toBe(true);
     expect(segmentable(filters)).toBe(false);

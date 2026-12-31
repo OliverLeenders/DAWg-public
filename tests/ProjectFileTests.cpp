@@ -465,8 +465,8 @@ TEST_CASE ("older files' lanes and links on a longer list of choices keep their 
 
     const auto [type, param, version, last] =
         GENERATE (Case { nodetype::filter, "mode", 19, 4 }, Case { nodetype::filter, "mode", 20, 6 },
-                  Case { nodetype::oscillator, "table", 19, 4 }, Case { nodetype::oscillator, "table", 20, 4 },
-                  Case { nodetype::oscillator, "frameSize", 20, 4 });
+                  Case { nodetype::filter, "mode", 21, 8 }, Case { nodetype::oscillator, "table", 19, 4 },
+                  Case { nodetype::oscillator, "table", 20, 4 }, Case { nodetype::oscillator, "frameSize", 20, 4 });
     INFO (type << ", version " << version);
 
     auto project = apply ({}, "addTrack", {});

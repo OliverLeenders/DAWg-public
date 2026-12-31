@@ -2,7 +2,7 @@
 
 Status: **step 1, OTT, built** (2026-12-29), with two sounds made with it, Yoi Growl and Yay Growl (sound-library.md, section 6), and
 **step 2, Notches and Disperser, built** the same day, with Neuro Reese and Laser Bass. **Step 3, the Growl and Vowels tables, built** then too. Colour Bass is made. **Step
-4, the Frequency Shifter, built** too, with Rising Bass and Metal Growl, and **step 5, speed steps for the LFO**. None of it has been tried in the running app. The rest is proposed. Decisions are numbered MB1 to MB8 and summarised in section 6.
+4, the Frequency Shifter, built** too, with Rising Bass and Metal Growl, and **step 5, speed steps for the LFO**. The Filter's Comb +, Comb -, Peak and Band-reject were added on 2026-12-31. None of it has been tried in the running app. The rest is proposed. Decisions are numbered MB1 to MB10 and summarised in section 6.
 
 ## 1. Goal
 
@@ -116,6 +116,40 @@ double-click to reset, modulation dropped on it and shown on it, Alt-drag, MIDI 
   * **Cost:** 8 notches take a quarter of what a Ladder takes, and 32 all-passes as much as one. 64 all-passes in stereo, swept, take 1.8 % of
     a core for each voice.
   * **Old projects:** files are now version 21. Lanes and links on the Filter's mode are converted, as for version 20.
+* **(MB9) Comb + and Comb - are types of the Filter too,** for sweeps. The Comb node stays, for a comb that is tuned in semitones.
+  *Built 2026-12-31* (`engine/include/dawg/SweepComb.h`):
+  * **The Cutoff is the first peak.** Comb + peaks there and at all its harmonics, and lifts 0 Hz as much. Comb - peaks at the odd ones only,
+    which sounds hollow. So everything that moves a cutoff sweeps a comb: envelopes, LFOs, key tracking, and dragging the point in the panel.
+  * **Resonance** is the feedback, in even steps of dB: the peaks rise by as much as the dips between them fall, up to 20 dB each. Noise comes
+    out equally loud at any setting. At 0 % the comb leaves the signal as it is.
+  * **The delay glides** from sample to sample, so a sweep has no steps. It is at least two samples long, so Comb -'s first peak stops at a
+    quarter of the sample rate (12 kHz at 48 kHz).
+  * **Drive** comes before the comb, and only it is oversampled. There is no Slope, Count or FM input.
+  * **Against the Comb node:** that one also has feed-forward, Damping, Mix and Fine, and its peaks stay at the input's level. Its pitch follows a
+    note exactly through one cable. A Filter's cutoff takes two, or a Math node that doubles the signal.
+  * **Cost:** 14 ns a sample with oversampling off, 18 swept, 23 swept in stereo (0.07 to 0.11 % of a core), half of what the Comb node takes.
+    Every Filter holds the two delay lines, 32 KB at 48 kHz, as its type can change while it plays.
+  * **Old projects:** files are now version 22, with the Filter's mode converted as before. In saved components, depths on the mode are now
+    converted as well.
+* **(MB10) Peak and Band-reject,** two more simple types, for sweeps that keep the rest of the sound. *Built 2026-12-31:*
+  * **Peak** raises the cutoff and leaves everything far from it alone. Resonance is its height, 0 to 24 dB, and the higher the narrower. At 0 %
+    it leaves the signal as it is. It has no Slope.
+  * **Band-reject** takes a band away around the cutoff and is flat outside it. Resonance raises a peak at each of its two edges, by as much as
+    the Low-pass's at the same setting (28 dB at 100 %), so a sweep moves two formants at once. Slope is how steeply it falls from them.
+  * **Width,** a parameter of the Filter for this type only, is how far apart the edges are: 0.5 to 6 octaves, 2 at first. In the panel both edges
+    are lines to drag. It can be modulated, which moves the two peaks against each other while the Cutoff moves them together.
+  * **Resonance first set the width,** and the edges had no peaks. The owner found that it sounded like a slope and not like a resonance, and
+    knew the two peaks from Serum.
+  * **Against the Notch:** that one removes a narrow place, with sides that lean over several octaves, and its Resonance makes it narrower. The
+    Band-reject has walls, a floor and peaks.
+  * **How it is made:** it is the Low-pass of the same Slope and Resonance with its integrators replaced by resonators at the cutoff
+    (`FilterNode::BandStop`), which turns its cutoff into the two edges. A first version ran two state-variable stages for each of the Low-pass's
+    one after the other. It had the same response, but a fast modulation of the width made it spike tenfold, because one stage lifts what the
+    other takes down. In the resonators no energy can arise, whatever is modulated.
+  * **Both use the FM input.** The Band-reject is of the bilinear design without oversampling too, as its upper edge can lie past Nyquist. Without
+    oversampling, that edge is a little lower than it says when it is above about 5 kHz.
+  * **Cost** at 2x: the Peak 0.16 % of a core, the Band-reject 0.24 % at 12 dB and 0.32 % at 48 dB, swept. The Low-pass takes 0.19 % at 12 dB.
+  * **Old projects:** these came into file version 22 together with the combs.
 * **(MB6) Tables:** two more choices of the Oscillator's Table, computed by us on first use (`engine/src/VoicedTables.cpp`), which takes about 50 ms
   each. *Built 2026-12-29:*
   * **Growl:** a saw whose phase a sine an octave up pushes about, distorted, goes through a mouth of three formants, then through a light
@@ -172,8 +206,11 @@ the compiler's tests: mono after a mono source sounds as in stereo. `ui/src/dock
 
 `tests/VoiceFilterTests.cpp`: the notches lie where they should, for the panel's curve too, and narrow with Resonance; the Disperser leaves every
 level alone and delays its frequency by what the formula says; both stay bounded while the cutoff is thrown from end to end, and are the same
-at any block size. `tests/ProjectFileTests.cpp`: files of versions 19 and 20 keep their modes
-and tables. `tests/WavetableTests.cpp`: the two tables have their formants where they should, are as loud in every frame, and
+at any block size. The combs peak and dip where and by how much they should, for the panel's curve too; they leave the signal alone at 0 %, are
+as loud at any Resonance, sweep without steps, and start empty after a reset. The Peak is as high as
+Resonance says. The Band-reject's edges are where Width puts them, as high as Resonance says and as steep as Slope says, and a swept or thrown
+Width makes no spikes. All this holds for the panel's curves too. `tests/ProjectFileTests.cpp`: files of versions 19 to 21 keep their
+modes and tables. `tests/WavetableTests.cpp`: the two tables have their formants where they should, are as loud in every frame, and
 neighbours don't cancel. `tests/FrequencyShifterTests.cpp`: a tone moves by exactly the Shift and in no other direction, through
 zero too; the sides part and meet again; the notches roll; the feedback always dies away.
 
@@ -193,6 +230,8 @@ is refused on an unordered choice.
 | MB6 | Growl and Vowels tables, our own, worked out on first use |
 | MB7 | A Frequency Shifter node with Shift, Fine, Spread, Feedback and Mix |
 | MB8 | A synced LFO's Cycle can be modulated in whole steps, and stays on the beat |
+| MB9 | Comb + and Comb - are types of the Filter, for sweeps; the Comb node stays, for tuned use |
+| MB10 | Peak and Band-reject are types of the Filter; the Band-reject has a peak at both edges, raised by Resonance, and a Width of its own |
 
 ## 7. Sources
 

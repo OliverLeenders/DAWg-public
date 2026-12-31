@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ParamDescriptor } from '../bridge/protocol';
 import { formatParam, fromPosition, toPosition } from '../graph/params';
-import { computeFilterModulation, fmSpan } from './FilterPanel';
+import { computeFilterModulation, edgeOf, edgeSwing, fmSpan } from './FilterPanel';
 
 const filterSlopeParam: ParamDescriptor = {
   id: 'slope',
@@ -109,5 +109,17 @@ describe('filter modulation detection', () => {
       hasModulationSlots: false,
     });
     expect(result.isModulated).toBe(false);
+  });
+});
+
+describe("the Band-reject's edges", () => {
+  it('lie half the width either side of the cutoff', () => {
+    expect(edgeOf(1000, 2, 1)).toBe(2000);
+    expect(edgeOf(1000, 2, -1)).toBe(500);
+  });
+
+  it('swing away from the cutoff as the width grows, on both sides', () => {
+    expect(edgeSwing(1000, { low: 2, high: 4, now: 2 }, 1)).toEqual({ low: 2000, high: 4000, now: 2000 });
+    expect(edgeSwing(1000, { low: 2, high: 4, now: undefined }, -1)).toEqual({ low: 250, high: 500, now: undefined });
   });
 });

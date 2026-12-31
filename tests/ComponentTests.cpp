@@ -1257,6 +1257,7 @@ struct Song
 [[nodiscard]] std::vector<std::tuple<ObjectId, int, ObjectId, int>> sorted (const TrackGraph& graph)
 {
     std::vector<std::tuple<ObjectId, int, ObjectId, int>> cables;
+    cables.reserve (graph.connections.size());
 
     for (const auto& c : graph.connections)
         cables.emplace_back (c.fromNode, c.fromPort, c.toNode, c.toPort);
@@ -1845,4 +1846,27 @@ TEST_CASE ("a component saved before version 19 keeps the times its ADSRs are mo
     saved.getDynamicObject()->removeProperty ("version");
     const auto older = projectfile::migrateSavedComponent (saved);
     CHECK_THAT (static_cast<double> (slotsOf (older)["2"]["depth"]), WithinAbs (0.5 * 0.7669, 1e-4));
+}
+
+TEST_CASE ("a component saved by an older version keeps the modes its Filters are modulated to", "[component][saved]")
+{
+    Edited edited;
+    const auto swept = edited.add (nodetype::filter, edited.box);
+    const auto saved = projectfile::savedComponentVar (*edited.track().findNode (edited.box));
+    const auto depthIn = [swept] (const juce::var& json)
+    {
+        const auto node = json["graph"]["nodes"][juce::Identifier (juce::String (swept))];
+        return static_cast<double> (node["modulations"]["2"]["depth"]);
+    };
+    saved["graph"]["nodes"][juce::Identifier (juce::String (swept))].getDynamicObject()->setProperty (
+        "modulations",
+        makeObject ({ { "2", makeObject ({ { "param", "mode" }, { "depth", 0.5 }, { "active", true } }) } }));
+    CHECK_THAT (depthIn (projectfile::migrateSavedComponent (saved)), WithinAbs (0.5, 1e-9));
+
+    // The last mode of each version, and of today's list.
+    for (const auto& [fileVersion, last] : { std::pair { 19, 4.0 }, { 20, 6.0 }, { 21, 8.0 } })
+    {
+        saved.getDynamicObject()->setProperty ("version", fileVersion);
+        CHECK_THAT (depthIn (projectfile::migrateSavedComponent (saved)), WithinAbs (0.5 * last / 12.0, 1e-6));
+    }
 }

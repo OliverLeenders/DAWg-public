@@ -10,6 +10,7 @@
 #include "dawg/Realtime.h"
 #include "dawg/SectionBank.h"
 #include "dawg/Svf.h"
+#include "dawg/SweepComb.h"
 #include "dawg/TransparentAdaa.h"
 #include "dawg/VarUtils.h"
 
@@ -820,14 +821,25 @@ private:
 //
 // The Notches and Disperser modes (docs/design/modern-bass.md, MB5) are chains of notches around the cutoff and of
 // all-passes at it, as many as Count says (SectionBank). Only the drive before them is oversampled.
+//
+// Comb + and Comb - (MB9 there) are a delay fed back into itself with its first peak at the cutoff (SweepComb), and only
+// the drive before them is oversampled too.
+//
+// Peak (MB10 there) is one state-variable stage of its own (FilterNode::weightsOfPeak), and Band-reject is the Low-pass
+// turned into a band-stop (FilterNode::BandStop).
 
-constexpr std::array<const char*, 9> filterModes { "Low-pass", "High-pass",  "Band-pass", "Notch",    "Ladder",
-                                                   "Diode",    "Sallen-Key", "Notches",   "Disperser" };
+constexpr std::array<const char*, 13> filterModes { "Low-pass", "High-pass",  "Band-pass",  "Notch",     "Ladder",
+                                                    "Diode",    "Sallen-Key", "Notches",    "Disperser", "Comb +",
+                                                    "Comb -",   "Peak",       "Band-reject" };
 constexpr int ladderMode = 4;
 constexpr int diodeMode = 5;
 constexpr int sallenKeyMode = 6;
 constexpr int notchesMode = 7;
 constexpr int disperserMode = 8;
+constexpr int combPlusMode = 9;
+constexpr int combMinusMode = 10;
+constexpr int peakMode = 11;
+constexpr int bandRejectMode = 12;
 
 // The modes modelled on a circuit, with their resonance in one loop, instead of state-variable stages.
 [[nodiscard]] constexpr bool isCircuitMode (int mode) noexcept
@@ -838,7 +850,13 @@ constexpr int disperserMode = 8;
 // The modes that are a SectionBank.
 [[nodiscard]] constexpr bool isBankMode (int mode) noexcept
 {
-    return mode >= notchesMode;
+    return mode == notchesMode || mode == disperserMode;
+}
+
+// The modes that are a SweepComb.
+[[nodiscard]] constexpr bool isCombMode (int mode) noexcept
+{
+    return mode == combPlusMode || mode == combMinusMode;
 }
 
 constexpr std::array<const char*, 4> filterSlopes { "12 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct" };
@@ -846,8 +864,8 @@ constexpr std::array<const char*, 4> filterSlopes { "12 dB/oct", "24 dB/oct", "3
 // The Filter's, the Saturator's and the Clipper's oversampling.
 constexpr std::array<const char*, 3> oversamplingChoices { "Off", "2x", "4x" };
 
-constexpr std::array<ParamInfo, 8> filterParams { {
-    { "mode", "Mode", 0.0f, 8.0f, 0.0f, ParamKind::choice, "", 0.0f, filterModes },
+constexpr std::array<ParamInfo, 9> filterParams { {
+    { "mode", "Mode", 0.0f, 12.0f, 0.0f, ParamKind::choice, "", 0.0f, filterModes },
     { "cutoff", "Cutoff", 20.0f, 20000.0f, 1000.0f, ParamKind::continuous, "Hz", 1000.0f },
     { "resonance", "Resonance", 0.0f, 100.0f, 0.0f, ParamKind::continuous, "%" },
     { "drive", "Drive", 0.0f, 24.0f, 0.0f, ParamKind::continuous, "dB" },
@@ -869,6 +887,8 @@ constexpr std::array<ParamInfo, 8> filterParams { {
       false },
     // How far a full-scale signal at the FM input moves the cutoff, either way.
     { "fmAmount", "FM amount", 0.0f, 10.0f, 2.0f, ParamKind::continuous, "oct" },
+    // How far apart the Band-reject's two edges are, with the cutoff in the middle.
+    { "width", "Width", 0.5f, 6.0f, 2.0f, ParamKind::continuous, "oct" },
 } };
 
 // The Filter's FM input (docs/design/sound-nodes.md, ND13) comes after the modulation pool: put before it, it would move
@@ -902,8 +922,10 @@ public:
         m_cutoff.reset (spec.sampleRate, smoothingSeconds);
         m_modulatedCutoff.reset (spec.sampleRate, modulatedCutoffSeconds);
         m_fmAmount.reset (spec.sampleRate, smoothingSeconds);
+        m_width.reset (spec.sampleRate, smoothingSeconds);
         m_circuitGains.assign (static_cast<size_t> (std::max (spec.maxBlockSize, 1) / coefficientInterval) + 1, 0.0);
-        m_bankCutoffs.assign (m_circuitGains.size(), 0.0f);
+        m_blockCutoffs.assign (m_circuitGains.size(), 0.0f);
+        m_comb.prepare (spec.sampleRate);
 
         for (auto& oversampler : m_oversamplers)
             oversampler.prepare (static_cast<size_t> (std::max (spec.maxBlockSize, 1)));
@@ -957,10 +979,15 @@ public:
         for (auto& stage : m_states)
             stage = {};
         m_circuits = {};
+        m_bandStop.reset();
         m_bank.reset();
         m_bankKey = {};
+        m_comb.reset();
+        m_combMode = -1;
         m_fmHeard = false;
         m_fmAmount.setCurrentAndTargetValue (param (7));
+        m_width.setCurrentAndTargetValue (param (8));
+        m_activeWidth.store (param (8), std::memory_order_relaxed);
         m_fmSwing.store (0.0f, std::memory_order_relaxed);
     }
 
@@ -1027,6 +1054,28 @@ public:
                * scale;
     }
 
+    static constexpr double mostPeakDecibels = 24.0; // the Peak's height at a resonance of 100 %
+
+    /**
+        The damping k of the Peak (docs/design/modern-bass.md, MB10), which is (s + 1)^2 / (s^2 + k s + 1). With k = 2 that is
+        1, and a smaller k raises the cutoff to 2 / k and leaves everything far from it alone.
+    */
+    [[nodiscard]] static double peakDamping (double resonance) noexcept
+    {
+        return 2.0 * std::pow (10.0, -mostPeakDecibels / 20.0 * std::clamp (resonance, 0.0, 100.0) / 100.0);
+    }
+
+    /**
+        How far the Band-reject's upper edge lies above the cutoff, as a ratio, for a width in octaves. The lower one lies as
+        far below it.
+    */
+    [[nodiscard]] static double rejectEdge (double octaves) noexcept { return std::exp2 (0.5 * octaves); }
+
+    /**
+        How many stages a mode has at a slope. The Peak has one, as its sides fall back to the input's level.
+    */
+    [[nodiscard]] static int stagesOf (int mode, int slope) noexcept { return mode == peakMode ? 1 : slope + 1; }
+
     /**
         The digital design of one stage of a mode's analogue prototype, 1, s^2, s or s^2 + 1 over s^2 + k s + 1.
     */
@@ -1036,6 +1085,12 @@ public:
         constexpr std::array<std::array<double, 3>, 4> numerators {
             { { 1.0, 0.0, 0.0 }, { 0.0, 0.0, 1.0 }, { 0.0, 1.0, 0.0 }, { 1.0, 0.0, 1.0 } }
         };
+
+        if (mode == peakMode)
+        {
+            return warpedCoefficients (sampleRate, cutoff, { 1.0, 2.0, 1.0 }, { 1.0, peakDamping (resonance), 1.0 });
+        }
+
         const auto k = stageDamping (resonance, stages, stage);
         return warpedCoefficients (sampleRate, cutoff, numerators[static_cast<size_t> (std::clamp (mode, 0, 3))],
                                    { 1.0, k, 1.0 });
@@ -1272,20 +1327,46 @@ private:
 
     // The coefficients for a cutoff, at the oversampling in use. A held cutoff (and a loop's 16-sample pieces of it) keeps
     // its coefficients: they are worked out again only when what they come from changes.
-    void updateCoefficients (float cutoff, double resonance, int mode, int numStages) noexcept
+    void updateCoefficients (float cutoff, double resonance, float width, int mode, int numStages) noexcept
     {
-        const SvfKey key { std::bit_cast<std::uint32_t> (cutoff), std::bit_cast<std::uint64_t> (resonance), mode,
-                           numStages, m_active };
+        const SvfKey key { std::bit_cast<std::uint32_t> (cutoff),
+                           std::bit_cast<std::uint64_t> (resonance),
+                           std::bit_cast<std::uint32_t> (width),
+                           mode,
+                           numStages,
+                           m_active };
 
         if (key == m_svfKey)
             return;
 
+        const auto shaped =
+            key.mode != m_svfKey.mode || key.resonance != m_svfKey.resonance || key.stages != m_svfKey.stages;
         m_svfKey = key;
         const auto rate = m_sampleRate * static_cast<double> (1 << m_active);
+        const auto bilinear = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
+
+        // Its upper edge lies octaves above the cutoff, where only the bilinear design is safe, so the Band-reject has that
+        // one without oversampling too.
+        if (mode == bandRejectMode)
+        {
+            if (shaped)
+                m_bandStop.setResonance (resonance, numStages);
+
+            m_bandStop.setWidth (static_cast<double> (width));
+            m_bandStop.setGain (static_cast<float> (bilinear));
+            return;
+        }
+
+        if (mode == peakMode && m_active > 0)
+        {
+            m_svfs[0] = weightsOfPeak (resonance);
+            m_svfs[0].setGain (static_cast<float> (bilinear));
+            return;
+        }
 
         if (isCircuitMode (mode))
         {
-            m_circuitG = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
+            m_circuitG = bilinear;
             return;
         }
 
@@ -1308,6 +1389,117 @@ private:
         }
     }
 
+    // The Peak's SVF without what depends on the cutoff, which setGain() adds.
+    [[nodiscard]] static SvfCoefficients weightsOfPeak (double resonance) noexcept
+    {
+        SvfCoefficients svf;
+        svf.k = static_cast<float> (peakDamping (resonance));
+        svf.high = 1.0f;
+        svf.band = 2.0f;
+        svf.low = 1.0f;
+        return svf;
+    }
+
+    /**
+        The Band-reject (docs/design/modern-bass.md, MB10): the Low-pass of the same slope and resonance with its s replaced by
+        B s / (s^2 + 1), where B is the band's width. So each of the band's two edges is the Low-pass's cutoff, with its peak
+        and its steepness, and nothing is left at the band's own cutoff.
+
+        A stage is the loop of a state-variable filter, y = x - k v1 - v2, in which both integrators are resonators at the
+        cutoff that lose nothing: v1 = p y and v2 = p v1, with p = B s / (s^2 + 1), solved without a delay. The energy in them
+        only ever falls by k and grows by what comes in, whatever the cutoff, the width and the resonance do meanwhile, so all
+        of them can be modulated at any speed. Two filters after each other with the same response can't: one takes the lows
+        down by as much as the other lifts them, and when the width moves the two don't cancel until they have settled.
+    */
+    class BandStop
+    {
+    public:
+        void reset() noexcept { m_states = {}; }
+
+        void setResonance (double resonance, int stages) noexcept
+        {
+            m_count = static_cast<size_t> (stages);
+
+            for (size_t st = 0; st < m_count; ++st)
+                m_stages[st].k = static_cast<float> (stageDamping (resonance, stages, static_cast<int> (st)));
+        }
+
+        void setWidth (double octaves) noexcept
+        {
+            const auto edge = rejectEdge (octaves);
+            m_width = static_cast<float> (edge - 1.0 / edge);
+        }
+
+        // After the two above: what depends on the cutoff, by the g of its bilinear design.
+        void setGain (float g) noexcept
+        {
+            m_gain = g;
+            m_scale = 1.0f / (1.0f + g * g);
+            m_drive = m_scale * g * m_width;
+
+            for (size_t st = 0; st < m_count; ++st)
+            {
+                auto& stage = m_stages[st];
+                stage.first = stage.k + m_drive;
+                stage.solved = 1.0f / (1.0f + m_drive * stage.first);
+            }
+        }
+
+        [[nodiscard]] float process (size_t channel, float x) noexcept
+        {
+            for (size_t st = 0; st < m_count; ++st)
+            {
+                const auto& stage = m_stages[st];
+                auto& [one, two] = m_states[st][channel];
+                const auto rest1 = m_scale * (one.band - m_gain * one.low);
+                const auto rest2 = m_scale * (two.band - m_gain * two.low);
+                x = stage.solved * (x - rest2 - stage.first * rest1);
+                const auto v1 = rest1 + m_drive * x;
+                const auto v2 = rest2 + m_drive * v1;
+                one.advance (v1, m_gain);
+                two.advance (v2, m_gain);
+            }
+
+            return x;
+        }
+
+        // Carries the left channel's state over to the right one.
+        void copyState() noexcept
+        {
+            for (auto& stage : m_states)
+                stage[1] = stage[0];
+        }
+
+    private:
+        struct Resonator
+        {
+            float band = 0.0f;
+            float low = 0.0f;
+
+            // One sample on, by its trapezoidal integrators, given what comes out of it.
+            void advance (float out, float g) noexcept
+            {
+                band = 2.0f * out - band;
+                low += 2.0f * g * out;
+            }
+        };
+
+        struct Stage
+        {
+            float k = 1.0f;
+            float first = 1.0f;  // how much of the first resonator's rest the loop takes away
+            float solved = 1.0f; // the loop's gain without a delay
+        };
+
+        std::array<Stage, maxStages> m_stages {};
+        std::array<std::array<std::array<Resonator, 2>, 2>, maxStages> m_states {}; // per stage, then channel
+        size_t m_count = 0;
+        float m_width = 1.0f;
+        float m_gain = 0.0f;
+        float m_scale = 1.0f;
+        float m_drive = 0.0f;
+    };
+
     // The Notches or the Disperser over a block, in place, at the cutoffs noted for it.
     void renderBank (int mode, const AudioOutput& out, size_t channels, int numSamples, double resonance) noexcept
     {
@@ -1319,7 +1511,7 @@ private:
 
         for (int s = 0; s < numSamples; s += coefficientInterval)
         {
-            const auto cutoff = m_bankCutoffs[static_cast<size_t> (s / coefficientInterval)];
+            const auto cutoff = m_blockCutoffs[static_cast<size_t> (s / coefficientInterval)];
             const BankKey key { std::bit_cast<std::uint32_t> (cutoff), std::bit_cast<std::uint64_t> (resonance), mode,
                                 count };
 
@@ -1338,10 +1530,13 @@ private:
         }
     }
 
-    // The state-variable stages over a stretch of samples at the running rate, after the drive if there is one.
+    // The state-variable stages or the Band-reject over a stretch of samples at the running rate, after the drive if there is
+    // one.
     void renderStages (const std::array<const float*, 2>& source, const std::array<float*, 2>& destination,
                        size_t channels, int from, int to, int numStages, const float* drive) noexcept
     {
+        const auto bandStop = m_svfKey.mode == bandRejectMode;
+
         for (size_t ch = 0; ch < channels; ++ch)
             for (int i = from; i < to; ++i)
             {
@@ -1350,8 +1545,11 @@ private:
                 if (drive != nullptr)
                     x = std::tanh (x * *drive);
 
-                for (size_t st = 0; st < static_cast<size_t> (numStages); ++st)
-                    x = m_states[st][ch].process (m_svfs[st], x);
+                if (bandStop)
+                    x = m_bandStop.process (ch, x);
+                else
+                    for (size_t st = 0; st < static_cast<size_t> (numStages); ++st)
+                        x = m_states[st][ch].process (m_svfs[st], x);
 
                 destination[ch][i] = x;
             }
@@ -1370,15 +1568,31 @@ private:
         int mode = 0;
         int stages = 1;
         double resonance = 0.0;
+        const float* widths = nullptr; // the modulated width, or nullptr
         float drive = 1.0f;
         bool saturate = false;
     };
 
-    // The FM input, or nullptr while nothing has come in there. Once something has, the filter stays on the FM path
-    // until the next reset, so its coefficients don't switch designs in the middle of a note.
-    [[nodiscard]] const float* fmInput (const ProcessContext& context, bool bank) noexcept
+    // The Band-reject's width after an interval. A modulated one is followed as closely as a modulated cutoff.
+    [[nodiscard]] float widthAfter (const float* modulated, int sample, int count) noexcept
     {
-        if (bank || context.audioInputs.size() <= filterFmInput)
+        if (modulated == nullptr)
+        {
+            m_width.setTargetValue (param (8));
+            return m_width.skip (count);
+        }
+
+        const auto towards = 1.0 - std::exp (-static_cast<double> (count) / (modulatedCutoffSeconds * m_sampleRate));
+        const auto from = m_width.getCurrentValue();
+        m_width.setCurrentAndTargetValue (from + static_cast<float> (towards) * (modulated[sample] - from));
+        return m_width.getCurrentValue();
+    }
+
+    // The FM input, or nullptr while nothing has come in there or the mode doesn't use it. Once something has, the filter stays on the FM path
+    // until the next reset, so its coefficients don't switch designs in the middle of a note.
+    [[nodiscard]] const float* fmInput (const ProcessContext& context, bool used) noexcept
+    {
+        if (! used || context.audioInputs.size() <= filterFmInput)
             return nullptr;
 
         const auto* fm = context.audioInputs[filterFmInput][0];
@@ -1437,7 +1651,7 @@ private:
                 renderCircuitMode (block.mode, in, out, block.channels, gains, block.resonance,
                                    static_cast<double> (block.drive));
             else
-                renderFmStages (block, in, out, gains);
+                renderFmStages (block, in, out, gains, widthAfter (block.widths, s + (length / 2), length));
         }
 
         // For the panel: how far the cutoff swings, falling back over a few blocks.
@@ -1537,23 +1751,41 @@ private:
         return x * (945.0f + x2 * (x2 - 105.0f)) / (945.0f + x2 * (15.0f * x2 - 420.0f));
     }
 
-    // The state-variable stages over a piece, each sample with coefficients of its own.
+    // The state-variable stages or the Band-reject over a piece, each sample with coefficients of its own.
     void renderFmStages (const FmBlock& block, const std::array<const float*, 2>& source,
-                         const std::array<float*, 2>& destination, const CircuitGains& gains) noexcept
+                         const std::array<float*, 2>& destination, const CircuitGains& gains, float width) noexcept
     {
         const auto stages = static_cast<size_t> (block.stages);
+        const auto bandStop = block.mode == bandRejectMode;
         std::array<SvfCoefficients, maxStages> svfs {};
 
-        for (size_t st = 0; st < stages; ++st)
-            svfs[st] = SvfCoefficients::weights (static_cast<SvfMode> (std::clamp (block.mode, 0, 3)),
-                                                 stageDamping (block.resonance, block.stages, static_cast<int> (st)));
+        if (bandStop)
+        {
+            m_bandStop.setResonance (block.resonance, block.stages);
+            m_bandStop.setWidth (static_cast<double> (width));
+            m_svfKey = {}; // its coefficients aren't updateCoefficients()'s any more
+        }
+        else if (block.mode == peakMode)
+        {
+            svfs[0] = weightsOfPeak (block.resonance);
+        }
+        else
+        {
+            for (size_t st = 0; st < stages; ++st)
+                svfs[st] =
+                    SvfCoefficients::weights (static_cast<SvfMode> (std::clamp (block.mode, 0, 3)),
+                                              stageDamping (block.resonance, block.stages, static_cast<int> (st)));
+        }
 
         for (int i = 0; i < gains.count; ++i)
         {
             const auto g = static_cast<float> (gains.values[i]);
 
-            for (size_t st = 0; st < stages; ++st)
-                svfs[st].setGain (g);
+            if (bandStop)
+                m_bandStop.setGain (g);
+            else
+                for (size_t st = 0; st < stages; ++st)
+                    svfs[st].setGain (g);
 
             for (size_t ch = 0; ch < block.channels; ++ch)
             {
@@ -1562,12 +1794,28 @@ private:
                 if (block.saturate)
                     x = std::tanh (x * block.drive);
 
-                for (size_t st = 0; st < stages; ++st)
-                    x = m_states[st][ch].process (svfs[st], x);
+                if (bandStop)
+                    x = m_bandStop.process (ch, x);
+                else
+                    for (size_t st = 0; st < stages; ++st)
+                        x = m_states[st][ch].process (svfs[st], x);
 
                 destination[ch][i] = x;
             }
         }
+    }
+
+    // Empties the stages that a new slope or another mode must not go on from.
+    void startStages (int mode, int slope) noexcept
+    {
+        const auto changed = std::exchange (m_appliedSlope, slope) != slope;
+
+        if (changed)
+            m_states = {};
+
+        // The Band-reject has a state of its own, which another mode would leave to go on from much later.
+        if (changed || mode != bandRejectMode)
+            m_bandStop.reset();
     }
 
     void render (const ProcessContext& context) noexcept override
@@ -1580,7 +1828,9 @@ private:
         const auto slope = std::clamp (static_cast<int> (std::lround (param (4))), 0, static_cast<int> (maxStages - 1));
         const auto circuit = isCircuitMode (mode);
         const auto bank = isBankMode (mode);
-        const auto numStages = bank ? 0 : slope + 1; // before a bank there is only the drive
+        const auto comb = isCombMode (mode);
+        const auto afterDrive = bank || comb; // these run after the oversampling, which has only the drive in it
+        const auto numStages = afterDrive ? 0 : stagesOf (mode, slope);
 
         // A new oversampling starts from silence, as a new slope does.
         if (const auto chosen = m_choice.load(); chosen != m_active)
@@ -1592,14 +1842,10 @@ private:
                 m_oversamplers[static_cast<size_t> (chosen - 1)].reset();
         }
 
-        if (slope != m_appliedSlope)
-        {
-            for (auto& stage : m_states)
-                stage = {};
-            m_appliedSlope = slope;
-        }
+        startStages (mode, slope);
 
         const auto* modulated = context.modulatedValues (1);
+        const auto* widths = context.modulatedValues (8);
         followModulation (modulated != nullptr);
         auto& cutoffSmoother = modulated != nullptr ? m_modulatedCutoff : m_cutoff;
 
@@ -1608,7 +1854,13 @@ private:
 
         const auto& in = context.audioInputs[0];
         const auto& out = context.audioOutputs[0];
-        const auto twin = context.channels == 2 && twinChannels (in, context.numSamples);
+
+        // The two combs peak at different frequencies, so one doesn't go on from the other's state.
+        if (const auto next = comb ? mode : -1; std::exchange (m_combMode, next) != next)
+            m_comb.reset();
+
+        // A comb rings on for long, so channels that got different signals stay apart, also once both are silent.
+        const auto twin = context.channels == 2 && ! m_comb.apart() && twinChannels (in, context.numSamples);
         const auto channels = twin ? size_t { 1 } : static_cast<size_t> (context.channels);
         const auto count = static_cast<size_t> (context.numSamples);
         const auto shift = m_active;
@@ -1631,11 +1883,11 @@ private:
             }
         }
 
-        const auto* fm = fmInput (context, bank);
+        const auto* fm = fmInput (context, ! afterDrive);
 
         if (fm != nullptr)
             renderFm ({ fm, modulated, context.modulatedValues (7), context.numSamples, channels, mode, numStages,
-                        resonance, drive, saturate },
+                        resonance, widths, drive, saturate },
                       source, destination, cutoffSmoother);
 
         for (int s = 0; fm == nullptr && s < context.numSamples; s += coefficientInterval)
@@ -1646,11 +1898,12 @@ private:
                 m_modulatedCutoff.setTargetValue (modulated[s + (length / 2)]);
 
             const auto cutoff = cutoffSmoother.skip (length);
+            const auto width = widthAfter (widths, s + (length / 2), length);
 
-            if (bank)
-                m_bankCutoffs[static_cast<size_t> (s / coefficientInterval)] = cutoff;
+            if (afterDrive)
+                m_blockCutoffs[static_cast<size_t> (s / coefficientInterval)] = cutoff;
             else
-                updateCoefficients (cutoff, resonance, mode, numStages);
+                updateCoefficients (cutoff, resonance, width, mode, numStages);
 
             if (circuit)
                 m_circuitGains[static_cast<size_t> (s / coefficientInterval)] = m_circuitG;
@@ -1672,6 +1925,10 @@ private:
         else
             m_bankKey.mode = -1;
 
+        if (comb)
+            m_comb.process ({ out[0], out[1] }, channels, context.numSamples, m_blockCutoffs.data(),
+                            coefficientInterval, resonance, mode == combMinusMode);
+
         if (twin)
         {
             juce::FloatVectorOperations::copy (out[1], out[0], context.numSamples);
@@ -1681,6 +1938,7 @@ private:
 
             m_circuits[1] = m_circuits[0];
             m_bank.copyState();
+            m_bandStop.copyState();
         }
 
         m_activeCutoff.store (cutoffSmoother.getCurrentValue(), std::memory_order_relaxed);
@@ -1688,7 +1946,29 @@ private:
         m_activeDrive.store (driveDb, std::memory_order_relaxed);
         m_activeSlope.store (static_cast<float> (slope), std::memory_order_relaxed);
         m_activeMode.store (static_cast<float> (mode), std::memory_order_relaxed);
+        m_activeWidth.store (m_width.getCurrentValue(), std::memory_order_relaxed);
         m_hasModulationInput.store (modulated != nullptr, std::memory_order_relaxed);
+    }
+
+    // The response of the Peak or the Band-reject in the bilinear design, at a point z^-1 of the unit circle.
+    [[nodiscard]] static std::complex<double> shapedResponse (int mode, double resonance, double octaves, int stages,
+                                                              double g, std::complex<double> z1) noexcept
+    {
+        const auto s = (1.0 - z1) / (g * (1.0 + z1));
+
+        if (mode == peakMode)
+            return (s + 1.0) * (s + 1.0) / (s * s + peakDamping (resonance) * s + 1.0);
+
+        // The Low-pass's 1 / (p^2 + k p + 1) at p = B s / (s^2 + 1), multiplied out, as p is infinite at the cutoff.
+        const auto edge = rejectEdge (octaves);
+        const auto up = (edge - 1.0 / edge) * s;
+        const auto down = s * s + 1.0;
+        std::complex<double> response = 1.0;
+
+        for (int st = 0; st < stages; ++st)
+            response *= down * down / (up * up + stageDamping (resonance, stages, st) * up * down + down * down);
+
+        return response;
     }
 
     // A circuit mode's response at low level, where its tanhs are linear, at a point z^-1 of the unit circle.
@@ -1724,8 +2004,8 @@ public:
         Drive (a saturation) is left out.
     */
     [[nodiscard]] static double responseDb (int mode, float cutoff, float resonance, double sampleRate,
-                                            double frequency, int stages = 1, int oversampling = 0,
-                                            int count = 8) noexcept
+                                            double frequency, int stages = 1, int oversampling = 0, int count = 8,
+                                            float width = 2.0f) noexcept
     {
         // The Disperser changes when a frequency comes, not how loud it is.
         if (mode == disperserMode)
@@ -1735,7 +2015,11 @@ public:
             return SectionBank::notchesDb (static_cast<double> (cutoff), static_cast<double> (resonance), count,
                                            sampleRate, frequency);
 
-        const auto stageCount = std::max (1, stages);
+        if (isCombMode (mode))
+            return SweepComb::responseDb (static_cast<double> (cutoff), static_cast<double> (resonance),
+                                          mode == combMinusMode, sampleRate, frequency);
+
+        const auto stageCount = stagesOf (mode, std::max (1, stages) - 1);
         const auto factor = static_cast<double> (1 << std::clamp (oversampling, 0, 2));
         const auto rate = sampleRate * factor;
         const auto z1 = std::polar (1.0, -2.0 * pi * std::min (frequency, 0.4999 * sampleRate) / rate);
@@ -1745,6 +2029,14 @@ public:
         {
             const auto g = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
             const auto h = circuitResponse (mode, static_cast<double> (resonance), g, z1);
+            return 20.0 * std::log10 (std::max (std::abs (h), 1.0e-9));
+        }
+
+        if (mode == bandRejectMode || (mode == peakMode && oversampling > 0))
+        {
+            const auto g = std::tan (pi * std::min (static_cast<double> (cutoff), 0.45 * rate) / rate);
+            const auto h =
+                shapedResponse (mode, static_cast<double> (resonance), static_cast<double> (width), stageCount, g, z1);
             return 20.0 * std::log10 (std::max (std::abs (h), 1.0e-9));
         }
 
@@ -1820,6 +2112,7 @@ private:
     {
         std::uint32_t cutoff = 0;
         std::uint64_t resonance = 0;
+        std::uint32_t width = 0;
         int mode = 0;
         int stages = 0;
         int shift = 0;
@@ -1840,9 +2133,13 @@ private:
 
     SectionBank m_bank;
     BankKey m_bankKey;
-    std::vector<float> m_bankCutoffs; // the cutoff for each coefficientInterval of a block
+    SweepComb m_comb;
+    int m_combMode = -1;               // the mode m_comb last ran in, or -1 while another kind of mode runs
+    std::vector<float> m_blockCutoffs; // the bank's and the comb's cutoff for each coefficientInterval of a block
     std::array<SvfCoefficients, maxStages> m_svfs {};
     SvfKey m_svfKey;
+    BandStop m_bandStop;
+    juce::SmoothedValue<float> m_width { 2.0f };
     std::array<std::array<SvfState, 2>, maxStages> m_states {}; // per stage, then channel
     std::array<Poles, 2> m_circuits {};                         // the circuit modes' states, per channel
     std::vector<double> m_circuitGains;                         // its g for each coefficientInterval of a block
@@ -1852,6 +2149,7 @@ private:
     std::atomic<float> m_activeDrive { 0.0f };
     std::atomic<float> m_activeSlope { 0.0f };
     std::atomic<float> m_activeMode { 0.0f };
+    std::atomic<float> m_activeWidth { 2.0f };
     std::atomic<bool> m_hasModulationInput { false };
     std::array<Oversampler, 2> m_oversamplers { Oversampler (1), Oversampler (2) }; // 2x and 4x
 
@@ -6290,6 +6588,45 @@ void tidyFrequencies (std::vector<double>& frequencies)
     return result;
 }
 
+// Adds what draws a sweep comb: a peak has the same width in Hz at any frequency, so the points around each lie at the same
+// parts of the way to the next one, closest together at the peak. Where the peaks stand too close to be told apart, only
+// one of several is added, with the dip beside it, which fills the space between the two levels.
+void addCombFrequencies (std::vector<double>& frequencies, double cutoff, double resonance, bool negative,
+                         double sampleRate)
+{
+    constexpr int shapedPeaks = 24;         // the first of them get points around them
+    constexpr double closestPeaks = 1.0125; // the least ratio between two of them, about half a pixel in the panel
+
+    const auto delay = SweepComb::delayFor (cutoff, negative, sampleRate);
+    const auto spacing = sampleRate / delay;
+    const auto half = 0.5 * spacing;
+    const auto narrowest = (1.0 - SweepComb::feedback (resonance)) / (2.0 * juce::MathConstants<double>::pi);
+    auto last = 0.0;
+
+    for (int peak = negative ? 0 : 1; peak * spacing <= 20000.0; ++peak)
+    {
+        const auto at = peak * spacing + (negative ? half : 0.0);
+
+        if (at < last * closestPeaks)
+            continue;
+
+        last = at;
+        frequencies.push_back (at);
+        frequencies.push_back (at + half);
+
+        if (peak > shapedPeaks)
+            continue;
+
+        for (auto away = narrowest * spacing; away < half; away *= 1.6)
+        {
+            frequencies.push_back (at - away);
+            frequencies.push_back (at + away);
+        }
+    }
+
+    std::erase_if (frequencies, [] (double frequency) { return frequency < 20.0 || frequency > 20000.0; });
+}
+
 [[nodiscard]] juce::var filterResponse (const std::map<juce::String, double>& params, double sampleRate)
 {
     const auto values = valuesOf (filterParams, params);
@@ -6312,6 +6649,36 @@ void tidyFrequencies (std::vector<double>& frequencies)
             addBellFrequencies (frequencies, SectionBank::notchFrequency (static_cast<double> (values[1]), count, i),
                                 q);
     }
+    else if (isCombMode (mode))
+    {
+        addCombFrequencies (frequencies, static_cast<double> (values[1]), static_cast<double> (values[2]),
+                            mode == combMinusMode, sampleRate);
+    }
+    else if (mode == peakMode)
+    {
+        addBellFrequencies (frequencies, values[1], 1.0 / FilterNode::peakDamping (static_cast<double> (values[2])));
+    }
+    else if (mode == bandRejectMode)
+    {
+        // The dip, and the peak at the edge either side of it, which is as sharp as the stages there and lies where the
+        // bilinear design puts it.
+        const auto octaves = static_cast<double> (values[8]);
+        const auto rate =
+            sampleRate * static_cast<double> (1 << std::clamp (static_cast<int> (std::lround (values[5])), 0, 2));
+        const auto g = std::tan (pi * static_cast<double> (values[1]) / rate);
+        addBellFrequencies (frequencies, values[1], 1.0 / octaves);
+
+        // Seen from the cutoff the edges are nearer to each other than the Low-pass's cutoff is to 0, which makes them sharper.
+        const auto edge = FilterNode::rejectEdge (octaves);
+        const auto sharpness = (edge + 1.0 / edge) / (edge - 1.0 / edge) / k;
+
+        for (const auto ratio : { edge, 1.0 / edge })
+        {
+            const auto at = std::atan (g * ratio) * rate / pi;
+            addBellFrequencies (frequencies, at, sharpness);
+            addDenseFrequencies (frequencies, at, 0.25 * octaves, 24);
+        }
+    }
     else
     {
         addBellFrequencies (frequencies, values[1], 1.0 / k);
@@ -6323,7 +6690,7 @@ void tidyFrequencies (std::vector<double>& frequencies)
 
     for (size_t i = 0; i < frequencies.size(); ++i)
         db[i] = FilterNode::responseDb (mode, values[1], values[2], sampleRate, frequencies[i], stages,
-                                        static_cast<int> (std::lround (values[5])), count);
+                                        static_cast<int> (std::lround (values[5])), count, values[8]);
 
     return makeObject ({ { "x", toArray (frequencies) }, { "y", toArray (db) } });
 }
@@ -6335,6 +6702,7 @@ juce::var FilterNode::meters() const
     const auto activeDrive = m_activeDrive.load (std::memory_order_relaxed);
     const auto activeSlope = m_activeSlope.load (std::memory_order_relaxed);
     const auto activeMode = m_activeMode.load (std::memory_order_relaxed);
+    const auto activeWidth = m_activeWidth.load (std::memory_order_relaxed);
     const auto hasModInput = m_hasModulationInput.load (std::memory_order_relaxed);
 
     const auto baseMode = static_cast<int> (std::lround (param (0)));
@@ -6346,13 +6714,15 @@ juce::var FilterNode::meters() const
     const bool differsFromBase =
         hasModInput || std::abs (activeCutoff - baseCutoff) > 0.5f || std::abs (activeResonance - baseResonance) > 0.2f
         || std::abs (activeDrive - baseDrive) > 0.1f || std::abs (activeSlope - static_cast<float> (baseSlope)) > 0.1f
-        || std::abs (activeMode - static_cast<float> (baseMode)) > 0.1f;
+        || std::abs (activeMode - static_cast<float> (baseMode)) > 0.1f
+        || (baseMode == bandRejectMode && std::abs (activeWidth - param (8)) > 0.02f);
 
     return makeObject ({ { "cutoff", activeCutoff },
                          { "resonance", activeResonance },
                          { "drive", activeDrive },
                          { "slope", activeSlope },
                          { "mode", activeMode },
+                         { "width", activeWidth },
                          { "hasModulationInput", hasModInput },
                          { "isModulated", differsFromBase },
                          { "fmSwing", m_fmSwing.load (std::memory_order_relaxed) } });
@@ -6367,7 +6737,8 @@ juce::var FilterNode::panelMeters() const
         { "drive", static_cast<double> (m_activeDrive.load (std::memory_order_relaxed)) },
         { "slope", static_cast<double> (m_activeSlope.load (std::memory_order_relaxed)) },
         { "oversampling", static_cast<double> (m_choice.load (std::memory_order_relaxed)) },
-        { "count", static_cast<double> (param (6)) }
+        { "count", static_cast<double> (param (6)) },
+        { "width", static_cast<double> (m_activeWidth.load (std::memory_order_relaxed)) }
     };
 
     auto result = meters();

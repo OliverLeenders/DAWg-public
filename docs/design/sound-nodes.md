@@ -355,7 +355,8 @@ flutes and bottles. *Built 2026-12-29.* The owner chose it over sines and noise 
   two stay in step.
 * **The port is the last one,** after the modulation slots. Before them it would have moved the slots of every saved graph, and port 1 is where a
   key input is looked for. It is mono, as both channels share the coefficients.
-* **Not in the Notches and the Disperser,** whose rows of sections are too much work to set for every sample. Their fader is dimmed.
+* **Not in the Notches and the Disperser,** whose rows of sections are too much work to set for every sample. Their fader is dimmed, as it is for
+  the combs (modern-bass.md, MB9).
 * **Without oversampling** the state-variable modes use the plain bilinear design once something has come in, until the next reset. It differs
   from the other design only near the top of the range.
 * **Bounded:** full-scale noise on 10 octaves at full resonance doesn't make any mode run away.

@@ -63,7 +63,7 @@ struct OscillatorSetup
     model.type = nodetype::oscillator;
     node->configure (model);
     wavetable::Builder::shared().waitIdle();
-    node->reset();
+    (*node).reset();
 
     std::vector<float> fm (blockSize);
     std::vector<float> sync (blockSize);
@@ -548,6 +548,27 @@ TEST_CASE ("Voice effects: cost per sample of the filters", "[.voice-bench]")
         { "Filter, Disperser, 64, swept, stereo",
           nodetype::filter,
           { { "mode", 8.0f }, { "oversampling", 0.0f }, { "count", 16.0f } },
+          "cutoff",
+          true },
+        { "Filter, Peak", nodetype::filter, { { "mode", 11.0f }, { "resonance", 50.0f } } },
+        { "Filter, Peak, swept", nodetype::filter, { { "mode", 11.0f }, { "resonance", 50.0f } }, "cutoff" },
+        { "Filter, Band-reject 12", nodetype::filter, { { "mode", 12.0f }, { "resonance", 50.0f } } },
+        { "Filter, Band-reject 48, swept",
+          nodetype::filter,
+          { { "mode", 12.0f }, { "resonance", 50.0f }, { "slope", 3.0f } },
+          "cutoff" },
+        { "Filter, Band-reject 24, width swept",
+          nodetype::filter,
+          { { "mode", 12.0f }, { "resonance", 50.0f }, { "slope", 1.0f } },
+          "width" },
+        { "Filter, Comb +", nodetype::filter, { { "mode", 9.0f }, { "oversampling", 0.0f }, { "resonance", 50.0f } } },
+        { "Filter, Comb +, swept",
+          nodetype::filter,
+          { { "mode", 9.0f }, { "oversampling", 0.0f }, { "resonance", 50.0f } },
+          "cutoff" },
+        { "Filter, Comb -, swept, stereo",
+          nodetype::filter,
+          { { "mode", 10.0f }, { "oversampling", 0.0f }, { "resonance", 50.0f } },
           "cutoff",
           true },
         { "Comb, Feedback", nodetype::comb, { { "mode", 1.0f } } },

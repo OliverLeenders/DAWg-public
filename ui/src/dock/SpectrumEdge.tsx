@@ -18,13 +18,14 @@ export const EDGE: Travel = {
 /** Where the line is drawn: at the picture's ends far enough in to see and to grab. */
 const lineAt = (hz: number) => `clamp(4px, ${percent(frequencyToPosition(hz))}, calc(100% - 4px))`;
 
-/** The line, with its value beside it while it is pointed at: to its right, or with `leftwards` to its left. */
-export function SpectrumEdge({ grip, leftwards, name }: { grip: GripState; leftwards?: boolean; name?: ReactNode }) {
+/** The line, with its value beside it while it is pointed at: to its right, or with `leftwards` to its left. It stands at its value,
+    or at the frequency `at` if that is not what the parameter is. */
+export function SpectrumEdge({ grip, at, leftwards, name }: { grip: GripState; at?: number; leftwards?: boolean; name?: ReactNode }) {
   return (
     <Grip
       grip={grip}
       className={`grip-edge ${leftwards ? 'leftwards' : ''}`}
-      style={{ left: lineAt(grip.value) }}
+      style={{ left: lineAt(at ?? grip.value) }}
       bodyClass="grip-edge-body"
       beside={
         <span className="grip-tag">
@@ -36,7 +37,7 @@ export function SpectrumEdge({ grip, leftwards, name }: { grip: GripState; leftw
 }
 
 /** Where modulation takes a line, drawn over the picture. */
-export function EdgeSwing({ grip: { swing } }: { grip: GripState }) {
+export function EdgeSwing({ grip: { swing } }: { grip: Pick<GripState, 'swing'> }) {
   if (!swing) return null;
   return (
     <>

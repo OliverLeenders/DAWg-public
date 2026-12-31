@@ -1484,6 +1484,30 @@ constexpr ParamInfo version20FilterMode { "mode", "Mode", 0.0f, 6.0f, 0.0f, Para
                                                                        : version20OscillatorParam (type, param);
 }
 
+// The Filter's mode in version 21, before Comb +, Comb -, Peak and Band-reject (docs/design/modern-bass.md, MB9, MB10).
+constexpr ParamInfo version21FilterMode { "mode", "Mode", 0.0f, 8.0f, 0.0f, ParamKind::choice };
+
+[[nodiscard]] const ParamInfo* version21Param (const juce::String& type, const juce::String& param) noexcept
+{
+    return type == nodetype::filter && param == version21FilterMode.id ? &version21FilterMode : nullptr;
+}
+
+// The parameters widened since versions 19 to 21, or nullptr for another version.
+[[nodiscard]] WidenedParam widenedSince (int saved) noexcept
+{
+    switch (saved)
+    {
+        case 19:
+            return version19Param;
+        case 20:
+            return version20Param;
+        case 21:
+            return version21Param;
+        default:
+            return nullptr;
+    }
+}
+
 // A built-in node type's parameter as it is now, or nullptr.
 [[nodiscard]] const ParamInfo* currentParam (const juce::String& type, const juce::String& param)
 {
@@ -1762,14 +1786,11 @@ juce::var migrate (const juce::var& json)
     if (static_cast<int> (result["version"]) == 18)
         result = migrateWidened (result, 19, version18Param);
 
-    // The Filter got two more modes twice, and the oscillator two more tables. The modes and tables stay; the lanes and
-    // links on them are scaled to the longer lists. That scales straight to today's lists, so a version 19 file skips
-    // version 20.
-    if (static_cast<int> (result["version"]) == 19)
-        result = migrateWidened (result, 21, version19Param);
-
-    if (static_cast<int> (result["version"]) == 20)
-        result = migrateWidened (result, 21, version20Param);
+    // The Filter got more modes three times, and the oscillator more tables. The modes and tables stay; the lanes and
+    // links on them are scaled to the longer lists. That scales straight to today's lists, so each of these versions goes
+    // to the latest one.
+    if (const auto widened = widenedSince (static_cast<int> (result["version"])); widened != nullptr)
+        result = migrateWidened (result, 22, widened);
 
     return result;
 }
@@ -2012,12 +2033,16 @@ juce::var migrateSavedComponent (const juce::var& json)
 {
     auto result = json.clone();
 
+    std::map<juce::int64, juce::String> types;
+
     // Files before version 19 don't say which they are.
     if (! result.hasProperty ("version"))
-    {
-        std::map<juce::int64, juce::String> types;
         widenGraph (result["graph"], types, version18Param);
-    }
+
+    const auto saved = result.hasProperty ("version") ? static_cast<int> (result["version"]) : 19;
+
+    if (const auto widened = widenedSince (saved); widened != nullptr)
+        widenGraph (result["graph"], types, widened);
 
     if (auto* object = result.getDynamicObject())
         object->removeProperty ("version");

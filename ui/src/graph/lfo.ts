@@ -93,23 +93,28 @@ export function paramActive(node: GraphNode, paramId: string) {
     if (paramId === 'steps') return !scale;
     if (paramId === 'scale' || paramId === 'root') return scale;
   }
-  // The Filter's Ladder and Diode modes are always 24 dB/oct and its Sallen-Key 12; Comb's Damping is in its feedback
+  // The Filter's Ladder and Diode modes are always 24 dB/oct and its Sallen-Key 12, and its combs and Peak have no slope
+  // (modern-bass.md, MB9, MB10); Comb's Damping is in its feedback
   // loop (voice-instrument-roadmap.md, E1, E2; sound-nodes.md, ND8).
   // Its Count is for the Notches and the Disperser, which have no slope (modern-bass.md, MB5).
-  if (node.type === NODE_TYPES.filter && paramId === 'slope') return Math.round(node.params.mode ?? 0) < LADDER_MODE;
-  if (node.type === NODE_TYPES.filter && paramId === 'count') return Math.round(node.params.mode ?? 0) >= NOTCHES_MODE;
-  // Nor do those two read the FM input (sound-nodes.md, ND13).
-  if (node.type === NODE_TYPES.filter && paramId === 'fmAmount') return Math.round(node.params.mode ?? 0) < NOTCHES_MODE;
+  if (node.type === NODE_TYPES.filter && paramId === 'slope') return [0, 1, 2, 3, BAND_REJECT_MODE].includes(Math.round(node.params.mode ?? 0));
+  if (node.type === NODE_TYPES.filter && paramId === 'count') return [NOTCHES_MODE, DISPERSER_MODE].includes(Math.round(node.params.mode ?? 0));
+  // How far apart the Band-reject's edges are (MB10 there).
+  if (node.type === NODE_TYPES.filter && paramId === 'width') return Math.round(node.params.mode ?? 0) === BAND_REJECT_MODE;
+  // Neither those two nor Comb + and Comb - (MB9 there) read the FM input (sound-nodes.md, ND13).
+  if (node.type === NODE_TYPES.filter && paramId === 'fmAmount') return ![NOTCHES_MODE, DISPERSER_MODE, COMB_PLUS_MODE, COMB_MINUS_MODE].includes(Math.round(node.params.mode ?? 0));
   // The Low-pass Gate's resonance is its Low-pass mode's (sound-nodes.md, ND14).
   if (node.type === NODE_TYPES.lowPassGate && paramId === 'resonance') return Math.round(node.params.mode ?? 0) === GATE_LOW_PASS;
   if (node.type === NODE_TYPES.comb && paramId === 'damping') return Math.round(node.params.mode ?? 1) === COMB_FEEDBACK;
   return paramApplies(node, paramId);
 }
 
-// The first of the Filter's modes that are modelled on a circuit.
-const LADDER_MODE = 4;
-// The first that is a row of notches or all-passes.
+// Some of the Filter's modes. From 0 to 3 are the low-, high- and band-pass and the notch.
 const NOTCHES_MODE = 7;
+const DISPERSER_MODE = 8;
+const COMB_PLUS_MODE = 9;
+const COMB_MINUS_MODE = 10;
+const BAND_REJECT_MODE = 12;
 const COMB_FEEDBACK = 1;
 const GATE_LOW_PASS = 1;
 
