@@ -83,10 +83,10 @@ export function useModulationLink(track: Track, node: GraphNode, param: ParamDes
 }
 
 /** The pixels of Alt-drag that move a modulation's depth by a knob's whole travel, as turning the knob does. */
-const DEPTH_PIXELS = 160;
+export const DEPTH_PIXELS = 160;
 
 /** Sets a modulation's depth (-1..1 of its span) by an Alt-drag on its knob (MC16). */
-function setDepth(track: Track, link: SlotLink, depth: number, gesture: string) {
+export function setDepth(track: Track, link: SlotLink, depth: number, gesture: string) {
   const owner = ownerOf(track, link.node.id);
   dispatch(
     {

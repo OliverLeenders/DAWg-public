@@ -1,131 +1,182 @@
-import { useRef, useState } from 'react';
-import { positionToFrequency } from '../graph/splits';
-import { useNodeAnalysis, useNodeDrag } from './analysis';
+import { useLayoutEffect } from 'react';
+import { readTheme } from '../canvas/theme';
+import { useCanvas } from '../canvas/useCanvas';
+import { toPosition } from '../graph/params';
+import { frequencyToPosition, positionToFrequency } from '../graph/splits';
+import { useNodeAnalysis } from './analysis';
+import { Grip, GripLabel, GripValue, useGrip, type GripState, type Travel } from './Grip';
 import { Knob } from './Knob';
-import { bandEdges, changeBar, gainToTop, OTT_BANDS, OTT_CROSSOVERS, OTT_RANGE, ottHit } from './ottView';
+import { bandEdges, changeBar, dipPath, gainToTop, inputLevel, meterFill, OTT_BANDS, OTT_RANGE } from './ottView';
+import { drawFrequencyGrid, drawSpectrum } from './panelDraw';
 import type { PanelProps } from './panels';
-import { Section } from './Section';
 
-// OTT's panel (docs/design/modern-bass.md, section 3): the three bands side by side, each with a bar for how far it is being
-// turned up or down right now and a line for its own level. A band drags up and down, a crossover left and right; a double-click
-// resets either.
+// OTT's panel (docs/design/modern-bass.md, section 3), in the order the sound goes through it: Input as a fader with its meter;
+// a slider with two ends for how far the bands may be turned up and down; the three bands over the spectrum that comes out, each
+// with a bar for how far it is being turned up or down right now and a line for its own level; Output; and Depth and Time.
+// Everything in the picture is taken hold of where it is (Grip.tsx), so Depth is the only knob.
 
-const REACH_PX = 5;
+const percent = (share: number) => `${share * 100}%`;
+const graphOf = (held: HTMLElement) => held.closest('.ott-graph')?.getBoundingClientRect();
 
-type Drag = { param: string; band: boolean; y: number; from: number; last: number; fine: boolean };
+/** A band's level, on the picture's dB scale. */
+const LEVEL: Travel = { axis: 'y', pixels: (held) => ((graphOf(held)?.height ?? 0) * 48) / (2 * OTT_RANGE) };
+/** A crossover, along the frequency axis. */
+const EDGE: Travel = {
+  axis: 'x',
+  pixels: (held) => graphOf(held)?.width ?? 0,
+  toShare: frequencyToPosition,
+  fromShare: positionToFrequency,
+};
+/** The two halves of the slider: up from the middle, and down from it. */
+const UP: Travel = { axis: 'y', pixels: (held) => held.getBoundingClientRect().height };
+const DOWN: Travel = { axis: 'y', pixels: (held) => -held.getBoundingClientRect().height };
+const FADER: Travel = { axis: 'y', pixels: (held) => held.getBoundingClientRect().height };
+/** Time has 60 px of drag for each time ten. */
+const TIME: Travel = {
+  axis: 'x',
+  pixels: () => 120,
+  toShare: (value) => Math.log10(value / 10) / 2,
+  fromShare: (share) => 10 * 100 ** share,
+};
+
+/** A fader with a level meter in it. */
+function Fader({ grip, name, level }: { grip: GripState; name: string; level: number }) {
+  const at = (value: number) => percent(toPosition(grip.param, value));
+  return (
+    <Grip
+      grip={grip}
+      className="ott-column"
+      bodyClass="ott-track ott-fader"
+      beside={<GripLabel grip={grip} name={name} />}
+    >
+      <span className={`ott-meter ${level > -6 ? 'hot' : ''}`} style={{ height: percent(meterFill(level)) }} />
+      {grip.swing && (
+        <span className="ott-swing" style={{ bottom: at(grip.swing.low), top: percent(1 - toPosition(grip.param, grip.swing.high)) }} />
+      )}
+      {grip.swing?.now !== undefined && <span className="ott-now" style={{ bottom: at(grip.swing.now) }} />}
+      <span className="ott-thumb" style={{ bottom: at(grip.value) }} />
+    </Grip>
+  );
+}
+
+/** One half of the slider for Upward and Downward. What Depth leaves of it is bright. */
+function Reach({ grip, name, depth }: { grip: GripState; name: 'Up' | 'Down'; depth: number }) {
+  const side = name === 'Up' ? 'bottom' : 'top';
+  const share = grip.value / 100;
+  return (
+    <Grip grip={grip} className={`ott-reach ${name.toLowerCase()}`} bodyClass="ott-track" beside={<GripLabel grip={grip} name={name} />}>
+      <span className="ott-reach-fill" style={{ [side]: 0, height: percent(share) }} />
+      <span className="ott-reach-fill bright" style={{ [side]: 0, height: percent((share * depth) / 100) }} />
+      {grip.swing && (
+        <span className="ott-swing" style={{ [side]: percent(grip.swing.low / 100), height: percent((grip.swing.high - grip.swing.low) / 100) }} />
+      )}
+      {grip.swing?.now !== undefined && <span className="ott-now" style={{ [side]: percent(grip.swing.now / 100) }} />}
+      <svg className="ott-end" style={{ [side]: percent(share) }} viewBox="0 0 18 8" aria-hidden>
+        <path d={name === 'Up' ? 'M0 8 H18 L9 0 Z' : 'M0 0 H18 L9 8 Z'} />
+      </svg>
+    </Grip>
+  );
+}
 
 export function OttPanel({ track, node, info }: PanelProps) {
   const param = (id: string) => info.params.find((p) => p.id === id)!;
-  const knob = (id: string) => <Knob track={track} node={node} param={param(id)} />;
-  const edit = useNodeDrag(track.id, node.id, node.params);
-  const value = (id: string) => edit.values[id] ?? param(id).default;
-  const meters = useNodeAnalysis(track.id, node.id)?.meters as Record<string, number> | null | undefined;
-  const drag = useRef<Drag | null>(null);
-  const [overCrossover, setOverCrossover] = useState(false);
-  const edges = bandEdges(value('lowCross'), value('highCross'));
+  const useParamGrip = (id: string, travel: Travel) => useGrip(track, node, param(id), travel);
+  const input = useParamGrip('input', FADER);
+  const output = useParamGrip('output', FADER);
+  const up = useParamGrip('up', UP);
+  const down = useParamGrip('down', DOWN);
+  const time = useParamGrip('time', TIME);
+  const bands = [useParamGrip('low', LEVEL), useParamGrip('mid', LEVEL), useParamGrip('high', LEVEL)];
+  const crossovers = [useParamGrip('lowCross', EDGE), useParamGrip('highCross', EDGE)];
 
-  const hit = (e: React.MouseEvent<HTMLElement>) => {
-    const bounds = e.currentTarget.getBoundingClientRect();
-    const width = Math.max(1, bounds.width);
-    const found = ottHit((e.clientX - bounds.left) / width, edges, REACH_PX / width);
-    return 'band' in found ? { param: OTT_BANDS[found.band].id, band: true } : { param: OTT_CROSSOVERS[found.crossover], band: false };
-  };
-  const within = (id: string, v: number) => Math.min(param(id).max, Math.max(param(id).min, v));
+  const analysis = useNodeAnalysis(track.id, node.id);
+  const meters = analysis?.meters as Record<string, number> | null | undefined;
+  const spectrum = analysis?.spectrum ?? null;
+  const depth = analysis?.live?.depth ?? node.params.depth ?? param('depth').default;
+  const edges = bandEdges(crossovers[0].value, crossovers[1].value);
 
-  const start = (e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0) return;
-    const found = hit(e);
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { ...found, y: e.clientY, from: value(found.param), last: value(found.param), fine: e.shiftKey };
-    edit.begin([found.param]);
-  };
-  const move = (e: React.PointerEvent<HTMLElement>) => {
-    const d = drag.current;
-    if (!d) {
-      setOverCrossover(!hit(e).band);
-      return;
-    }
-    const bounds = e.currentTarget.getBoundingClientRect();
-    if (!d.band) {
-      edit.drag({ [d.param]: within(d.param, positionToFrequency((e.clientX - bounds.left) / Math.max(1, bounds.width))) });
-      return;
-    }
-    // Pressing or letting go of Shift carries on from where it is.
-    if (e.shiftKey !== d.fine) Object.assign(d, { y: e.clientY, from: d.last, fine: e.shiftKey });
-    const moved = ((d.y - e.clientY) / Math.max(1, bounds.height)) * 2 * OTT_RANGE;
-    d.last = within(d.param, d.from + moved / (d.fine ? 10 : 1));
-    edit.drag({ [d.param]: d.last });
-  };
-  const end = () => {
-    if (!drag.current) return;
-    drag.current = null;
-    edit.end();
-  };
-  const reset = (e: React.MouseEvent<HTMLElement>) => {
-    const { param: id } = hit(e);
-    edit.set({ [id]: param(id).default });
-  };
+  const canvas = useCanvas();
+  useLayoutEffect(() => {
+    const ctx = canvas.context();
+    if (!ctx || canvas.size.width < 16 || canvas.size.height < 16) return;
+    const theme = readTheme();
+    drawFrequencyGrid(ctx, canvas.size, theme, OTT_RANGE, 12);
+    drawSpectrum(ctx, canvas.size, theme, spectrum);
+  });
 
   return (
-    <div className="device-panel ott-panel response-panel dense-controls">
-      <div className="response-main">
-        <div
-          className={`response-display ott-display ${overCrossover ? 'crossover' : ''}`}
-          title="Drag a band up or down for its level (Shift: fine) and an edge across to move it, double-click to reset"
-          onPointerDown={start}
-          onPointerMove={move}
-          onPointerUp={end}
-          onPointerCancel={end}
-          onLostPointerCapture={end}
-          onDoubleClick={reset}
-        >
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="What each band is turned up or down by">
-            <line className="response-zero" x1={0} x2={100} y1={50} y2={50} />
-            {OTT_BANDS.map(({ id, change }, i) => {
-              const left = edges[i] * 100;
-              const width = (edges[i + 1] - edges[i]) * 100;
-              const bar = changeBar(meters?.[change] ?? 0);
-              const level = gainToTop(value(id)) * 100;
-              return (
-                <g key={id} className={`tone-band-${i}`}>
-                  <rect className="ott-band" x={left} y={0} width={width} height={100} />
-                  <rect className="ott-change" x={left + width * 0.2} y={bar.top * 100} width={width * 0.6} height={bar.height * 100} />
-                  <line className="ott-level" x1={left} x2={left + width} y1={level} y2={level} />
-                </g>
-              );
-            })}
-            {[1, 2].map((i) => (
-              <line key={i} className="band-split-crossover" x1={edges[i] * 100} x2={edges[i] * 100} y1={0} y2={100} />
-            ))}
-          </svg>
-          {OTT_BANDS.map(({ id, name }, i) => (
-            <span key={id} className="ott-name" style={{ left: `${edges[i] * 100}%`, width: `${(edges[i + 1] - edges[i]) * 100}%` }}>
-              {name}
-              {Math.abs(value(id)) >= 0.05 && <span>{`${value(id) > 0 ? '+' : ''}${value(id).toFixed(1)}`}</span>}
-            </span>
-          ))}
-        </div>
+    <div className="device-panel ott-panel dense-controls">
+      <Fader grip={input} name="In" level={inputLevel(meters)} />
+      <div className="ott-column">
+        <Reach grip={up} name="Up" depth={depth} />
+        <Reach grip={down} name="Down" depth={depth} />
       </div>
-      <div className="partials-sections">
-        <Section label="Amount">
-          {knob('depth')}
-          {knob('time')}
-          {knob('up')}
-          {knob('down')}
-        </Section>
-        <Section label="Bands">
-          {knob('low')}
-          {knob('mid')}
-          {knob('high')}
-        </Section>
-        <Section label="Crossovers">
-          {knob('lowCross')}
-          {knob('highCross')}
-        </Section>
-        <Section label="Gain">
-          {knob('input')}
-          {knob('output')}
-        </Section>
+      <div className="ott-graph">
+        <canvas ref={canvas.ref} />
+        {OTT_BANDS.map(({ id, change, name }, i) => {
+          const grip = bands[i];
+          const bar = changeBar(meters?.[change] ?? 0);
+          return (
+            <Grip
+              key={id}
+              grip={grip}
+              className={`ott-band tone-band-${i}`}
+              style={{ left: percent(edges[i]), width: percent(edges[i + 1] - edges[i]) }}
+              bodyClass="ott-band-body"
+              beside={
+                <span className={`ott-name ${Math.abs(grip.value) >= 0.05 ? 'set' : ''}`}>
+                  {name} <GripValue grip={grip} />
+                </span>
+              }
+            >
+              <span className="ott-change" style={{ top: percent(bar.top), height: percent(bar.height) }} />
+              {grip.swing && (
+                <span
+                  className="ott-swing"
+                  style={{ top: percent(gainToTop(grip.swing.high)), bottom: percent(1 - gainToTop(grip.swing.low)) }}
+                />
+              )}
+              {grip.swing?.now !== undefined && <span className="ott-now" style={{ top: percent(gainToTop(grip.swing.now)) }} />}
+              <span className="ott-level" style={{ top: percent(gainToTop(grip.value)) }} />
+            </Grip>
+          );
+        })}
+        {crossovers.map((grip, i) => (
+          <Grip
+            key={grip.param.id}
+            grip={grip}
+            className={`ott-edge ${i === 1 ? 'leftwards' : ''}`}
+            style={{ left: percent(edges[i + 1]) }}
+            bodyClass="ott-edge-body"
+            beside={
+              <span className="ott-tag">
+                <GripValue grip={grip} />
+              </span>
+            }
+          />
+        ))}
+        {crossovers.map(({ swing, param: { id } }) =>
+          swing ? (
+            <span
+              key={id}
+              className="ott-swing across"
+              style={{ left: percent(frequencyToPosition(swing.low)), right: percent(1 - frequencyToPosition(swing.high)) }}
+            />
+          ) : null,
+        )}
+        {crossovers.map(({ swing, param: { id } }) =>
+          swing?.now !== undefined ? <span key={id} className="ott-now across" style={{ left: percent(frequencyToPosition(swing.now)) }} /> : null,
+        )}
+      </div>
+      <Fader grip={output} name="Out" level={analysis ? Math.max(...analysis.level) : -120} />
+      <div className="ott-amount">
+        <Knob track={track} node={node} param={param('depth')} />
+        <Grip grip={time} className="ott-time" bodyClass="ott-time-body" beside={<GripLabel grip={time} name="Time" />}>
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+            {time.swing?.now !== undefined && <path className="ott-dip live" d={dipPath(time.swing.now)} />}
+            <path className="ott-dip" d={dipPath(time.value)} />
+          </svg>
+        </Grip>
       </div>
     </div>
   );

@@ -314,6 +314,7 @@ small buttons), `--icon-l` 16 px (alone in a 24–28 px button), stroke 2 (1.5 a
 | `Select` | the one native `<select>` style with a drawn chevron, at the three heights | Eight per-place select rules |
 | `NumberField` | drag-number and click-to-type, boxed or underlined (in text), with unit | `DragNumber`, `ValueText`, `ParamField` look |
 | `Knob`, `Stepper` | as now; states below | — |
+| `Grip` | a part of a picture that is a parameter's control (a line, an edge, a fader), with all a knob does; for where a knob would repeat what the picture shows | OTT's ten knobs besides Depth |
 | `Section` | as now, plus `actions` | — |
 | `Readouts` | as now | — |
 | `Tabs` | view tabs (underline) and lane tabs (raised); nothing else | Three tab styles |

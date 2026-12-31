@@ -477,16 +477,69 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
   .modfx-sections > .panel-section:last-child { grid-column: auto; }
 }
 
-/* OTT: a bar for how far each band is turned up or down, and a line for its level (docs/design/modern-bass.md, section 3). */
-.ott-display { cursor: ns-resize; }
-.ott-display.crossover { cursor: ew-resize; }
-.ott-band { fill: var(--tone); fill-opacity: 0.08; }
-.ott-change { fill: var(--tone); fill-opacity: 0.75; }
-.ott-level { stroke: var(--text); stroke-width: 1.5; stroke-opacity: 0.8; vector-effect: non-scaling-stroke; }
-.ott-name { position: absolute; top: 2px; padding: 0 var(--space-2); display: flex; flex-wrap: wrap; column-gap: var(--space-2); overflow: hidden; pointer-events: none; font-size: var(--text-xs); line-height: 14px; max-height: 28px; color: var(--text-dim); }
-.ott-name > span { font-family: var(--mono); white-space: nowrap; }
+/* A part of a picture that is a parameter's control (Grip.tsx): its name, and its value in the same place while pointed at. */
+.grip-label { position: relative; flex: none; height: 14px; line-height: 14px; font-size: var(--text-xs); text-align: center; white-space: nowrap; }
+.grip-label .grip-value { display: none; position: absolute; top: 0; left: 50%; transform: translateX(-50%); font-family: var(--mono); }
+.grip-label input.grip-value.editing { width: 48px; height: 14px; }
+.grip:is(:hover, .held, :focus-within) .grip-name { visibility: hidden; }
+.grip:is(:hover, .held, :focus-within) .grip-value { display: block; }
+.grip.mod-target { outline: 1px dashed color-mix(in srgb, var(--mod) 70%, transparent); outline-offset: -1px; }
+.grip.mod-driven { outline: 1px solid var(--mod); outline-offset: -1px; }
+.grip.mod-drop { background: color-mix(in srgb, var(--mod) 35%, transparent); }
+.grip.mod-mapping { outline: 1px dashed color-mix(in srgb, var(--mod) 55%, transparent); outline-offset: -1px; }
+.grip.link-marked, .grip.link-from { outline: 1px solid var(--link); outline-offset: -1px; }
+.grip:is(.link-source, .link-target) :is(.grip-label, .ott-name, .ott-tag) { box-shadow: inset 0 -1px var(--link); }
+.grip:is(.mod-mapping, .link-linking) [role='slider'] { cursor: crosshair; }
+.grip:has(.midi-learning) { animation: midi-learn 0.8s ease-in-out infinite alternate; outline: 1px solid var(--learn); outline-offset: -1px; }
+
+/* OTT (docs/design/modern-bass.md, section 3): faders at both ends, and the bands over the spectrum with their controls in them. */
+.ott-panel { gap: var(--space-3); }
+.ott-column { flex: none; width: 28px; display: flex; flex-direction: column; gap: var(--space-1); min-height: 0; }
+.ott-track { position: relative; flex: 1; min-height: 0; width: 14px; margin: 0 auto; box-sizing: border-box; background: var(--lcd); border: 1px solid var(--border-strong); border-radius: var(--radius-s); cursor: ns-resize; touch-action: none; }
+.ott-meter { position: absolute; left: 2px; right: 2px; bottom: 0; background: var(--meter-low); opacity: 0.75; }
+.ott-meter.hot { background: var(--meter-mid); }
+.ott-thumb { position: absolute; left: -3px; right: -3px; height: 5px; margin-bottom: -2.5px; background: var(--text); border-radius: var(--radius-s); }
+.ott-swing { position: absolute; left: 0; right: 0; background: var(--mod); opacity: 0.3; pointer-events: none; }
+.ott-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--mod-point); pointer-events: none; }
+.ott-reach { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.ott-reach.up { flex-direction: column-reverse; margin-bottom: calc(-1 * var(--space-1)); }
+.ott-reach.up .ott-track { border-bottom: 0; border-radius: var(--radius-s) var(--radius-s) 0 0; }
+.ott-reach.down .ott-track { border-top-color: var(--text-faint); border-radius: 0 0 var(--radius-s) var(--radius-s); }
+.ott-reach-fill { position: absolute; left: 2px; right: 2px; background: var(--accent); opacity: 0.25; }
+.ott-reach-fill.bright { opacity: 0.8; }
+.ott-end { position: absolute; left: -4px; width: 20px; height: 7px; fill: var(--text); }
+.ott-reach.up .ott-end { margin-bottom: -7px; }
+.ott-reach.down .ott-end { margin-top: -7px; }
+.ott-graph { position: relative; flex: 1 1 0; min-width: 200px; min-height: 0; overflow: hidden; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius); }
+.ott-graph > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ott-band { position: absolute; top: 0; bottom: 0; }
+.ott-band-body { position: absolute; inset: 0; background: color-mix(in srgb, var(--tone) 8%, transparent); cursor: ns-resize; touch-action: none; }
+.ott-band:is(:hover, .held) .ott-band-body { background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.ott-change { position: absolute; left: 50%; width: min(60%, 64px); transform: translateX(-50%); background: var(--tone); opacity: 0.75; pointer-events: none; }
+.ott-level { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--text); opacity: 0.85; }
+.ott-band:is(:hover, .held) .ott-level { height: 4px; margin-top: -2px; opacity: 1; }
+.ott-name { position: absolute; top: 2px; left: var(--space-3); right: 0; overflow: hidden; pointer-events: none; font-size: var(--text-xs); line-height: 14px; color: var(--text-dim); white-space: nowrap; }
+.ott-name :is(.value-text, input) { font-family: var(--mono); pointer-events: auto; }
+.ott-name input.value-text.editing { width: 9ch; }
+.ott-band:not(:hover, .held, :focus-within) .ott-name:not(.set) .value-text { visibility: hidden; }
+.ott-edge { position: absolute; top: 0; bottom: 0; width: 11px; margin-left: -5.5px; }
+.ott-edge-body { position: absolute; inset: 0; cursor: ew-resize; touch-action: none; }
+.ott-edge-body::before { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px; background: var(--text); opacity: 0.7; }
+.ott-edge:is(:hover, .held) .ott-edge-body::before { left: 4px; width: 3px; opacity: 1; }
+.ott-tag { display: none; position: absolute; bottom: 18px; left: 9px; padding: 0 var(--space-2); background: var(--bg-float); border-radius: var(--radius-s); font-family: var(--mono); font-size: var(--text-xs); line-height: 16px; white-space: nowrap; }
+.ott-edge.leftwards .ott-tag { left: auto; right: 9px; }
+.ott-edge:is(:hover, .held, :focus-within) .ott-tag { display: block; }
+.ott-swing.across { top: 0; bottom: 0; opacity: 0.18; }
+.ott-now.across { top: 0; bottom: 0; right: auto; width: 2px; height: auto; margin-left: -1px; }
+.ott-amount { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); }
+.ott-panel .ott-amount .knob svg { width: 44px; height: 44px; }
+.ott-time { width: 56px; display: flex; flex-direction: column; gap: var(--space-1); }
+.ott-time-body { height: 36px; background: var(--lcd); border: 1px solid var(--border-strong); border-radius: var(--radius-s); cursor: ew-resize; touch-action: none; }
+.ott-time-body svg { display: block; width: 100%; height: 100%; }
+.ott-dip { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.ott-dip.live { stroke: var(--mod); }
 @container (height < 124px) {
-  .ott-panel .partials-sections { grid-template-columns: none; grid-auto-flow: column; }
+  .ott-amount { flex-direction: row; gap: var(--space-3); }
 }
 /* Frequency Shifter: a note's overtones, and where each side's go (docs/design/modern-bass.md, MB7). */
 .shifter-before { stroke: var(--text-dim); stroke-width: 1; stroke-opacity: 0.45; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }

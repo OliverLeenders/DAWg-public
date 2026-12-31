@@ -82,8 +82,21 @@ Good to know when making a sound:
 
 ## 3. OTT's panel
 
-The three bands side by side, as wide as they are on a log frequency axis. In each a bar shows how far it is being turned up or down right
-now, and a line its own level. A band drags up and down, a crossover left and right, and a double-click resets either.
+*Redone 2026-12-31, on the owner's word:* it had eleven knobs beside a picture of 232 px in a card of 600. Now the controls are parts of the
+picture, which is 426 px wide, and Depth is the only knob. From left to right, as the sound goes through it:
+
+* **Input,** a fader with the level that comes in inside it.
+* **Upward and Downward,** one slider with two ends around the picture's zero line: how far the bars may go up, and how far down. What Depth
+  leaves of it is bright.
+* **The bands** side by side, as wide as they are on a log frequency axis, over the spectrum that comes out. In each a bar shows how far it is
+  being turned up or down right now, and a line its own level. A band drags up and down, a crossover left and right. The frequencies are named
+  as in the EQ.
+* **Output,** a fader with the level that goes out.
+* **Depth,** and **Time** as a picture of what a loud note of 150 ms does to the gain. It drags sideways: further is slower.
+
+A name gives way to the value while it is pointed at, and the value can be typed into. Every one of them does what a knob does: Shift, a
+double-click to reset, modulation dropped on it and shown on it, Alt-drag, MIDI learn, automation, links and Map mode. That is in
+`ui/src/dock/Grip.tsx`, for other panels to use; the upright slider (`ParamSlider.tsx`) is built on it too.
 
 ## 4. The steps to come
 

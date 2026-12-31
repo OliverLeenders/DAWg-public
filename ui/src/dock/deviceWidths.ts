@@ -35,7 +35,7 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.flanger]: { initial: 500, min: 390 },
   [NODE_TYPES.phaser]: { initial: 500, min: 390 },
   [NODE_TYPES.rotary]: { initial: 520, min: 420 },
-  [NODE_TYPES.ott]: { initial: 600, min: 530 },
+  [NODE_TYPES.ott]: { initial: 600, min: 400 },
   [NODE_TYPES.frequencyShifter]: { initial: 520, min: 440 },
   [NODE_TYPES.pitchShifter]: { initial: 640, min: 540 },
   [NODE_TYPES.lowPassGate]: { initial: 560, min: 480 },
