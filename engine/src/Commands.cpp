@@ -4289,6 +4289,16 @@ void fillDrumPads (GraphNode& node, Project& result, const juce::var& spec)
                         {
                             scope.graph.nodes.push_back (makeUserNode (result, scope, args));
 
+                            // Comes with a cable into it, as an ADSR does from the notes (docs/design/modulation.md, M3).
+                            if (const auto& from = args["connectFrom"]; from.isObject())
+                            {
+                                const Connection connection { requireId (from, "fromNode"),
+                                                              requireInt (from, "fromPort"),
+                                                              scope.graph.nodes.back().id, requireInt (from, "input") };
+                                validateConnection (scope.graph, connection, scope.component);
+                                scope.graph.connections.push_back (connection);
+                            }
+
                             // Dropped on a cable (docs/design/phase8-node-graph.md, section 7): into its path.
                             const auto& into = args["insertInto"];
 

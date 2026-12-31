@@ -34,6 +34,8 @@ export interface Item extends PickedNode {
   instrument?: boolean;
   /** A sound that comes with DAWg, which can't be deleted. */
   stock?: boolean;
+  /** A component's ports, which are its own rather than its type's. */
+  ports?: Pick<ComponentGraph, 'inputs' | 'outputs'>;
 }
 
 /** Whether an item answers a search, in its name, its maker or description, its format or its category. */
@@ -104,6 +106,7 @@ export function componentItems(saved: SavedComponent[], kind: PickerKind, instru
         shelf: category,
         instrument: true,
         stock: true,
+        ports: c,
       };
     });
   const patches = kind === 'instrument' ? [] : PATCHES.map(
@@ -115,6 +118,7 @@ export function componentItems(saved: SavedComponent[], kind: PickerKind, instru
       vendor: p.hint,
       format: 'Component',
       folders: PATCH_FOLDERS[p.key] ?? ['builtin'],
+      ports: patchComponent(p),
     }),
   );
   const own = saved
@@ -132,6 +136,7 @@ export function componentItems(saved: SavedComponent[], kind: PickerKind, instru
         folders: [...(instrument && instruments ? (['sounds'] as const) : []), ...(instrument && kind === 'instrument' ? [] : (['components'] as const))],
         ...(instrument ? { shelf: YOURS } : {}),
         instrument,
+        ports: c,
       };
     });
   return [...intoShelves(stock).flatMap((shelf) => shelf.items), ...patches, ...own];
@@ -165,12 +170,15 @@ export function PluginPicker({
   title,
   instruments = true,
   voice = false,
+  fits,
 }: {
   kind: PickerKind;
   /** For kind 'any': whether instruments are offered (only instrument tracks hold them). */
   instruments?: boolean;
   /** For kind 'any': nodes for a voice graph, which holds no plugins (docs/design/phase12-voice-scope.md, V6). */
   voice?: boolean;
+  /** Leaves out what doesn't go where it is being picked for. */
+  fits?: (item: Item) => boolean;
   x: number;
   y: number;
   onPick: (picked: PickedNode) => void;
@@ -202,8 +210,9 @@ export function PluginPicker({
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const patches = componentItems(saved, kind, instruments && !voice);
-    return [...patches, ...builtinItems(nodeTypes, kind, instruments && !voice, voice), ...scriptItems(scripts, kind), ...fromScan];
-  }, [plugins, nodeTypes, scripts, saved, kind, instruments, voice]);
+    const items = [...patches, ...builtinItems(nodeTypes, kind, instruments && !voice, voice), ...scriptItems(scripts, kind), ...fromScan];
+    return fits ? items.filter(fits) : items;
+  }, [plugins, nodeTypes, scripts, saved, kind, instruments, voice, fits]);
   const folders = useMemo(() => intoFolders(all), [all]);
   const searching = filter.trim() !== '';
   const items = useMemo(() => {
@@ -287,7 +296,8 @@ export function PluginPicker({
                 {folder.items.map((item) => entry(item, item.format === 'Built-in' ? '' : item.vendor))}
               </Submenu>
             ))}
-          {plugins.length === 0 && !voice && kind !== 'midiEffect' && <p className="empty">No plugins scanned yet: use Scan in the plugin panel.</p>}
+          {all.length === 0 && <p className="empty">Nothing goes here.</p>}
+          {plugins.length === 0 && !voice && !fits && kind !== 'midiEffect' && <p className="empty">No plugins scanned yet: use Scan in the plugin panel.</p>}
         </div>
       )}
     </Menu>

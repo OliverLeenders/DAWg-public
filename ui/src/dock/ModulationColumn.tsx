@@ -5,6 +5,7 @@ import { DeviceMenu } from '../components/DeviceMenu';
 import { DragNumber } from '../components/DragNumber';
 import { isModulationSource, nodeName } from '../components/chain';
 import { infoOf } from '../graph/nodeInfo';
+import { notesInto } from '../graph/notes';
 import { depthSpan, depthStep, formatDepth } from '../graph/params';
 import { allowedInVoiceGraph, findNode, graphOf, ownerOf, runsPerVoice } from '../graph/voice';
 import { dispatch, useDawg } from '../store/store';
@@ -74,7 +75,7 @@ function addSource(track: Track, type: string, scope?: number) {
   const nodes = Object.values(graph.nodes);
   const x = Math.min(0, ...nodes.map((n) => n.x)) - 240;
   const y = Math.min(0, ...nodes.map((n) => n.y)) + nodes.filter(isModulationSource).length * 140;
-  dispatch({ command: 'addNode', args: { trackId: track.id, ...(scope === undefined ? {} : { voiceNodeId: scope }), type, x, y } });
+  dispatch({ command: 'addNode', args: { trackId: track.id, ...(scope === undefined ? {} : { voiceNodeId: scope }), type, x, y, ...notesInto(type, graph, scope === undefined ? undefined : findNode(track, scope)?.component) } });
 }
 
 /** What the column's open source is while the Links chip is open (docs/design/parameter-linking.md, L16). */

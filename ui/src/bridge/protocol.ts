@@ -1205,6 +1205,10 @@ export type Command =
         /** A Stereo Split or Merge in left/right; a Band Split's band count (docs/design/split-nodes.md). */
         mode?: 'leftRight';
         bands?: number;
+        /** What a component holds. */
+        component?: ComponentGraph;
+        /** A cable from another node's output into the new node's `input` port. */
+        connectFrom?: { fromNode: number; fromPort: number; input: number };
         /** Puts the new node in this cable's path, through its `input` and `output` ports. */
         insertInto?: Connection & { input: number; output: number };
       };

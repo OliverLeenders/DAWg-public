@@ -18,8 +18,8 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { NODE_TYPES, type Command, type Connection, type GraphNode, type Track, type TrackGraph } from '../bridge/protocol';
-import { PluginPicker, pickedComponent, type PickedNode } from '../components/PluginPicker';
+import { NODE_TYPES, type Command, type ComponentGraph, type Connection, type GraphNode, type Track, type TrackGraph } from '../bridge/protocol';
+import { PluginPicker, pickedComponent, type Item, type PickedNode } from '../components/PluginPicker';
 import { actions, dispatch, newGestureId, reportError, useDawg } from '../store/store';
 import { ui, useUi } from '../store/uiStore';
 import { layout, useLayout } from '../store/layoutStore';
@@ -31,8 +31,10 @@ import { clearOverlaps, GrowthWatch } from './overlaps';
 import { facing, translate } from './cables';
 import { curveHits, routeAround, type Box as RouteBox, type CableEnd } from './routing';
 import { RoutedEdge } from './RoutedEdge';
-import { detachment, graphAfter, insertionCables, makeRoom, ShakeDetector, type Box, type Detachment } from './insertNode';
+import { cableKind, detachment, graphAfter, insertionCables, makeRoom, ShakeDetector, type Box, type Detachment } from './insertNode';
+import { notesInto } from './notes';
 import { PATCHES, patchCommand } from './patches';
+import { isSplit } from './splits';
 import { closesLoop, connectionProblem, feedbackChips, feedbackNodes, isLoopBack, loopNodePosition } from './validate';
 import { findNode, graphOf, levelOf, ownerChain, runsPerVoice, scopeName, showScope } from './voice';
 import { isModulationSource, nodeLabels, nodeName } from '../components/chain';
@@ -112,6 +114,8 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
   // The way around what it would cross of each cable without bends of its own, for where the nodes are now.
   const [routes, setRoutes] = useState<Map<string, Point[]>>(new Map());
   const [edgeMenu, setEdgeMenu] = useState<{ cable: Connection; x: number; y: number } | null>(null);
+  // The cable a node is being picked for, and where it was right-clicked.
+  const [inserting, setInserting] = useState<{ cable: Connection; x: number; y: number } | null>(null);
 
   // The model is the source of truth: rebuild the nodes when it changes, keeping the local selection.
   useEffect(() => {
@@ -371,7 +375,7 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
 
   const addNode = (picked: PickedNode, x: number, y: number) =>
     dispatch(
-      { command: 'addNode', args: { trackId: track.id, ...scope, type: picked.type, plugin: picked.plugin, code: picked.code, mode: picked.mode, x, y } },
+      { command: 'addNode', args: { trackId: track.id, ...scope, type: picked.type, plugin: picked.plugin, code: picked.code, mode: picked.mode, x, y, ...notesInto(picked.type, graph, inside) } },
       placeNew(),
     );
 
@@ -426,6 +430,57 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
         : [],
     );
     return { x: Math.round(room.x), moves };
+  };
+
+  /** Adds a node into a cable's path, with what is to the right making room, as one undo step. x and y are as the model stores them. */
+  const insertNew = (picked: PickedNode, target: { cable: Connection; cables: [Connection, Connection] }, x: number, y: number, component?: ComponentGraph) => {
+    const room = roomFor({ x, y, ...NEW_NODE_SIZE }, target.cable, -1);
+    const command: Command = {
+      command: 'addNode',
+      args: {
+        trackId: track.id,
+        ...scope,
+        type: picked.type,
+        plugin: picked.plugin,
+        code: picked.code,
+        mode: picked.mode,
+        component,
+        x: room.x,
+        y,
+        insertInto: { ...target.cable, input: target.cables[0].toPort, output: target.cables[1].fromPort },
+      },
+    };
+    dispatch({ command: 'batch', args: { label: 'Insert node', commands: [...room.moves, command] } }, placeNew());
+  };
+
+  /** The cables that would take the place of the right-clicked one if a new node of this kind went into it. */
+  const cablesThrough = (type: string, ports?: Pick<ComponentGraph, 'inputs' | 'outputs'>) =>
+    inserting && insertionCables(graph, { id: -1, type, component: ports } as GraphNode, inserting.cable, (n) => infoOf(track.id, n, types, statuses, inside));
+
+  // A split or merge would pass on only part of the sound, so the menu leaves it out; it can still be dragged onto a cable.
+  const fitsCable = useCallback(
+    (item: Item) => !isSplit(item.type) && !!cablesThrough(item.type, item.ports),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [inserting, graph, types, statuses, inside],
+  );
+
+  /** Puts a picked node where the cable was right-clicked. */
+  const insertPicked = (picked: PickedNode) => {
+    if (!inserting) return;
+    const { cable, x, y } = inserting;
+    const at = facing(flow.screenToFlowPosition({ x, y }), direction === 'vertical');
+    void pickedComponent(picked)
+      .then((component) => {
+        const cables = cablesThrough(picked.type, component);
+        if (cables)
+          insertNew(picked, { cable, cables }, Math.round(at.x - NEW_NODE_SIZE.width / 2), Math.round(at.y - NEW_NODE_SIZE.height / 2), component);
+      })
+      .catch(reportError);
+  };
+
+  const stopInserting = () => {
+    setInserting(null);
+    setInsertInto(null);
   };
 
   const copySelection = () => {
@@ -771,23 +826,7 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
           addNode(picked, Math.round(at.x), Math.round(at.y));
           return;
         }
-        // Dropped on a cable: the node goes into its path, and what is to the right makes room, as one undo step.
-        const room = roomFor({ x, y, ...NEW_NODE_SIZE }, target.cable, -1);
-        const command: Command = {
-          command: 'addNode',
-          args: {
-            trackId: track.id,
-            ...scope,
-            type: picked.type,
-            plugin: picked.plugin,
-            code: picked.code,
-            mode: picked.mode,
-            x: room.x,
-            y,
-            insertInto: { ...target.cable, input: target.cables[0].toPort, output: target.cables[1].fromPort },
-          },
-        };
-        dispatch({ command: 'batch', args: { label: 'Insert node', commands: [...room.moves, command] } }, placeNew());
+        insertNew(picked, target, x, y);
       }}
     >
       <ReactFlow<GraphFlowNode, Edge>
@@ -897,8 +936,11 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
                     command: 'setNodePosition',
                     args: { trackId: track.id, ...scope, nodeId: node.data.node.id, x: room.x, y: Math.round(y) },
                   },
-                  rewire('disconnect', dropped.cable),
-                  ...dropped.cables.map((c) => rewire('connect', c)),
+                  // A modulation slot forgets its parameter with its last cable, so the new one goes in first. A note input
+                  // takes only one, so there the old one goes first.
+                  ...(cableKind(graph, dropped.cable, (n) => infoOf(track.id, n, types, statuses, inside)) === 'modulation'
+                    ? [...dropped.cables.map((c) => rewire('connect', c)), rewire('disconnect', dropped.cable)]
+                    : [rewire('disconnect', dropped.cable), ...dropped.cables.map((c) => rewire('connect', c))]),
                 ],
               },
             });
@@ -1095,6 +1137,15 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
       </div>
       {edgeMenu && (
         <Menu onClose={() => setEdgeMenu(null)} at={{ x: edgeMenu.x, y: edgeMenu.y }} onClick={() => setEdgeMenu(null)}>
+          <button
+            className="menu-item"
+            onClick={() => {
+              setInserting(edgeMenu);
+              setInsertInto(edgeId(edgeMenu.cable));
+            }}
+          >
+            Insert node…
+          </button>
           <button className="menu-item" disabled={!edgeMenu.cable.bends?.length} onClick={() => resetCables([edgeMenu.cable])}>
             Reset cable
           </button>
@@ -1118,6 +1169,22 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
       )}
       {problem && <div className="graph-problem">{problem}</div>}
       {nodeMenu && <DeviceMenu track={track} node={nodeMenu.node} x={nodeMenu.x} y={nodeMenu.y} onClose={() => setNodeMenu(null)} />}
+      {inserting && (
+        <PluginPicker
+          kind="any"
+          title="Insert into cable"
+          instruments={track.kind === 'instrument'}
+          voice={runsPerVoice(track, voiceNodeId)}
+          fits={fitsCable}
+          x={inserting.x}
+          y={inserting.y}
+          onPick={(picked) => {
+            insertPicked(picked);
+            stopInserting();
+          }}
+          onClose={stopInserting}
+        />
+      )}
       {menu && (
         <PluginPicker
           kind="any"

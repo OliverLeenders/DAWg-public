@@ -46,7 +46,8 @@ The graph view shows a depth as the amount a full-scale source moves the paramet
 range.
 
 **(M3) The ADSR.** A modulation source with a note input and an audio trigger input (the trigger is also its key
-input, so key sends from other tracks can drive it). Attack, decay and release in ms, sustain in percent. Attack,
+input, so key sends from other tracks can drive it). One added in the graph or the dock is connected to the notes at once,
+where there are any: the Sequencer, the Voice Input, or the note input of the component it is in (2026-12-31). Attack, decay and release in ms, sustain in percent. Attack,
 decay and release are each a free curve segment like the LFO shape's (CurveShape::free): a cubic Bezier whose
 handles point at one tension point, anywhere in the rectangle between the segment's ends (each handle as long as the
 way to it, scaled by how far it lies along the line from the handle's node to the rectangle's opposite side:

@@ -9,6 +9,7 @@ const infos: Record<string, Partial<NodeTypeInfo>> = {
   effect: { inputs: [port('modulation'), port('audio'), port('audio')], outputs: [port('audio')], userEditable: true },
   synth: { inputs: [port('events')], outputs: [port('audio')], userEditable: true },
   arp: { inputs: [port('events')], outputs: [port('events')], userEditable: true },
+  curve: { inputs: [{ ...port('modulation'), signal: true }], outputs: [port('modulation')], userEditable: true },
   lfo: { inputs: [], outputs: [port('modulation')], userEditable: true },
   output: { inputs: [port('audio')], outputs: [port('audio')], userEditable: false },
 };
@@ -56,6 +57,12 @@ describe('inserting a node into a cable', () => {
     ]);
   });
 
+  it('takes a modulation cable through a signal input', () => {
+    const [lfo, curve] = [node(4, 'lfo'), node(3, 'curve')];
+    const modulation = cable(4, 0, 2, 0);
+    expect(insertionCables(graphOf([lfo, b, curve], [modulation]), curve, modulation, infoFor)).toEqual([cable(4, 0, 3, 0), cable(3, 0, 2, 0)]);
+  });
+
   it('refuses a node that is connected', () => {
     const c = node(3, 'effect');
     const other = cable(3, 0, 2, 2);
@@ -63,7 +70,7 @@ describe('inserting a node into a cable', () => {
     expect(insertionCables(graphOf([a, b], [wire]), a, wire, infoFor)).toBeNull();
   });
 
-  it('refuses a node without ports of the kind, a modulation cable and a fixed node', () => {
+  it('refuses a node without ports of the kind, a parameter slot and a fixed node', () => {
     const synth = node(3, 'synth');
     expect(insertionCables(graphOf([a, b, synth], [wire]), synth, wire, infoFor)).toBeNull();
 

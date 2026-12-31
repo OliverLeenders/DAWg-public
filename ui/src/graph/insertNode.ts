@@ -6,11 +6,18 @@ import type { Connection, GraphNode, NodeTypeInfo, TrackGraph } from '../bridge/
 
 type InfoFor = (node: GraphNode) => NodeTypeInfo | undefined;
 
+/** What a cable carries. */
+export function cableKind(graph: TrackGraph, cable: Connection, infoFor: InfoFor) {
+  const from = graph.nodes[String(cable.fromNode)];
+  return from && infoFor(from)?.outputs[cable.fromPort]?.type;
+}
+
 /**
  * The two cables that replace `cable` when `node` is inserted into it, or null if it can't be: the node must have no
  * connections, and an input and an output of the kind the cable carries (its first of each, so a sidechain input stays
- * free). Modulation cables have no signal path to continue through a node. No further checks are needed: a node
- * without connections can't close a loop, and each cable's far end keeps the one connection it had.
+ * free). A modulation cable goes through a signal input, as the modulation utilities have, not a slot that moves one of
+ * the node's parameters. No further checks are needed: a node without connections can't close a loop, and each cable's
+ * far end keeps the one connection it had.
  */
 export function insertionCables(
   graph: TrackGraph,
@@ -20,13 +27,12 @@ export function insertionCables(
 ): [Connection, Connection] | null {
   if (Object.values(graph.connections).some((c) => c.fromNode === node.id || c.toNode === node.id)) return null;
 
-  const from = graph.nodes[String(cable.fromNode)];
-  const kind = from ? infoFor(from)?.outputs[cable.fromPort]?.type : undefined;
-  if (!kind || kind === 'modulation') return null;
+  const kind = cableKind(graph, cable, infoFor);
+  if (!kind) return null;
 
   const info = infoFor(node);
   if (info?.userEditable === false) return null;
-  const input = info?.inputs.findIndex((port) => port.type === kind) ?? -1;
+  const input = info?.inputs.findIndex((port) => port.type === kind && (kind !== 'modulation' || port.signal)) ?? -1;
   const output = info?.outputs.findIndex((port) => port.type === kind) ?? -1;
   if (input < 0 || output < 0) return null;
 

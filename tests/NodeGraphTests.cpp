@@ -399,6 +399,80 @@ TEST_CASE ("addNode can put the new node in a cable's path", "[graph][commands]"
     CHECK (has (a, c));
     CHECK (has (c, b));
     CHECK_FALSE (has (a, b));
+
+    // A component too, through its own ports.
+    const auto cable = makeObject (
+        { { "fromNode", c }, { "fromPort", 0 }, { "toNode", b }, { "toPort", 0 }, { "input", 0 }, { "output", 0 } });
+    rig.edit ("addNode", { { "trackId", rig.trackId }, { "type", nodetype::component }, { "insertInto", cable } });
+    const auto& after = rig.track().graph.connections;
+    const auto component = rig.track().graph.nodes.back().id;
+    CHECK (std::ranges::find (after, Connection { c, 0, component, 0 }) != after.end());
+    CHECK (std::ranges::find (after, Connection { component, 0, b, 0 }) != after.end());
+}
+
+TEST_CASE ("addNode can put a utility in a modulation cable's path", "[graph][commands]")
+{
+    GraphRig rig;
+    const auto add = [&] (const char* type)
+    {
+        rig.edit ("addNode", { { "trackId", rig.trackId }, { "type", type } });
+        return rig.track().graph.nodes.back().id;
+    };
+    const auto lfo = add (nodetype::lfo);
+    const auto filter = add (nodetype::filter);
+    const auto& ports = NodeRegistry::builtin().find (nodetype::filter)->inputs;
+    const auto slot = static_cast<int> (
+        std::ranges::find_if (ports, [] (const PortInfo& p) { return p.type == PortType::modulation; })
+        - ports.begin());
+    const auto cable = makeObject ({ { "fromNode", lfo },
+                                     { "fromPort", 0 },
+                                     { "toNode", filter },
+                                     { "toPort", slot },
+                                     { "input", 0 },
+                                     { "output", 0 } });
+    rig.edit ("connect", { { "trackId", rig.trackId },
+                           { "fromNode", lfo },
+                           { "fromPort", 0 },
+                           { "toNode", filter },
+                           { "toPort", slot } });
+    rig.edit ("setModulation", { { "trackId", rig.trackId },
+                                 { "nodeId", filter },
+                                 { "port", slot },
+                                 { "param", "cutoff" },
+                                 { "depth", 0.5 } });
+
+    rig.edit ("addNode", { { "trackId", rig.trackId }, { "type", nodetype::slew }, { "insertInto", cable } });
+    const auto& graph = rig.track().graph;
+    const auto slew = graph.nodes.back().id;
+    CHECK (std::ranges::find (graph.connections, Connection { lfo, 0, slew, 0 }) != graph.connections.end());
+    CHECK (std::ranges::find (graph.connections, Connection { slew, 0, filter, slot }) != graph.connections.end());
+
+    // The slot keeps what it moves.
+    const auto& slots = std::ranges::find (graph.nodes, filter, &GraphNode::id)->modulations;
+    REQUIRE (slots.contains (slot));
+    CHECK (slots.at (slot).param == "cutoff");
+    CHECK_THAT (slots.at (slot).depth, WithinAbs (0.5, 1e-6));
+}
+
+TEST_CASE ("addNode can come with a cable into the new node", "[graph][commands]")
+{
+    auto project = apply ({}, "addTrack", { { "kind", "instrument" } });
+    const auto trackId = project.tracks[0]->id;
+    const auto sequencer = project.tracks[0]->graph.nodes.front();
+    REQUIRE (sequencer.type == nodetype::sequencer);
+    const auto from = [&] (int input)
+    { return makeObject ({ { "fromNode", sequencer.id }, { "fromPort", 0 }, { "input", input } }); };
+
+    project =
+        apply (project, "addNode", { { "trackId", trackId }, { "type", nodetype::adsr }, { "connectFrom", from (0) } });
+    const auto& graph = project.tracks[0]->graph;
+    const auto adsr = graph.nodes.back().id;
+    CHECK (std::ranges::find (graph.connections, Connection { sequencer.id, 0, adsr, 0 }) != graph.connections.end());
+
+    // The trigger input takes audio: nothing is added.
+    CHECK_THROWS_AS (
+        apply (project, "addNode", { { "trackId", trackId }, { "type", nodetype::adsr }, { "connectFrom", from (1) } }),
+        CommandError);
 }
 
 TEST_CASE ("addNodes checks pasted modulations like setModulation", "[graph][commands]")

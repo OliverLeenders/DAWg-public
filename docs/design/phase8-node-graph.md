@@ -127,10 +127,14 @@ never turned back into a chain automatically.
 
 * **Inserting a node into a cable** (2026-11-01): dragging a single node without connections over a cable highlights the
   cable, and dropping it there replaces A -> B with A -> node -> B, using the node's first input and output of the
-  cable's kind (graph/insertNode.ts), as one undo step with the move. Audio and event cables only.
+  cable's kind (graph/insertNode.ts), as one undo step with the move. A modulation cable takes nodes with a signal input
+  (Math, Curve, Quantise, Slew; since 2026-12-31), and the slot at its far end keeps its parameter and depth.
   A node dragged from the palette does the same (`addNode` with `insertInto`, since its id isn't known beforehand).
   There is no layout: the inserted node keeps its place unless it sits on A, and all nodes from B's position on move
   along by what clears it, with 40 units of padding, keeping their shape.
+  Right-clicking a cable and choosing Insert node does the same from the add menu, which then offers only what the cable
+  can go through (2026-12-31): factory patches and saved effects too, but no split or merge, which would pass on part of
+  the sound, and no Faust script, whose ports aren't known before it compiles.
 * **Taking a node out:** shaking it while dragging (three quick changes of direction) shows its cables gone and A -> B
   closed; the drop makes that one undo step with the move, and may insert it into another cable. What came into its
   first audio or event input goes on to what its first output of that kind fed; other cables just go.
