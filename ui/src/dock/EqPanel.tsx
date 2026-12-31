@@ -66,15 +66,6 @@ const hasGain = (type: BandType) => type === 'bell' || type === 'lowShelf' || ty
 const hasSlope = (type: BandType) => type === 'hp' || type === 'lp';
 const hasQ = (type: BandType) => !hasSlope(type);
 
-/** The phase shift, in degrees, at the panel's top and bottom edges for a band: an HP or LP turns the phase by 90 per
-    6 dB/oct, wherever its frequency is, and a bell or notch by at most 90. A sharp shelf or tilt (a high Q) goes further,
-    so the phase itself counts too. Doubling steps, so the scale rarely changes while a band is moved. */
-export function phaseRange(type: BandType, slope: number, phase: number[]): number {
-  const full = hasSlope(type) ? 90 * (Math.round(slope) + 1) : 90;
-  const largest = phase.reduce((most, degrees) => Math.max(most, Math.abs(degrees)), full);
-  return 90 * Math.pow(2, Math.ceil(Math.log2(largest / 90)));
-}
-
 /** A band's parameters, by the ids of its first type (`id` is their prefix), and its colour: a cut's, or the nth
     band's (tokens.css, --eq-cut and --eq-band-n). */
 interface Band {
@@ -184,7 +175,7 @@ export function EqPanel({ track, node, info }: PanelProps) {
       ctx.globalAlpha = 0.6;
       drawCurve(ctx, canvas.size, curve.x, curve.bands[shown], RANGE, colour, 1.5, true);
       const phase = curve.phases?.[shown];
-      if (phase) drawPhase(ctx, canvas.size, theme, curve.x, phase, phaseRange(typeOf(BANDS[shown]), value(param(BANDS[shown], 'Slope')), phase), colour);
+      if (phase) drawPhase(ctx, canvas.size, theme, curve.x, phase, colour);
       ctx.globalAlpha = 1;
     }
     if (curve?.side) {

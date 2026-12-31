@@ -95,9 +95,9 @@ dynamics' key filters, the Bit Crusher's filters and the Convolution Reverb's cu
 
 **(C11) The hovered or dragged band shows its phase shift.** A dashed line in the band's colour, beside its own curve:
 what the band does to the phase, from its running filter's coefficients (`phases` in the EQ's response, in degrees). Zero is
-the 0 dB line; the edges are ±90° (±180° for a sharp shelf or tilt), and ±90° per 6 dB/octave for a pass filter, rounded up
-to 90, 180, 360 or 720, with the scale named on the right. The phase isn't wrapped, so a steep filter's has no jumps; only a
-notch's has, at its frequency. It is the running filter's own phase: a low-pass's turns back towards zero near Nyquist, where an analogue one's doesn't. There is no line for the bands together: it would cover the curve for something only of
+the 0 dB line and the edges are always ±180°, with ±90° named on the right. A steeper filter's phase wraps: it leaves at one
+edge and comes back at the other. (Until 2026-12-31 it didn't wrap and the edges followed the band's type and slope, from 90
+to 720; a scale that changes was confusing to read.) A notch's phase also jumps, at its frequency. It is the running filter's own phase: a low-pass's turns back towards zero near Nyquist, where an analogue one's doesn't. There is no line for the bands together: it would cover the curve for something only of
 interest while a band is moved.
 
 **(C6) Several nodes can be watched.** `nodes.watch` takes a list, so the EQ's spectrum and the compressor's meters

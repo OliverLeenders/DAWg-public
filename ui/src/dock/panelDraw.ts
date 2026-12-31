@@ -170,20 +170,38 @@ export function drawCurve(
   }
 }
 
-/** A band's phase shift in degrees, as a dashed line about the 0 dB line with `range` at the top and bottom edges, and
-    its scale named on the right, halfway up and down. */
-export function drawPhase(
-  ctx: CanvasRenderingContext2D,
-  size: Size,
-  theme: Theme,
-  xs: number[],
-  degrees: number[],
-  range: number,
-  colour: string,
-) {
+/** A continuous phase in degrees, cut where it passes ±180°: each piece ends on one edge, and the next starts on the other
+    at the same frequency. A phase that only reaches ±180° stays in one piece. */
+export function wrapPhase(xs: number[], degrees: number[]): Array<{ x: number[]; y: number[] }> {
+  if (xs.length === 0) return [];
+  // The full turns the current piece is off by.
+  let turns = Math.abs(degrees[0]) <= 180 ? 0 : Math.round(degrees[0] / 360);
+  let piece = { x: [xs[0]], y: [degrees[0] - 360 * turns] };
+  const pieces = [piece];
+  for (let i = 1; i < xs.length; i++) {
+    while (Math.abs(degrees[i] - 360 * turns) > 180) {
+      const way = degrees[i] > 360 * turns ? 1 : -1;
+      const along = (360 * turns + 180 * way - degrees[i - 1]) / (degrees[i] - degrees[i - 1]);
+      const x = xs[i - 1] * Math.pow(xs[i] / xs[i - 1], along);
+      piece.x.push(x);
+      piece.y.push(180 * way);
+      piece = { x: [x], y: [-180 * way] };
+      pieces.push(piece);
+      turns += way;
+    }
+    piece.x.push(xs[i]);
+    piece.y.push(degrees[i] - 360 * turns);
+  }
+  return pieces;
+}
+
+/** A band's phase shift in degrees, as a dashed line about the 0 dB line, always with ±180° at the top and bottom edges: it
+    wraps there. The scale is named on the right, halfway up and down. */
+export function drawPhase(ctx: CanvasRenderingContext2D, size: Size, theme: Theme, xs: number[], degrees: number[], colour: string) {
+  const range = 180;
   ctx.globalAlpha = 0.55;
   ctx.setLineDash([4, 4]);
-  drawCurve(ctx, size, xs, degrees, range, colour, 1.25);
+  for (const piece of wrapPhase(xs, degrees)) drawCurve(ctx, size, piece.x, piece.y, range, colour, 1.25);
   ctx.setLineDash([]);
 
   ctx.globalAlpha = 0.8;
