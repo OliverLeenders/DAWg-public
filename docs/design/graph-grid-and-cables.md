@@ -51,7 +51,7 @@ and the other port, with rounded corners (4 px radius), so a hand-routed cable r
   neighbours stretch. Dragging a cable that has no bends gives it two (a step), at the point grabbed.
 * **Double-click a cable** to add a bend there; **double-click a bend** to remove it.
 * Bends snap to the grid when snapping is on (G3).
-* A cable's right-click menu has **Reset cable** (removes its bends), and the graph toolbar's menu **Reset all cables**
+* A cable's right-click menu has **Insert node**, **Reset cable** (removes its bends) and **Delete cable**, and the graph toolbar's menu **Reset all cables**
   for the selection or the whole graph.
 * Selection and hover as cables have today; the bends show as small handles (DS13) only on a hovered or selected cable.
 

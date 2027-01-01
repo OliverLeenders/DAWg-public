@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, ChevronRight, TriangleAlert, Workflow } from 'lucide-react';
+import { ArrowDown, ArrowRight, ChevronRight, Plus, RotateCcw, Trash2, TriangleAlert, Workflow } from 'lucide-react';
 import { infoOf } from './nodeInfo';
 import {
   Background,
@@ -19,6 +19,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { NODE_TYPES, type Command, type ComponentGraph, type Connection, type GraphNode, type Track, type TrackGraph } from '../bridge/protocol';
+import { MenuItem } from '../components/MenuItem';
 import { PluginPicker, pickedComponent, type Item, type PickedNode } from '../components/PluginPicker';
 import { actions, dispatch, newGestureId, reportError, useDawg } from '../store/store';
 import { ui, useUi } from '../store/uiStore';
@@ -543,6 +544,9 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
     else if (commands.length > 1) dispatch({ command: 'batch', args: { label, commands } });
     if ([...editable].some((id) => id === selectedNode?.nodeId)) ui.selectNode(null);
   };
+
+  const deleteCable = ({ fromNode, fromPort, toNode, toPort }: Connection) =>
+    dispatch({ command: 'disconnect', args: { trackId: track.id, ...scope, fromNode, fromPort, toNode, toPort } });
 
   const deleteSelection = (removed: { nodes: GraphFlowNode[]; edges: Edge[] }) => {
     const nodeIds = removed.nodes.filter((n) => n.data.info?.userEditable !== false).map((n) => n.data.node.id);
@@ -1137,18 +1141,16 @@ function Canvas({ track, graph, voiceNodeId }: { track: Track; graph: TrackGraph
       </div>
       {edgeMenu && (
         <Menu onClose={() => setEdgeMenu(null)} at={{ x: edgeMenu.x, y: edgeMenu.y }} onClick={() => setEdgeMenu(null)}>
-          <button
-            className="menu-item"
+          <MenuItem
+            icon={Plus}
+            label="Insert node…"
             onClick={() => {
               setInserting(edgeMenu);
               setInsertInto(edgeId(edgeMenu.cable));
             }}
-          >
-            Insert node…
-          </button>
-          <button className="menu-item" disabled={!edgeMenu.cable.bends?.length} onClick={() => resetCables([edgeMenu.cable])}>
-            Reset cable
-          </button>
+          />
+          <MenuItem icon={RotateCcw} label="Reset cable" disabled={!edgeMenu.cable.bends?.length} onClick={() => resetCables([edgeMenu.cable])} />
+          <MenuItem icon={Trash2} label="Delete cable" shortcut="Del" danger onClick={() => deleteCable(edgeMenu.cable)} />
         </Menu>
       )}
       {alignMenu && (
