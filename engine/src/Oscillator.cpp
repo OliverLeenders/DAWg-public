@@ -78,14 +78,15 @@ constexpr std::array<const char*, 3> qualityChoices { "1x", "2x", "4x" };
 
 // What Phase distortion does to the cycle (SR10): leans it towards a saw, squeezes it into a pulse, or reads it several
 // times faster under a window that restarts with each cycle, which makes a peak at a harmonic or at a fixed frequency.
-constexpr std::array<const char*, 4> phaseShapeChoices { "Saw", "Pulse", "Resonant", "Formant" };
+constexpr std::array<const char*, 5> phaseShapeChoices { "Saw", "Pulse", "Resonant", "Fixed formant", "Soft resonant" };
 
 enum class PhaseShape
 {
     saw,
     pulse,
     resonant,
-    formant,
+    fixedFormant,
+    softResonant,
 };
 
 // Position starts on Basic shapes' saw: its frames 0, 21, 42 and 63 of 64 are the pure sine, triangle, saw and square.
@@ -157,15 +158,16 @@ constexpr double foldWetRate = 4.0;
 // Phase distortion at 100 % reads the first half of the cycle in 2 % of it (C7).
 constexpr double kneeRange = 0.48;
 
-// The other phase shapes at 100 % (SR10): Pulse reads the whole cycle in 4 % of it, Resonant has its peak at the 32nd
-// harmonic, and Formant at 12.8 kHz, from 100 Hz at 0 %. The peaks move by the same share of an octave for each percent.
+// The other phase shapes at 100 % (SR10): Pulse reads the whole cycle in 4 % of it, Resonant and Soft resonant have their
+// peak at the 32nd harmonic, and Fixed formant at 12.8 kHz, from 100 Hz at 0 %. The peaks move by the
+// same share of an octave for each percent.
 constexpr double pulseRange = 0.96;
-constexpr float resonantOctaves = 5.0f;
+constexpr float harmonicOctaves = 5.0f;
 constexpr double formantLowest = 100.0;
 constexpr float formantOctaves = 7.0f;
 
-// Resonant is fully wet from 12.5 % on, so that turning it up from 0 doesn't jump.
-constexpr double resonantWetRate = 8.0;
+// Resonant and Soft resonant are fully wet from 12.5 % on, so that turning them up from 0 doesn't jump.
+constexpr double harmonicWetRate = 8.0;
 
 // Where Resonant starts to read the cycle: at a sine's lowest point.
 constexpr double resonantStart = 0.75;
@@ -575,7 +577,8 @@ private:
         const auto fmOn = any (signals.fmAmount) || params().get (fmAmountParam) > 0.0f;
         const auto feedbackOn = any (signals.feedback) || params().get (feedbackParam) > 0.0f;
         const auto shapingOn = any (signals.fold) || params().get (foldParam) > 0.0f || any (signals.distortion)
-                               || params().get (phaseDistortionParam) > 0.0f || phaseShape() == PhaseShape::formant;
+                               || params().get (phaseDistortionParam) > 0.0f
+                               || phaseShape() == PhaseShape::fixedFormant;
         m_modulated = (fmOn && any (fm)) || feedbackOn || any (sync) || shapingOn;
     }
 
@@ -758,10 +761,19 @@ private:
     {
         PhaseShape shape = PhaseShape::saw;
         double knee = 0.5; // Saw: distort()'s
-        double wet = 0.0;  // Resonant: its share, the plain cycle the rest
+        double wet = 0.0;  // Resonant and Soft resonant: their share, the plain cycle the rest
         Value ratio {};    // the others: how many times faster than the phase the cycle is read
         Value base {};     // Pulse: the mean to take off; Resonant: the cycle's value at resonantStart
     };
+
+    // The window (4t (1 - t))^2 over the cycle, at phase `t`: 0 at its ends and 1 in the middle.
+    template <typename Value>
+    [[nodiscard]] static forcedinline Value softWindow (Value t) noexcept
+    {
+        using Scalar = std::conditional_t<std::is_same_v<Value, double>, double, float>;
+        const auto root = (t - t * t) * Scalar { 4 };
+        return root * root;
+    }
 
     // A cycle read through one of the phase shapes but Saw (SR10), at phase `t`; `read` gives its value at a phase.
     // Value is a double, or four lanes.
@@ -769,8 +781,9 @@ private:
     // Pulse reads the whole cycle early and then rests on its first value. Resonant reads it over and over at `ratio`
     // times the speed, from its lowest point and measured from there, under a window that falls from 1 to 0 over the
     // cycle: a saw whose harmonics end in a peak, as a resonant low-pass filter leaves one. The window closes before the
-    // next cycle starts, so the ratio need not be whole. Formant has the window (4t (1 - t))^2, which opens and closes
-    // softly, and nothing under the peak: a band around it.
+    // next cycle starts, so the ratio need not be whole. Soft resonant and Fixed formant have the window (4t (1 - t))^2, which
+    // opens and closes softly, and nothing under the peak: a band around it. Soft resonant reads around the middle of the cycle,
+    // so that at a ratio of 1 it's the plain cycle under the window.
     template <typename Value, typename Read>
     [[nodiscard]] static forcedinline Value throughShape (const Bend<Value>& bend, Value t, const Read& read) noexcept
     {
@@ -779,14 +792,22 @@ private:
         if (bend.shape == PhaseShape::pulse)
             return read (upToOne (t * bend.ratio)) - bend.base;
 
-        if (bend.shape == PhaseShape::formant)
-        {
-            const auto root = (t - t * t) * Scalar { 4 };
-            return root * root * read (wrap ((t - Scalar { 0.5 }) * bend.ratio));
-        }
+        if (bend.shape == PhaseShape::fixedFormant)
+            return softWindow (t) * read (wrap ((t - Scalar { 0.5 }) * bend.ratio));
 
         if (bend.wet <= 0.0)
             return read (t);
+
+        if (bend.shape == PhaseShape::softResonant)
+        {
+            const auto peaked = softWindow (t) * read (wrap ((t - Scalar { 0.5 }) * bend.ratio + Scalar { 0.5 }));
+
+            if (bend.wet >= 1.0)
+                return peaked;
+
+            const auto plain = read (t);
+            return plain + (peaked - plain) * static_cast<Scalar> (bend.wet);
+        }
 
         // The window's mean is a half, which leaves half the base as an offset to take off; and two thirds keep the
         // value within -1 and 1.
@@ -842,15 +863,15 @@ private:
     }
 
     // How many times faster than its phase a phase shape other than Saw reads the cycle at an amount of Phase distortion;
-    // for Formant, the cycles it reads in a sample.
+    // for Fixed formant, the cycles it reads in a sample.
     [[nodiscard]] static double peakOf (PhaseShape shape, double amount, double rate) noexcept
     {
         const auto exponent = static_cast<float> (amount);
 
-        if (shape == PhaseShape::resonant)
-            return static_cast<double> (fastExp2 (resonantOctaves * exponent));
+        if (shape == PhaseShape::resonant || shape == PhaseShape::softResonant)
+            return static_cast<double> (fastExp2 (harmonicOctaves * exponent));
 
-        if (shape == PhaseShape::formant)
+        if (shape == PhaseShape::fixedFormant)
             return static_cast<double> (fastExp2 (formantOctaves * exponent)) * formantLowest / rate;
 
         return 1.0 / (1.0 - pulseRange * amount);
@@ -863,12 +884,12 @@ private:
                                           CopyFloats& levelRatios) noexcept
     {
         auto levelsChanged = false;
-        copies.wet = std::min (1.0, resonantWetRate * amount);
+        copies.wet = std::min (1.0, harmonicWetRate * amount);
         const auto peak = peakOf (copies.shape, amount, rate);
 
         for (size_t i = 0; i < count; ++i)
         {
-            const auto wanted = copies.shape == PhaseShape::formant ? peak / copies.steps[i] : peak;
+            const auto wanted = copies.shape == PhaseShape::fixedFormant ? peak / copies.steps[i] : peak;
             const auto ratio = static_cast<float> (std::max (1.0, std::min (wanted, fastestRead / copies.steps[i])));
             copies.ratios[i] = ratio;
 

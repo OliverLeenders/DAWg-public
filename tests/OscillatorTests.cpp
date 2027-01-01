@@ -671,9 +671,10 @@ namespace
 {
 constexpr float pulseShape = 1.0f;
 constexpr float resonantShape = 2.0f;
-constexpr float formantShape = 3.0f;
+constexpr float fixedFormantShape = 3.0f;
+constexpr float softResonantShape = 4.0f;
 
-// The Phase distortion that puts Resonant's peak at a harmonic, and Formant's at a frequency.
+// The Phase distortion that puts Resonant's and Soft resonant's peak at a harmonic, and Fixed formant's at a frequency.
 [[nodiscard]] float peakAtHarmonic (double harmonic)
 {
     return static_cast<float> (100.0 * std::log2 (harmonic) / 5.0);
@@ -714,14 +715,16 @@ constexpr float formantShape = 3.0f;
 }
 } // namespace
 
-TEST_CASE ("Pulse and Resonant leave the cycle as it is at 0 % of Phase distortion", "[oscillator][dsp][shaping]")
+TEST_CASE ("Pulse, Resonant and Soft resonant leave the cycle as it is at 0 % of Phase distortion",
+           "[oscillator][dsp][shaping]")
 {
     const auto plain = bentSine (0.0f, 0.0f, 480.0);
     CHECK (bentSine (pulseShape, 0.0f, 480.0) == plain);
     CHECK (bentSine (resonantShape, 0.0f, 480.0) == plain);
+    CHECK (bentSine (softResonantShape, 0.0f, 480.0) == plain);
 
     // And a little of it changes a little.
-    for (const auto shape : { pulseShape, resonantShape })
+    for (const auto shape : { pulseShape, resonantShape, softResonantShape })
     {
         const auto bent = bentSine (shape, 0.1f, 480.0);
         float largest = 0.0f;
@@ -736,7 +739,7 @@ TEST_CASE ("Pulse and Resonant leave the cycle as it is at 0 % of Phase distorti
 TEST_CASE ("every phase shape keeps the pitch, the range and no offset", "[oscillator][dsp][shaping]")
 {
     // At 480 Hz a period is exactly 100 samples.
-    for (const auto shape : { pulseShape, resonantShape, formantShape })
+    for (const auto shape : { pulseShape, resonantShape, fixedFormantShape, softResonantShape })
     {
         for (const auto amount : { 30.0f, 55.0f, 100.0f })
         {
@@ -779,11 +782,11 @@ TEST_CASE ("Resonant puts a peak on a saw, at the harmonic Phase distortion sets
     CHECK (ratio < 2.5);
 }
 
-TEST_CASE ("Formant's peak stays at its frequency over the keyboard", "[oscillator][dsp][shaping]")
+TEST_CASE ("Fixed formant's peak stays at its frequency over the keyboard", "[oscillator][dsp][shaping]")
 {
     for (const auto note : { 110.0, 220.0, 330.0 })
     {
-        const auto out = bentSine (formantShape, peakAtFrequency (1000.0), note);
+        const auto out = bentSine (fixedFormantShape, peakAtFrequency (1000.0), note);
         const auto loudest = loudestHarmonic (out, note, 1, 30);
         INFO ("note " << note << ", harmonic " << loudest);
         CHECK (std::abs (loudest * note - 1000.0) <= 0.51 * note);
@@ -794,8 +797,43 @@ TEST_CASE ("Formant's peak stays at its frequency over the keyboard", "[oscillat
     }
 
     // A note above the peak plays at its own pitch.
-    const auto high = bentSine (formantShape, 0.0f, 960.0);
+    const auto high = bentSine (fixedFormantShape, 0.0f, 960.0);
     CHECK (loudestHarmonic (high, 960.0, 1, 10) == 1);
+}
+
+TEST_CASE ("Soft resonant plays the same wave at every pitch", "[oscillator][dsp][shaping]")
+{
+    // The same harmonics at the same levels, whatever the note, which is the same shape: its peak moves with the note.
+    const auto levels = [] (double note)
+    {
+        const auto out = bentSine (softResonantShape, peakAtHarmonic (4.0), note);
+        CHECK (loudestHarmonic (out, note, 1, 30) == 4);
+        std::array<double, 7> powers {};
+        double sum = 0.0;
+
+        for (size_t h = 0; h < powers.size(); ++h)
+        {
+            powers[h] = powerAt (out, note * static_cast<double> (h + 1));
+            sum += powers[h];
+        }
+
+        for (auto& power : powers)
+            power /= sum;
+
+        return powers;
+    };
+    const auto reference = levels (240.0);
+
+    for (const auto note : { 60.0, 120.0, 480.0, 960.0 })
+    {
+        const auto powers = levels (note);
+
+        for (size_t h = 0; h < powers.size(); ++h)
+        {
+            INFO ("note " << note << ", harmonic " << h + 1);
+            CHECK (std::abs (powers[h] - reference[h]) < 0.01);
+        }
+    }
 }
 
 TEST_CASE ("Pulse gets narrower with Phase distortion", "[oscillator][dsp][shaping]")
@@ -812,7 +850,7 @@ TEST_CASE ("the phase shapes hardly alias", "[oscillator][dsp][shaping]")
     // At a note whose folded harmonics fall between its own, what lies halfway between harmonics is what aliased.
     constexpr double note = 1760.0 * 1.0093;
 
-    for (const auto shape : { pulseShape, resonantShape, formantShape })
+    for (const auto shape : { pulseShape, resonantShape, fixedFormantShape, softResonantShape })
     {
         const auto out = bentSine (shape, 100.0f, note);
         double harmonics = 0.0;
@@ -835,7 +873,7 @@ TEST_CASE ("several voices play the phase shapes as one does", "[oscillator][dsp
     // Two voices without detune or spread: the second starts a golden ratio of a cycle on.
     for (const auto table : { 0.0f, 1.0f })
     {
-        for (const auto shape : { 0.0f, pulseShape, resonantShape, formantShape })
+        for (const auto shape : { 0.0f, pulseShape, resonantShape, fixedFormantShape, softResonantShape })
         {
             for (const auto amount : { 6.0f, 60.0f })
             {
@@ -871,7 +909,7 @@ TEST_CASE ("a phase shape swept by modulation moves without clicks", "[oscillato
 {
     // A slow sweep over the whole range changes the wave by no more from one sample to the next than its fastest sine
     // does.
-    for (const auto shape : { resonantShape, formantShape })
+    for (const auto shape : { resonantShape, fixedFormantShape, softResonantShape })
     {
         const Oscillator osc (
             { { "position", 0.0f }, { "level", 0.0f }, { "pitch", -27.0f }, { "phaseShape", shape } });
@@ -890,7 +928,7 @@ TEST_CASE ("a phase shape swept by modulation moves without clicks", "[oscillato
         context.modulatedParams = modulated;
         osc.node->process (context);
         const auto samples = out.left();
-        const auto fastest = shape > 2.5f ? 100.0 * std::exp2 (7.0 * 0.6) : 55.0 * std::exp2 (5.0 * 0.6);
+        const auto fastest = shape == fixedFormantShape ? 100.0 * std::exp2 (7.0 * 0.6) : 55.0 * std::exp2 (5.0 * 0.6);
         const auto allowed = static_cast<float> (juce::MathConstants<double>::twoPi * fastest / sampleRate * 1.3);
         float largest = 0.0f;
 

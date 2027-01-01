@@ -139,23 +139,25 @@ export function distortPhase(t: number, amount: number) {
 }
 
 /** What Phase distortion does (docs/design/synthesis-review.md, SR10), in the order of the engine's Phase shape. */
-export const PHASE_SHAPES = { saw: 0, pulse: 1, resonant: 2, formant: 3 } as const;
+export const PHASE_SHAPES = { saw: 0, pulse: 1, resonant: 2, fixedFormant: 3, softResonant: 4 } as const;
 
-/** Formant's peak in Hz at an amount of Phase distortion (0..100 %), as in the engine. */
-const formantPeak = (amount: number) => 100 * Math.pow(2, (7 * Math.min(100, Math.max(0, amount))) / 100);
+/** Fixed formant's peak in Hz at an amount of Phase distortion (0..100 %), as in the engine. */
+const fixedPeak = (amount: number) => 100 * Math.pow(2, (7 * Math.min(100, Math.max(0, amount))) / 100);
 
-/** And Resonant's, as a harmonic. */
-const resonantPeak = (amount: number) => Math.pow(2, (5 * Math.min(100, Math.max(0, amount))) / 100);
+/** And both resonant shapes', as a harmonic. */
+const harmonicPeak = (amount: number) => Math.pow(2, (5 * Math.min(100, Math.max(0, amount))) / 100);
 
-/** The note the pictures show Formant at, whose peak stays at its frequency: C4. */
+/** The note the pictures show Fixed formant at, whose wave is another at every pitch, as its peak stays at its
+    frequency: C4. */
 const PICTURE_FREQUENCY = 261.63;
 
-/** Where the peak of a phase shape that has one stands: "harmonic 8.0" or "1.20 kHz". */
+/** Where the peak of a phase shape that has one stands: "harmonic 8.0" or "1.20 kHz, drawn at C4". */
 export function peakText(shape: Pick<WaveShape, 'phaseShape' | 'phaseDistortion'>) {
-  if (shape.phaseShape === PHASE_SHAPES.resonant && shape.phaseDistortion > 0) return `harmonic ${resonantPeak(shape.phaseDistortion).toFixed(1)}`;
-  if (shape.phaseShape !== PHASE_SHAPES.formant) return undefined;
-  const hz = formantPeak(shape.phaseDistortion);
-  return hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz` : `${Math.round(hz)} Hz`;
+  const atHarmonic = shape.phaseShape === PHASE_SHAPES.resonant || shape.phaseShape === PHASE_SHAPES.softResonant;
+  if (atHarmonic && shape.phaseDistortion > 0) return `harmonic ${harmonicPeak(shape.phaseDistortion).toFixed(1)}`;
+  if (shape.phaseShape !== PHASE_SHAPES.fixedFormant) return undefined;
+  const hz = fixedPeak(shape.phaseDistortion);
+  return `${hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz` : `${Math.round(hz)} Hz`}, drawn at C4`;
 }
 
 /** A cycle at phase `t` (0..1) through a phase shape at `amount` %, as the engine reads it; `read` gives the cycle's
@@ -166,15 +168,20 @@ export function throughPhaseShape(read: (t: number) => number, phaseShape: numbe
     const length = 1 - 0.96 * a;
     return (t < length ? read(t / length) : read(0)) - (1 - length) * read(0);
   }
-  if (phaseShape === PHASE_SHAPES.formant) {
-    const ratio = Math.max(1, formantPeak(amount) / PICTURE_FREQUENCY);
-    return Math.pow(4 * t * (1 - t), 2) * read(frac((t - 0.5) * ratio));
+  const softWindow = Math.pow(4 * t * (1 - t), 2);
+  if (phaseShape === PHASE_SHAPES.fixedFormant) {
+    const ratio = Math.max(1, fixedPeak(amount) / PICTURE_FREQUENCY);
+    return softWindow * read(frac((t - 0.5) * ratio));
   }
-  if (phaseShape !== PHASE_SHAPES.resonant) return read(distortPhase(t, amount));
+  if (phaseShape !== PHASE_SHAPES.resonant && phaseShape !== PHASE_SHAPES.softResonant) return read(distortPhase(t, amount));
   const wet = Math.min(1, 8 * a);
   if (wet <= 0) return read(t);
+  if (phaseShape === PHASE_SHAPES.softResonant) {
+    const peaked = softWindow * read(frac((t - 0.5) * harmonicPeak(amount) + 0.5));
+    return read(t) + (peaked - read(t)) * wet;
+  }
   const base = read(0.75);
-  const resonant = ((1 - t) * (read(frac(t * resonantPeak(amount) + 0.75)) - base) + base / 2) * (2 / 3);
+  const resonant = ((1 - t) * (read(frac(t * harmonicPeak(amount) + 0.75)) - base) + base / 2) * (2 / 3);
   return wet >= 1 ? resonant : read(t) + (resonant - read(t)) * wet;
 }
 

@@ -181,7 +181,7 @@ smallest item here for what it brings.
 faster sine restarted by each cycle and faded out within it. The last one gives the CZ's resonant waveforms, and with its peak held at a fixed
 frequency, a formant that stays put over the keyboard. That is what Virus, Massive X and, in a much larger form, the FS1R do. *Proved by:* a CZ
 sweep without a filter, a choir without a Formant node. *Built* on 2026-12-30 (voice-instrument-roadmap.md, C10), with the peak at a
-fixed frequency as a shape of its own, **Formant**.
+fixed frequency as a shape of its own, **Fixed formant**.
 
 **(SR11) Filter: a Morph mode. S.** From low-pass through notch to high-pass by a control that can be modulated, as the SEM's.
 

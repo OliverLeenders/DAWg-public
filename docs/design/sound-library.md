@@ -587,7 +587,7 @@ filter or Formant node makes their movement: the pads' only filter is a still lo
 |---|---|---|---|---|---|
 | Phase Bass | Resonant, its peak falling after each note; a plain sine an octave below | raises the peak | Tone, Sweep, Sub, Drive | −8.7 dBFS | 5 % |
 | Crossing Peaks | Resonant twice, one peak rising over 2.6 s while the other falls | lifts both | Tone, Sweep, Width, Space | −9.3 dBFS | 12 % |
-| Phase Choir | Formant three times, at the formants of "ah", each wandering a little; a quiet fourth oscillator for the low harmonics | closes to "oo" | Tone, Vowel, Width, Space | −6.4 dBFS | 21 % |
+| Phase Choir | Fixed formant three times, at the formants of "ah", each wandering a little; a quiet fourth oscillator for the low harmonics | closes to "oo" | Tone, Vowel, Width, Space | −6.4 dBFS | 21 % |
 
 The bass plays one voice with a glide. Phase Choir's cost is its four oscillators, two of them with four unison copies.
 

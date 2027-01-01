@@ -38,8 +38,8 @@ describe('the oscillator picture', () => {
 
   it('reads the cycle through the phase shapes', () => {
     const sine = (t: number) => Math.sin(2 * Math.PI * t);
-    const { saw, pulse, resonant, formant } = PHASE_SHAPES;
-    for (const phaseShape of [saw, pulse, resonant]) expect(throughPhaseShape(sine, phaseShape, 0, 0.3)).toBeCloseTo(sine(0.3));
+    const { saw, pulse, resonant, fixedFormant, softResonant } = PHASE_SHAPES;
+    for (const phaseShape of [saw, pulse, resonant, softResonant]) expect(throughPhaseShape(sine, phaseShape, 0, 0.3)).toBeCloseTo(sine(0.3));
     expect(throughPhaseShape(sine, saw, 100, 0.02)).toBeCloseTo(sine(0.5));
     // At half of 96 %, the whole cycle in 52 % of the time, then rest.
     expect(throughPhaseShape(sine, pulse, 50, 0.13)).toBeCloseTo(1);
@@ -48,17 +48,23 @@ describe('the oscillator picture', () => {
     expect(throughPhaseShape(sine, resonant, 60, 0)).toBeCloseTo(-1 / 3);
     expect(throughPhaseShape(sine, resonant, 60, 1 / 16)).toBeCloseTo((2 / 3) * ((15 / 16) * 2 - 0.5));
     expect(throughPhaseShape(sine, resonant, 60, 1)).toBeCloseTo(-1 / 3);
-    // Formant opens and closes at 0 and is odd around the middle of the cycle.
-    expect(throughPhaseShape(sine, formant, 50, 0)).toBeCloseTo(0);
-    expect(throughPhaseShape(sine, formant, 50, 0.4)).toBeCloseTo(-throughPhaseShape(sine, formant, 50, 0.6));
+    // Both open and close at 0 and are odd around the middle of the cycle.
+    for (const phaseShape of [fixedFormant, softResonant]) {
+      expect(throughPhaseShape(sine, phaseShape, 50, 0)).toBeCloseTo(0);
+      expect(throughPhaseShape(sine, phaseShape, 50, 0.4)).toBeCloseTo(-throughPhaseShape(sine, phaseShape, 50, 0.6));
+    }
+    // Soft resonant's peak at the eighth harmonic: eight of its waves in a cycle, the first top after the middle 1/32 on.
+    expect(throughPhaseShape(sine, softResonant, 60, 0.5 + 1 / 32)).toBeCloseTo(-Math.pow(4 * (17 / 32) * (15 / 32), 2));
   });
 
   it('says where a phase shape has its peak', () => {
     expect(peakText(shape({ phaseDistortion: 50 }))).toBeUndefined();
     expect(peakText(shape({ phaseShape: PHASE_SHAPES.resonant }))).toBeUndefined();
     expect(peakText(shape({ phaseShape: PHASE_SHAPES.resonant, phaseDistortion: 60 }))).toBe('harmonic 8.0');
-    expect(peakText(shape({ phaseShape: PHASE_SHAPES.formant }))).toBe('100 Hz');
-    expect(peakText(shape({ phaseShape: PHASE_SHAPES.formant, phaseDistortion: 100 }))).toBe('12.8 kHz');
+    expect(peakText(shape({ phaseShape: PHASE_SHAPES.softResonant }))).toBeUndefined();
+    expect(peakText(shape({ phaseShape: PHASE_SHAPES.softResonant, phaseDistortion: 60 }))).toBe('harmonic 8.0');
+    expect(peakText(shape({ phaseShape: PHASE_SHAPES.fixedFormant }))).toBe('100 Hz, drawn at C4');
+    expect(peakText(shape({ phaseShape: PHASE_SHAPES.fixedFormant, phaseDistortion: 100 }))).toBe('12.8 kHz, drawn at C4');
   });
 
   it('reads the built-in tables at the Position', () => {

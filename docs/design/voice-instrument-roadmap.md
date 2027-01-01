@@ -298,11 +298,16 @@ and a port, which need no migration: a missing parameter takes its default.
       begins and ends at the same value and the speed need not be a whole number: a saw whose harmonics end in a peak, as a
       resonant low-pass filter leaves one. It mixes in over the first 12.5 %, so it starts from the plain cycle without a jump.
       Of Casio's three windows, only the falling one is there.
-    * **Formant** has a window that opens and closes softly, and a peak from 100 Hz to 12.8 kHz that stays at its frequency
-      whatever the note: a vowel's formant, or with three oscillators a vowel. A note above the peak plays its own cycle once.
+    * **Soft resonant** has a window that opens and closes softly, and its peak at a harmonic as Resonant does, up to the 32nd: a band
+      around the peak that moves with the note, so every note plays the wave the panel draws. It mixes in over the first 12.5 %
+      as well. Added on 2027-01-01: until then only Fixed formant had this window. Its wave is another at every pitch, so it
+      didn't play what the picture showed, and a melody on it hardly seemed to move.
+    * **Fixed formant** has the same window, and a peak from 100 Hz to 12.8 kHz that stays at its frequency whatever the note: a
+      vowel's formant, or with three oscillators a vowel. A note above the peak plays its own cycle once. It was called Formant
+      until 2027-01-01, and keeps its place in the list, so saved sounds play as they did.
 
-    Both peaks move by the same share of an octave for each percent, so an envelope sweeps them evenly. The picture in the panel
-    names the peak's harmonic or frequency; it draws Formant at C4. No cycle is read faster than 16 kHz at 2× and 48 kHz, and the
+    The peaks move by the same share of an octave for each percent, so an envelope sweeps them evenly. The picture in the panel
+    names the peak's harmonic or frequency; it draws Fixed formant at C4, and says so. No cycle is read faster than 16 kHz at 2× and 48 kHz, and the
     table's band-limited copy is chosen for the speed it is read at, so what folds back stays 40 dB below the sound even at 1.8 kHz
     and 100 %. Phase Bass, Crossing Peaks and Phase Choir in the library are made with them (sound-library.md, section 6).
 
@@ -386,7 +391,7 @@ A share of one core; runs vary by about 10–20 %.
 | Saw, Unison 4 / 8 | 27–30 / 48–49 (32 / 63) | 0.13–0.14 / 0.23 % |
 | Saw at 2× / 4× | 20 / 33–34 (24 / 43) | 0.09 / 0.16 % |
 | Sync or Phase distortion (2×) | 58–74 (59–70) | 0.28–0.35 % |
-| Phase shape Pulse / Formant / Resonant (2×; measured 2026-12-30) | 79 / 91 / 96 | 0.38 / 0.44 / 0.46 % |
+| Phase shape Pulse / Fixed formant / Resonant (2×; measured 2026-12-30) | 79 / 91 / 96 | 0.38 / 0.44 / 0.46 % |
 | FM or Feedback (2×) | 58–61 (88–89) | 0.28–0.29 % |
 | Saw, Fold (2×) | 110 (101) | 0.53 % |
 | Sine, FM at 4× | 115–118 (169) | 0.55–0.57 % |
