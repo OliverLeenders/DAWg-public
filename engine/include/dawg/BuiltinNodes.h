@@ -327,6 +327,40 @@ struct ResonatorPartial
                                                                double sampleRate);
 
 /**
+    What Resonators' Tone, Damping and Stretch do to a partial some octaves from the note, each at 100 %; less of them does
+    as much less, and below 0 the opposite.
+*/
+struct ResonatorSlopes
+{
+    /**
+        How much louder Tone makes each octave up, in dB.
+    */
+    double toneDb = 0.0;
+
+    /**
+        The octaves above the note from which on Tone makes nothing louder still.
+    */
+    double toneOctaves = 0.0;
+
+    /**
+        How many times over Damping halves the decay for each octave up.
+    */
+    double dampingHalves = 0.0;
+
+    /**
+        How many times over Stretch doubles the octaves from the note.
+    */
+    double stretchDoubles = 0.0;
+};
+
+/**
+    The slopes the Resonators node itself uses, for the lines its panel draws and drags.
+
+    @return  The slopes, which no parameter changes.
+*/
+[[nodiscard]] ResonatorSlopes resonatorSlopes();
+
+/**
     What an Oscillator's Table holds, for its panel's picture.
 
     @param params  Parameter values by id; missing ones use their defaults.
@@ -402,7 +436,8 @@ struct ResonatorPartial
                        output level (dB, with makeup) }. Saturator: { x: input (-1..1), y: output, the static curve
                        with mix and output gain }. Clipper: the same, with the final clamp at
                        the ceiling. Waveshaper: the same, with the drawn curve as the identity. Resonators, String,
-                       Pipe, Reed and Lips: { x: the partials' frequencies (Hz), y: their levels (dB), decays: seconds }. Oscillator: oscillatorTable()'s.
+                       Pipe, Reed and Lips: { x: the partials' frequencies (Hz), y: their levels (dB), decays: seconds }, and
+                       for Resonators slopes: resonatorSlopes(). Oscillator: oscillatorTable()'s.
                        Loop Reverb: loopReverbResponse()'s. A void var for other types.
 */
 [[nodiscard]] juce::var effectResponse (const juce::String& type, const std::map<juce::String, double>& params,

@@ -6842,6 +6842,17 @@ juce::var FilterNode::panelMeters() const
     return makeObject (
         { { "x", toArray (frequencies) }, { "y", toArray (levels) }, { "decays", toArray (decays, 10000.0) } });
 }
+
+[[nodiscard]] juce::var resonatorsResponse (const std::map<juce::String, double>& params, double sampleRate)
+{
+    const auto slopes = resonatorSlopes();
+    auto response = partialsResponse (resonatorPartials (params, sampleRate));
+    response.getDynamicObject()->setProperty ("slopes", makeObject ({ { "toneDb", slopes.toneDb },
+                                                                      { "toneOctaves", slopes.toneOctaves },
+                                                                      { "dampingHalves", slopes.dampingHalves },
+                                                                      { "stretchDoubles", slopes.stretchDoubles } }));
+    return response;
+}
 } // namespace
 
 juce::var effectResponse (const juce::String& type, const std::map<juce::String, double>& params, double sampleRate)
@@ -6865,7 +6876,7 @@ juce::var effectResponse (const juce::String& type, const std::map<juce::String,
         return waveshaperResponse (params);
 
     if (type == nodetype::resonators)
-        return partialsResponse (resonatorPartials (params, sampleRate));
+        return resonatorsResponse (params, sampleRate);
 
     if (type == nodetype::grains)
     {

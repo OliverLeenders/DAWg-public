@@ -23,6 +23,9 @@ export function paramApplies(node: GraphNode, paramId: string) {
   return true;
 }
 
+/** Resonators' model that is a whole keyboard of strings (modelChoices in engine/src/Resonators.cpp). */
+const SEMITONES = 6;
+
 /** Whether an amount that is 0 by default is turned up or moved by a modulation. */
 const turnedUp = (node: GraphNode, paramId: string) =>
   (node.params[paramId] ?? 0) > 0 || Object.values(node.modulations ?? {}).some((slot) => slot.param === paramId);
@@ -57,6 +60,8 @@ export function paramActive(node: GraphNode, paramId: string) {
     if (paramId === 'combSpacing' || paramId === 'combShift') return turnedUp(node, 'comb');
     if (paramId === 'driftRate') return turnedUp(node, 'levelDrift') || turnedUp(node, 'pitchDrift');
   }
+  // Resonators' Semitones are as loud wherever they are struck.
+  if (node.type === NODE_TYPES.resonators && paramId === 'position') return Math.round(node.params.model ?? 1) !== SEMITONES;
   // Grains' pitch steps only once its pitch scatters, and its built-in sound only without a file.
   if (node.type === NODE_TYPES.grains) {
     if (paramId === 'pitchSteps') return (node.params.pitchSpray ?? 0) > 0;

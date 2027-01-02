@@ -600,8 +600,21 @@ export interface ResponseCurve {
   side?: number[];
   /** Resonators, String and Partials: how long each partial takes to fall 60 dB, in seconds. */
   decays?: number[];
+  /** Resonators: what the lines through the partials follow. */
+  slopes?: ResonatorSlopes;
   /** The Loop Reverb: x and y are then what Thin lows and Damp highs leave of each frequency as the reverb starts. */
   reverb?: LoopReverbCurves;
+}
+
+/** What Resonators' Tone, Damping and Stretch do to a partial some octaves from the note, each at 100 % (docs/design/sound-nodes.md, ND4). */
+export interface ResonatorSlopes {
+  /** How much louder Tone makes each octave up, in dB, up to this many octaves. */
+  toneDb: number;
+  toneOctaves: number;
+  /** How many times over Damping halves the decay for each octave up. */
+  dampingHalves: number;
+  /** How many times over Stretch doubles the octaves from the note. */
+  stretchDoubles: number;
 }
 
 /** What the Loop Reverb's panel draws (docs/design/loop-reverb.md, section 5). The last four are tables of what a parameter gives at

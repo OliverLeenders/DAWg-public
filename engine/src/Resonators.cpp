@@ -382,6 +382,12 @@ constexpr float msPerSecond = 1000.0f;
 constexpr float mostDamping = 2.0f;
 constexpr float mostTilt = 1.5f; // octaves of level per octave at Tone 100 %: 9 dB
 
+// The tilt levels off this far up, or Tone would leave nothing but the top.
+constexpr float tiltOctaves = 4.0f;
+
+// At Stretch 100 % a partial lies 2^1 times as many octaves from the note.
+constexpr float mostStretch = 1.0f;
+
 // A click rings at one level whatever the Decay, so a steady sound grows with it: noise comes out about as loud as it went in at
 // the default one, and a single short click needs Level.
 constexpr float bankGain = 1.0f / 16.0f;
@@ -453,7 +459,7 @@ void shape (Bank& bank, const ModelTables& tables, const Character& c, float sam
     const auto& table = tables[static_cast<size_t> (c.model)];
     bank.count = static_cast<size_t> (c.partials);
 
-    const auto exponent = fastExp2 (std::clamp (c.stretch, -100.0f, 100.0f) / 100.0f);
+    const auto exponent = fastExp2 (mostStretch * std::clamp (c.stretch, -100.0f, 100.0f) / 100.0f);
     const auto damping = mostDamping * std::clamp (c.damping, 0.0f, 100.0f) / 100.0f;
     const auto tilt = mostTilt * std::clamp (c.tone, -100.0f, 100.0f) / 100.0f;
     const auto width = std::clamp (c.width, 0.0f, 100.0f) / 100.0f;
@@ -475,8 +481,8 @@ void shape (Bank& bank, const ModelTables& tables, const Character& c, float sam
         const auto x = std::min (rate * fastExp2 (octaves * damping), 4.0f);
         bank.shrink[k] = -x / (1.0f + x * (0.5f + x / 12.0f));
 
-        // The tilt levels off four octaves up, or Tone would leave nothing but the top.
-        const auto level = (before[k] + (after[k] - before[k]) * fraction) * fastExp2 (std::min (octaves, 4.0f) * tilt);
+        const auto level =
+            (before[k] + (after[k] - before[k]) * fraction) * fastExp2 (std::min (octaves, tiltOctaves) * tilt);
         bank.level[k] = level;
         power += level * level;
     }
@@ -829,6 +835,12 @@ private:
 void registerResonators (NodeRegistry& registry)
 {
     registry.add (resonatorsDescriptor, [] { return std::make_unique<ResonatorsNode>(); });
+}
+
+ResonatorSlopes resonatorSlopes()
+{
+    return { static_cast<double> (mostTilt) * 20.0 * std::log10 (2.0), static_cast<double> (tiltOctaves),
+             static_cast<double> (mostDamping), static_cast<double> (mostStretch) };
 }
 
 std::vector<ResonatorPartial> resonatorPartials (const std::map<juce::String, double>& params, double sampleRate)

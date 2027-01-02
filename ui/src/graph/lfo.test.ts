@@ -28,6 +28,13 @@ describe('parameters that apply', () => {
     expect(paramActive(quantise({ mode: 1 }), 'root')).toBe(true);
   });
 
+  it("dims Resonators' Position for Semitones only", () => {
+    const resonators = (params: Record<string, number>): GraphNode => ({ ...oscillator(params), type: NODE_TYPES.resonators });
+    expect(paramActive(resonators({}), 'position')).toBe(true);
+    expect([0, 3, 5, 6].map((model) => paramActive(resonators({ model }), 'position'))).toEqual([true, true, true, false]);
+    expect(paramActive(resonators({ model: 6 }), 'tone')).toBe(true);
+  });
+
   it("dims an LFO's sustain point outside Envelope mode, and its retrigger and phase in it", () => {
     const lfo = (params: Record<string, number>): GraphNode => ({ ...oscillator(params), type: NODE_TYPES.lfo });
     expect(paramActive(lfo({}), 'sustain')).toBe(false);

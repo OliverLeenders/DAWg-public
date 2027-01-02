@@ -338,6 +338,52 @@ TEST_CASE ("a click rings Resonators at one level whatever the Decay, and Dampin
             }
 }
 
+TEST_CASE ("the slopes that the panel of Resonators draws are those its partials follow", "[resonators]")
+{
+    const auto slopes = resonatorSlopes();
+    const auto pitch = -36.0;
+    const auto note = 440.0 * std::exp2 ((60.0 + pitch - 69.0) / 12.0);
+    // All of this model's partials are as loud without Tone, and they lie a semitone apart.
+    const Settings plain { { "model", 6.0 }, { "pitch", pitch }, { "partials", 64.0 }, { "decayMs", 3000.0 } };
+
+    for (const auto tone : { -100.0, 35.0, 100.0 })
+        for (const auto damping : { 0.0, 40.0, 100.0 })
+            for (const auto stretch : { -100.0, 0.0, 60.0 })
+            {
+                auto settings = plain;
+                settings["tone"] = tone;
+                settings["damping"] = damping;
+                settings["stretch"] = stretch;
+                const auto partials = resonatorPartials (settings, rate);
+                REQUIRE (partials.size() > 30);
+                CAPTURE (tone, damping, stretch);
+
+                for (size_t k = 0; k < partials.size(); k += 7)
+                {
+                    const auto octaves = std::log2 (partials[k].frequency / note);
+                    CAPTURE (k, octaves);
+                    CHECK_THAT (octaves, WithinAbs (static_cast<double> (k) / 12.0
+                                                        * std::exp2 (slopes.stretchDoubles * stretch / 100.0),
+                                                    0.001));
+                    CHECK_THAT (
+                        partials[k].levelDb - partials[0].levelDb,
+                        WithinAbs (slopes.toneDb * tone / 100.0 * std::min (octaves, slopes.toneOctaves), 0.05));
+
+                    // What would die within a few samples takes those at least.
+                    const auto expected = 3.0 * std::exp2 (-slopes.dampingHalves * damping / 100.0 * octaves);
+
+                    if (expected > 0.001)
+                        CHECK_THAT (partials[k].decaySeconds, WithinRel (expected, 0.01));
+                }
+            }
+
+    const auto drawn = effectResponse (nodetype::resonators, plain, rate)["slopes"];
+    CHECK_THAT (static_cast<double> (drawn["toneDb"]), WithinAbs (slopes.toneDb, 1.0e-6));
+    CHECK_THAT (static_cast<double> (drawn["toneOctaves"]), WithinAbs (slopes.toneOctaves, 1.0e-6));
+    CHECK_THAT (static_cast<double> (drawn["dampingHalves"]), WithinAbs (slopes.dampingHalves, 1.0e-6));
+    CHECK_THAT (static_cast<double> (drawn["stretchDoubles"]), WithinAbs (slopes.stretchDoubles, 1.0e-6));
+}
+
 TEST_CASE ("Resonators play the same at any block size", "[resonators]")
 {
     const Settings settings { { "model", bell }, { "partials", 40.0 }, { "level", 20.0 }, { "mix", 80.0 } };
@@ -502,7 +548,7 @@ TEST_CASE ("Resonators ring out, stop, and ring again", "[resonators]")
     // Reset forgets what rang.
     const Bank held ({ { "decayMs", 60000.0 } });
     std::ignore = held.run (click (0.1));
-    held.node->reset();
+    (*held.node).reset();
     CHECK (peakOf (held.run (std::vector<float> (4800, 0.0f)).left) <= 0.0);
 }
 

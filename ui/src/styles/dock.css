@@ -733,6 +733,41 @@ input.drag-number.editing.number-box { width: 56px; height: var(--control); }
 .response-fill { fill: var(--accent); fill-opacity: 0.12; stroke: none; }
 .response-curve { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .response-label { position: absolute; top: 2px; left: var(--space-2); font-family: var(--mono); font-size: var(--text-xs); color: var(--text-dim); pointer-events: none; }
+/* Resonators: what is struck, in a box that keeps its shape, beside its partials. */
+.resonators-panel { gap: var(--space-3); }
+.struck-main { flex: none; width: 166px; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.struck-main > .knob { width: 100%; }
+.struck-main > .knob .knob-label { display: none; }
+.struck-main > .knob :is(.choice-slot, .select, select) { width: 100%; max-width: none; box-sizing: border-box; }
+.struck-graph, .partials-graph { position: relative; min-height: 0; overflow: clip; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius); }
+.struck-graph { flex: 1 1 0; container-type: size; }
+.struck-thing { position: absolute; left: 50%; top: 50%; width: min(100cqw, 125cqh); aspect-ratio: 150 / 120; transform: translate(-50%, -50%); }
+.struck-thing > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.struck-thing :is(path, rect, circle) { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.struck-thing .struck-body { fill: color-mix(in srgb, var(--accent) 16%, transparent); }
+.struck-thing .struck-inside { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: none; }
+.struck-thing .struck-stop { stroke-width: 4; }
+.struck-thing .struck-rest { stroke-opacity: 0.35; stroke-width: 1; }
+.struck-thing :is(.struck-stand, .struck-rim) { stroke: var(--text-dim); stroke-opacity: 0.7; stroke-width: 2; }
+.struck-thing .struck-support { fill: var(--text-faint); stroke: none; }
+.struck-thing .struck-key { fill: var(--accent); stroke: none; }
+.struck-thing .struck-way { stroke: var(--text); stroke-opacity: 0.25; stroke-width: 1; stroke-dasharray: 3 3; }
+.struck-point.inactive { opacity: 0.35; }
+.struck-numbers { flex: none; display: flex; justify-content: space-between; gap: var(--space-3); }
+.struck-numbers .param-field { flex-direction: row; align-items: center; gap: var(--space-2); padding: 0; }
+.struck-numbers .param-field .drag-number.number-box { min-width: 0; width: 28px; height: 20px; padding: 0 var(--space-2); white-space: nowrap; }
+.struck-numbers .param-field:last-child .drag-number.number-box { width: 56px; }
+/* In a low dock the thing is beside its controls. */
+@container (height < 124px) {
+  .struck-main { width: 184px; display: grid; grid-template: auto auto 1fr / 88px 1fr; }
+  .struck-graph { grid-area: 1 / 2 / -1 / 3; }
+  .struck-numbers { grid-column: 1; flex-direction: column; }
+  .struck-numbers .param-field { justify-content: space-between; }
+  .struck-graph .grip:not(:hover, .held, :focus-within) > .point-name { display: none; }
+}
+.partials-graph { flex: 1 1 0; min-width: 250px; }
+.partials-graph > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.resonators-panel > :is(.grip-column, .width-column) { width: auto; min-width: 30px; }
 /* Resonators and String: a line for each partial, bright for what is left of it after a second. */
 .partial-struck { stroke: var(--accent); stroke-width: 1.5; stroke-opacity: 0.4; vector-effect: non-scaling-stroke; }
 .partial-later { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }

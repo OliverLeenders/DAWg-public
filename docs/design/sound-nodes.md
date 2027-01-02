@@ -149,8 +149,17 @@ decay of its own. A click makes it a bell, noise a cymbal, a string's output a s
 * **Damping** at 50 % halves the decay for every octave up, at 100 % it quarters it. **Stretch** at ±100 % squares the ratios or
   takes their roots. **Tone** tilts by up to 9 dB an octave, and levels off four octaves up.
 * The coefficients are worked out every 16 samples, wherever a block ends, and only when something moved.
-* The panel draws the partials that the engine itself works out (`resonatorPartials()`, through `nodes.response`): each a line as
-  tall as it is loud, and brighter what is left of it after a second.
+* The panel (2027-01-02) draws the partials that the engine itself works out (`resonatorPartials()`, through `nodes.response`): each a
+  line at its frequency, up from the axis as tall as it is loud when struck, and down as long as it rings, from 10 ms to a minute. The
+  controls are points in that picture, and there is no knob:
+  * **Pitch** is the note on the axis and **Decay** lies under it, at the time it rings. **Stretch** lies on the axis too, where two
+    octaves above the note end up.
+  * **Tone** and **Damping** are four octaves above the note, where Tone levels off, each on a dashed line that shows what it does to
+    the levels and the times. The slopes of those lines are the engine's (`resonatorSlopes()`, with the partials), and the tests hold
+    the partials to them. Tone's line shows the tilt only: the level that it is drawn at says nothing.
+  * **Position** is a point on a picture of what is struck, from its edge to its middle. Semitones are as loud wherever they are
+    struck, so there it is dimmed and locked.
+  * Partials and Fine are numbers. Width, Level and Mix stand at the right, as in the other panels.
 * **Cost** (one voice): 0.08 % of a core for 16 partials, 0.10 % for 64, 0.20 % for 64 while the pitch moves. A Comb takes 0.13 %.
 * **Semitones** is a bank tuned to the keyboard and not to a note. On a track after the instrument, with its Mix on the
   sustain pedal through a Controller (CC 64), it is the strings of a piano ringing along. The Controller did not hear the pedal, which
@@ -188,7 +197,8 @@ sample inside, as the Comb does.
 * What comes out has the soft limit of a Feedback node, inside the loop.
 * **Cost** (one voice): 0.12 % of a core, 0.20 % when stiff, 0.25 % for three stiff strings, 0.44 % while their pitch moves. The
   Harp made with it takes 5–6 % at 16 voices, where the one before it, a Feedback loop, took 8–10 %.
-* The panel draws the partials of the loop as it really is, as that of Resonators does.
+* The panel draws the partials of the loop as it really is: each a line as tall as it is loud, and brighter what is left of it after a
+  second.
 * **All-passes:** sixteen below 240 Hz, eight above, four where the string is too short for them, none when Stiffness is 0. They are exact at one
   partial only: three quarters of the way up at first, and since 2026-12-29 halfway up (0.55) from 120 Hz down, where the lower partials,
   which are heard most, had been stretched almost three times as far as meant. Until then low notes had eight too. The owner chose sixteen after
