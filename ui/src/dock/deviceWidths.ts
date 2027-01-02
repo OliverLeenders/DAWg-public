@@ -24,7 +24,7 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.utility]: { initial: 310, min: 240 },
   [NODE_TYPES.spectrogram]: { initial: 880, min: 560 },
   [NODE_TYPES.oscilloscope]: { initial: 880, min: 560 },
-  [NODE_TYPES.feedback]: { initial: 340, min: 320 },
+  [NODE_TYPES.feedback]: { initial: 470, min: 420 },
   [NODE_TYPES.adsr]: { initial: 320, min: 200 },
   [NODE_TYPES.stages]: { initial: 820, min: 780 },
   [NODE_TYPES.steps]: { initial: 620, min: 540 },

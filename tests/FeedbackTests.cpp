@@ -10,6 +10,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <complex>
 #include <functional>
 #include <vector>
 
@@ -165,6 +167,74 @@ TEST_CASE ("an echo comes back at the loop's length, scaled each time", "[feedba
     CHECK_THAT (left[1440], WithinAbs (0.125, 2.0e-3));
     CHECK_THAT (left[479], WithinAbs (0.0, 1.0e-6));
     CHECK_THAT (left[481], WithinAbs (0.0, 2.0e-3));
+}
+
+TEST_CASE ("the trips that the panel of Feedback draws are those a click takes", "[feedback]")
+{
+    for (const auto amount : { 50.0, -70.0, 100.0, 130.0, -150.0 })
+    {
+        auto graph = echoGraph (10.0, amount);
+        graph.nodes[2].params["above"] = std::abs (amount) > 100.0 ? 1.0 : 0.0;
+        const auto left = renderInBlocks (graph, 128, 4000);
+        const auto loop = effectResponse (nodetype::feedback, graph.nodes[2].params, sampleRate)["loop"];
+        const auto& trips = loop["trips"];
+        REQUIRE (trips.size() > 8);
+        CHECK_THAT (static_cast<double> (trips[0]), WithinAbs (1.0, 1.0e-6));
+
+        for (int trip = 1; trip <= 8; ++trip)
+        {
+            CAPTURE (amount, trip);
+            CHECK_THAT (left[static_cast<size_t> (trip) * 480], WithinAbs (static_cast<double> (trips[trip]), 6.0e-3));
+        }
+
+        CHECK (loop["tripsToSilence"].isVoid() == (std::abs (amount) >= 100.0));
+    }
+
+    // 60 dB is two times 30.
+    const auto loop = effectResponse (nodetype::feedback, { { "amount", 10.0 } }, sampleRate)["loop"];
+    CHECK_THAT (static_cast<double> (loop["tripsToSilence"]), WithinAbs (3.0, 1.0e-9));
+}
+
+TEST_CASE ("the resonances that the panel of Feedback draws are those of its loop", "[feedback]")
+{
+    for (const auto amount : { 95.0, -90.0 })
+        for (const auto pitch : { -24.0, 0.3, 31.0 })
+        {
+            auto graph = echoGraph (10.0, amount);
+            auto& params = graph.nodes[2].params;
+            params["mode"] = 2.0;
+            params["pitch"] = pitch;
+            const auto response = effectResponse (nodetype::feedback, params, sampleRate);
+            const auto& frequencies = response["x"];
+            const auto& levels = response["y"];
+            REQUIRE (frequencies.size() > 3);
+            REQUIRE (levels.size() == frequencies.size());
+
+            // What the loop holds when a click goes in, which is that and what comes round.
+            auto left = renderInBlocks (graph, 256, 96000);
+            left[0] += 1.0f;
+            const auto levelAt = [&left] (double frequency)
+            {
+                std::complex<double> sum;
+
+                for (size_t i = 0; i < left.size(); ++i)
+                    sum += static_cast<double> (left[i])
+                           * std::polar (1.0, -juce::MathConstants<double>::twoPi * frequency * static_cast<double> (i)
+                                                  / sampleRate);
+
+                return 20.0 * std::log10 (std::abs (sum));
+            };
+
+            for (int k = 0; k < std::min (12, frequencies.size()); k += 3)
+            {
+                const auto frequency = static_cast<double> (frequencies[k]);
+                const auto level = levelAt (frequency);
+                CAPTURE (amount, pitch, k, frequency);
+                CHECK_THAT (level, WithinAbs (static_cast<double> (levels[k]), 0.1));
+                CHECK (levelAt (frequency * 1.004) < level);
+                CHECK (levelAt (frequency * 0.996) < level);
+            }
+        }
 }
 
 TEST_CASE ("a loop can't be shorter than its shortest length", "[feedback]")
@@ -554,7 +624,7 @@ TEST_CASE ("resetting a Feedback node forgets the line without clearing it", "[f
     node->process (context);
     CHECK (std::abs (left[60]) > 0.1f);
 
-    node->reset();
+    (*node).reset();
     std::array<float, 64> silence {};
     const std::array<AudioInput, 1> quiet { AudioInput { silence.data(), silence.data() } };
     context.audioInputs = quiet;

@@ -2237,6 +2237,27 @@ constexpr std::array<ParamInfo, 8> feedbackParams { {
 const NodeDescriptor feedbackDescriptor { nodetype::feedback, "Feedback", adaptiveModPorts,    adaptivePort,
                                           feedbackParams,     true,       NodeCategory::effect };
 
+constexpr float mostFeedback = 1.0f;      // Amount's limit, as a factor,
+constexpr float mostFeedbackAbove = 1.5f; // and with Above 100 % on
+constexpr double feedbackDcBlockerHz = 5.0;
+constexpr size_t shortestFeedback = loopChunkSamples + 2; // room to read between samples
+
+[[nodiscard]] double feedbackDcCoefficient (double sampleRate) noexcept
+{
+    return std::exp (-juce::MathConstants<double>::twoPi * feedbackDcBlockerHz / sampleRate);
+}
+
+// How much of each of four neighbouring samples is in the value `f` of the way from the second to the third.
+template <typename Value>
+[[nodiscard]] std::array<Value, 4> betweenSamples (Value f) noexcept
+{
+    const auto fm1 = f - Value (1);
+    const auto fm2 = f - Value (2);
+    const auto fp1 = f + Value (1);
+    return { -f * fm1 * fm2 * Value (1.0 / 6.0), fp1 * fm1 * fm2 * Value (0.5), -fp1 * f * fm2 * Value (0.5),
+             fp1 * f * fm1 * Value (1.0 / 6.0) };
+}
+
 // The delay line a loop closes through (docs/design/feedback-routing.md, R1, R2). In a loop it runs as two steps, one reading before
 // the loop's other nodes and one writing after them; with no loop, as one step.
 //
@@ -2249,6 +2270,9 @@ public:
         : Node (feedbackDescriptor)
     {
     }
+
+    static constexpr int noteMode = 2;
+    static constexpr double middleCHz = 261.6255653;
 
     void configure (const GraphNode& node) override { m_bypassed.store (node.bypassed); }
 
@@ -2268,8 +2292,7 @@ public:
         m_mask = size - 1;
         m_glide = 1.0 - std::exp (-1.0 / (glideSeconds * spec.sampleRate));
         m_amount.reset (spec.sampleRate, smoothingSeconds);
-        m_dcCoefficient =
-            static_cast<float> (std::exp (-juce::MathConstants<double>::twoPi * dcBlockerHz / spec.sampleRate));
+        m_dcCoefficient = static_cast<float> (feedbackDcCoefficient (spec.sampleRate));
         reset();
     }
 
@@ -2289,7 +2312,7 @@ public:
 
     [[nodiscard]] juce::var meters() const override
     {
-        const auto shortest = static_cast<double> (shortestDelay) + m_loopLatency.load();
+        const auto shortest = static_cast<double> (shortestFeedback) + m_loopLatency.load();
         return makeObject (
             { { "limiting", m_limiting.exchange (false) }, { "shortestMs", shortest * 1000.0 / m_sampleRate } });
     }
@@ -2386,7 +2409,7 @@ private:
 
         // A filter delays by a little, and the same at every note, so Tune can't take it out of a string, but Trim can.
         return std::clamp (length - param (trimParam) - m_loopLatency.load (std::memory_order_relaxed),
-                           static_cast<double> (shortestDelay), maxSeconds * m_sampleRate);
+                           static_cast<double> (shortestFeedback), maxSeconds * m_sampleRate);
     }
 
     // What the line held `back` samples ago, 1 being the newest. What's older than the last reset is silence.
@@ -2398,7 +2421,7 @@ private:
     void read (const ProcessContext& context, size_t numSamples, bool wroteThisPiece) noexcept
     {
         // Parameters arrive after prepare(), so the first read is where the amount and length start, not a ramp to them.
-        const auto limit = param (aboveParam) > 0.5f ? 1.5f : 1.0f;
+        const auto limit = param (aboveParam) > toggleThreshold ? mostFeedbackAbove : mostFeedback;
 
         const auto amountAt = [&] (size_t sample)
         { return std::clamp (valueAt (context, amountParam, sample) / 100.0f, -limit, limit); };
@@ -2429,14 +2452,7 @@ private:
 
             const auto back = wrote - static_cast<double> (i) + m_delay;
             const auto whole = static_cast<size_t> (back);
-            const auto f = static_cast<float> (back - static_cast<double> (whole));
-            const auto fm1 = f - 1.0f;
-            const auto fm2 = f - 2.0f;
-            const auto fp1 = f + 1.0f;
-            const auto h0 = -f * fm1 * fm2 * (1.0f / 6.0f);
-            const auto h1 = fp1 * fm1 * fm2 * 0.5f;
-            const auto h2 = -fp1 * f * fm2 * 0.5f;
-            const auto h3 = fp1 * f * fm1 * (1.0f / 6.0f);
+            const auto [h0, h1, h2, h3] = betweenSamples (static_cast<float> (back - static_cast<double> (whole)));
 
             for (size_t ch = 0; ch < channelsOf (context); ++ch)
             {
@@ -2474,15 +2490,11 @@ private:
     static constexpr size_t aboveParam = 6;
     static constexpr size_t trimParam = 7;
     static constexpr int syncMode = 1;
-    static constexpr int noteMode = 2;
     static constexpr int targetEvery = loopChunkSamples;
-    static constexpr double middleCHz = 261.6255653;
     static constexpr double defaultBpm = 120.0;
     static constexpr double maxSeconds = 2.0;
     static constexpr double glideSeconds = 0.01;
     static constexpr double smoothingSeconds = 0.02;
-    static constexpr double dcBlockerHz = 5.0;
-    static constexpr size_t shortestDelay = loopChunkSamples + 2; // room to read between samples
 
     std::array<std::vector<float>, 2> m_lines;
     size_t m_mask = 0;
@@ -6843,6 +6855,123 @@ juce::var FilterNode::panelMeters() const
         { { "x", toArray (frequencies) }, { "y", toArray (levels) }, { "decays", toArray (decays, 10000.0) } });
 }
 
+// What one trip round a Feedback node does to a frequency, by its own delay line and with nothing else in the loop.
+struct FeedbackTrip
+{
+    double gain = 0.0;
+    double lag = 0.0; // behind the whole length, as a part of a cycle; less than 0 is ahead of it
+};
+
+[[nodiscard]] FeedbackTrip feedbackTrip (double delay, double amount, double frequency, double sampleRate)
+{
+    const auto w = juce::MathConstants<double>::twoPi * frequency / sampleRate;
+    const auto fraction = delay - std::floor (delay);
+    const auto taps = betweenSamples (fraction);
+    std::complex<double> read;
+
+    for (size_t i = 0; i < taps.size(); ++i)
+        read += taps[i] * std::polar (1.0, -w * (static_cast<double> (i) - 1.0 - fraction));
+
+    const auto one = std::polar (1.0, -w);
+    const auto response = read * (1.0 - one) / (1.0 - feedbackDcCoefficient (sampleRate) * one);
+    return { std::abs (amount) * std::abs (response), -std::arg (response) / juce::MathConstants<double>::twoPi };
+}
+
+// Where a loop `length` samples long resonates, from 20 Hz to 20 kHz, and how much louder than what goes in. Those closer together than
+// a picture can show are left out.
+[[nodiscard]] std::pair<std::vector<double>, std::vector<double>> feedbackResonances (double length, double trim,
+                                                                                      double amount, double sampleRate)
+{
+    constexpr auto lowest = 20.0;
+    constexpr auto highest = 20000.0;
+    constexpr auto apart = 1.01;
+    constexpr auto loudest = 100.0; // dB, for one that grows
+    constexpr auto passes = 4;
+    std::vector<double> frequencies;
+    std::vector<double> levels;
+    const auto perCycle = sampleRate / length;
+    const auto top = std::min (highest, 0.5 * sampleRate);
+    const auto offset = amount < 0.0 ? 0.5 : 1.0;
+    auto next = lowest;
+
+    while (next < top)
+    {
+        const auto cycles = std::max (0.0, std::ceil (next / perCycle - offset)) + offset;
+        auto frequency = cycles * perCycle;
+
+        for (int pass = 0; pass < passes; ++pass)
+            frequency = (cycles - feedbackTrip (length - trim, amount, frequency, sampleRate).lag) * perCycle;
+
+        if (frequency > top)
+            break;
+
+        const auto gain = feedbackTrip (length - trim, amount, frequency, sampleRate).gain;
+        frequencies.push_back (frequency);
+        levels.push_back (gain < 1.0 ? std::min (loudest, -20.0 * std::log10 (1.0 - gain)) : loudest);
+        next = std::max (frequency * apart, (cycles + 0.5) * perCycle);
+    }
+
+    return { std::move (frequencies), std::move (levels) };
+}
+
+// How many trips take a sound down by 60 dB at what each leaves of it, or nothing where it never dies.
+[[nodiscard]] juce::var tripsToSilence (double gain)
+{
+    if (gain >= 1.0)
+        return {};
+
+    return gain > 0.0 ? std::log (0.001) / std::log (gain) : 0.0;
+}
+
+[[nodiscard]] juce::var feedbackResponse (const std::map<juce::String, double>& params, double sampleRate)
+{
+    constexpr size_t mostTrips = 200;
+    constexpr auto quietest = 0.002f;
+    const auto value = [&params] (std::string_view id)
+    {
+        const auto& info = *std::ranges::find_if (feedbackParams, [id] (const ParamInfo& p) { return id == p.id; });
+        const auto set = params.find (info.id);
+        return std::clamp (set == params.end() ? static_cast<double> (info.defaultValue) : set->second,
+                           static_cast<double> (info.minValue), static_cast<double> (info.maxValue));
+    };
+
+    const auto limit = static_cast<double> (value ("above") > 0.5 ? mostFeedbackAbove : mostFeedback);
+    const auto amount = std::clamp (value ("amount") / 100.0, -limit, limit);
+
+    // What a click at full level is each time it comes round.
+    std::vector<double> trips { 1.0 };
+    trips.reserve (mostTrips);
+
+    auto level = softLimit (static_cast<float> (amount));
+
+    while (trips.size() < mostTrips && std::abs (level) >= quietest)
+    {
+        trips.push_back (static_cast<double> (level));
+        level = softLimit (level * static_cast<float> (amount));
+    }
+
+    std::pair<std::vector<double>, std::vector<double>> resonances;
+    auto silence = tripsToSilence (std::abs (amount));
+
+    if (std::lround (value ("mode")) == FeedbackNode::noteMode && std::abs (amount) > 0.0)
+    {
+        const auto trim = value ("trim");
+        const auto pitch = FeedbackNode::middleCHz * std::exp2 ((value ("pitch") + value ("tune") / 100.0) / 12.0);
+        const auto length = std::max (sampleRate / pitch, static_cast<double> (shortestFeedback) + trim);
+        resonances = feedbackResonances (length, trim, amount, sampleRate);
+
+        if (! resonances.first.empty())
+            silence = tripsToSilence (feedbackTrip (length - trim, amount, resonances.first.front(), sampleRate).gain);
+    }
+
+    return makeObject ({ { "x", toArray (resonances.first) },
+                         { "y", toArray (resonances.second) },
+                         { "loop", makeObject ({ { "trips", toArray (trips, 1.0e5) },
+                                                 { "tripsToSilence", silence },
+                                                 { "shortestMs", static_cast<double> (shortestFeedback) * 1000.0
+                                                                     / sampleRate } }) } });
+}
+
 [[nodiscard]] juce::var resonatorsResponse (const std::map<juce::String, double>& params, double sampleRate)
 {
     const auto slopes = resonatorSlopes();
@@ -6877,6 +7006,9 @@ juce::var effectResponse (const juce::String& type, const std::map<juce::String,
 
     if (type == nodetype::resonators)
         return resonatorsResponse (params, sampleRate);
+
+    if (type == nodetype::feedback)
+        return feedbackResponse (params, sampleRate);
 
     if (type == nodetype::grains)
     {

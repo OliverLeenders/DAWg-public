@@ -437,7 +437,10 @@ struct ResonatorSlopes
                        with mix and output gain }. Clipper: the same, with the final clamp at
                        the ceiling. Waveshaper: the same, with the drawn curve as the identity. Resonators, String,
                        Pipe, Reed and Lips: { x: the partials' frequencies (Hz), y: their levels (dB), decays: seconds }, and
-                       for Resonators slopes: resonatorSlopes(). Oscillator: oscillatorTable()'s.
+                       for Resonators slopes: resonatorSlopes(). Feedback: in Note, where its loop resonates with nothing
+                       else in it { x: Hz, y: dB above what goes in }, and always loop: { trips: a click at full level each
+                       time it comes round, less than 0 upside down, tripsToSilence: until it is 60 dB down, none if never,
+                       shortestMs }. Oscillator: oscillatorTable()'s.
                        Loop Reverb: loopReverbResponse()'s. A void var for other types.
 */
 [[nodiscard]] juce::var effectResponse (const juce::String& type, const std::map<juce::String, double>& params,

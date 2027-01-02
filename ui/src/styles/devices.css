@@ -155,14 +155,18 @@
 .sampler-field > :last-child { color: var(--text); font-size: var(--text-xs); }
 
 .graph-node-limit { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
-.feedback-status { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-4) 0; color: var(--text-dim); font-size: var(--text-xs); }
-.feedback-limit { display: inline-flex; align-items: center; gap: var(--space-3); }
+.feedback-panel { flex-direction: column; gap: var(--space-2); }
+.feedback-header { flex: none; display: flex; align-items: center; gap: var(--space-3); height: 24px; white-space: nowrap; }
+.feedback-header .param-field { flex-direction: row; align-items: center; gap: var(--space-2); padding: 0; }
+.feedback-header .param-field .drag-number.number-box { min-width: 0; width: 64px; height: 22px; padding: 0 var(--space-2); }
+.feedback-note { width: 68px; }
+.feedback-above { margin-left: auto; }
+.feedback-graph { flex: 1; }
+.feedback-limit { position: absolute; top: 3px; right: 4px; display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-dim); font-size: var(--text-xs); }
 .feedback-limit::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--line, var(--text-faint)); }
 .feedback-limit.on { color: var(--warn); }
 .feedback-limit.on::before { background: var(--warn); }
-.feedback-short { color: var(--warn); }
-/* Status, not settings: dim text on one line each (no boxes, so they don't look editable). */
-.feedback-shortest { white-space: nowrap; }
+.curve-point.warned .curve-point-body::before { border-color: var(--warn); }
 
 .graph-help { margin-left: auto; display: flex; }
 .graph-chip {

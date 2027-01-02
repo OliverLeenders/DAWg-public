@@ -76,7 +76,7 @@ Measured in the app at the dock's default height of 220 px, by narrowing each pa
 | Delay | 590 | 460 | Its echoes, Width, spectrum and Wet side by side; narrower, the two times run out of the header |
 | Limiter | 260 | 200 | |
 | Utility | 310 | 240 | The goniometer shrinks first |
-| Feedback | 340 | 320 | Narrower, its Clear button runs into the Time knob |
+| Feedback | 470 | 420 | Narrower, Tune and Trim run into Above 100 % in Note |
 | ADSR | 320 | 200 | |
 | LFO | 420 | 320 | |
 | Loop Reverb | 660 | 640 | Its knob groups don't reflow, so it has little give |

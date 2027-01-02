@@ -602,8 +602,20 @@ export interface ResponseCurve {
   decays?: number[];
   /** Resonators: what the lines through the partials follow. */
   slopes?: ResonatorSlopes;
+  /** Feedback: x and y are then where its loop resonates, in Note (Hz, and dB above what goes in). */
+  loop?: FeedbackTrips;
   /** The Loop Reverb: x and y are then what Thin lows and Damp highs leave of each frequency as the reverb starts. */
   reverb?: LoopReverbCurves;
+}
+
+/** What a Feedback node's loop does to a click at full level with nothing else in it (docs/design/feedback-routing.md, section 3). */
+export interface FeedbackTrips {
+  /** What goes in, which is 1, and what is left of it each time it comes round; less than 0 is upside down. */
+  trips: number[];
+  /** How many trips take it down by 60 dB, at the lowest resonance in Note; null for never. */
+  tripsToSilence: number | null;
+  /** The shortest loop that there can be with nothing else in it. */
+  shortestMs: number;
 }
 
 /** What Resonators' Tone, Damping and Stretch do to a partial some octaves from the note, each at 100 % (docs/design/sound-nodes.md, ND4). */

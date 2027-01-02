@@ -125,6 +125,22 @@ The node has no filter or mix of its own on purpose: what's in the loop is the p
 
 A Feedback node whose output doesn't lead back to its input is simply a delay, and costs what a delay costs.
 
+**The panel** (`ui/src/dock/FeedbackPanel.tsx`) is one picture whose points are the controls (`Grip`), instead of knobs. It shows what the
+loop does with nothing else in it, which is all that the node can know; a filter on the loop isn't in it.
+
+* **Time and Sync:** a click and each of its trips round the loop, as tall as its level. Length is a point on the axis, where the first
+  trip is, and Amount one at that trip's top. What comes round upside down is below the axis, so dragging Amount through the axis turns
+  the sign. The value says how long the loop rings, to 60 dB down.
+* **Note:** the loop's resonances, as tall as their dB above what goes in, up to 60 dB. Pitch is a point on the frequency axis and Amount
+  a height, which gives the last percent of a string a third of the picture. A negative Amount puts the resonances halfway between,
+  below the axis.
+* **Too short:** the axis is yellow where the loop can't go (R3), from the running node's own shortest length when it has one. The Length
+  or Pitch point turns yellow there, and Amount and what is drawn stay at the length that the loop really has.
+* **Above 100 %** doubles the scale of the trips, or adds room above the resonances, with a line at 100 %. Turned off, it takes Amount
+  back to 100 % in the same undo step.
+* **What the panel draws is the engine's** (`feedbackResponse()`, through `nodes.response`): the trips through the node's own limit, and
+  the resonances with its bass cut and what reading between two samples takes from the treble. Tests compare both with rendered sound.
+
 ## 4. How it runs
 
 The problem: DAWg runs a graph one block at a time, and blocks are the device's buffer size, say 128 to 1024 samples. Letting a loop
@@ -254,7 +270,7 @@ A graph with a loop isn't a simple chain, so it shows as custom routing in the i
 3. **Safety,** done: R6 to R8, with the runaway tests, except the UI's part of R7. A voice resets the node at each new note, so `reset()` forgets the line without
    clearing it, which would take a megabyte's writes per note.
 4. **Length,** done: Sync and Note modes, interpolation, and R4's latency.
-5. **UI,** done: the node, dashed cables, inserting a Feedback node on a closing cable, the limiting light, Clear.
+5. **UI,** done: the node, dashed cables, inserting a Feedback node on a closing cable, the limiting light, Clear. The panel's picture (section 3) replaced its knobs on 2027-01-02.
 6. **Factory patches** from section 2: dub delay, plucked string, resonator and flanger, the three effects as components (component-nodes.md) are in the graph's add menu (`ui/src/graph/patches.ts`; plucked string is a stock sound since 2026-12-28, sound-library.md), measured, and waiting for the owner's ears.
 
 ## 8. Tests

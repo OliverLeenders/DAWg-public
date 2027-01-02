@@ -233,8 +233,8 @@ export function Grip({ grip, className, style, bodyClass, children, beside }: {
 }
 
 /** A grip's value, to click and type into; `narrow` leaves out dB and octaves, for a place no wider than the number, and `shown` stands for
-    the value where it has a name of its own, such as −∞ dB. */
-export function GripValue({ grip, className, narrow, shown }: { grip: GripState; className?: string; narrow?: boolean; shown?: string }) {
+    the value where it has a name of its own, such as −∞ dB, and `typing` is then what the field opens with in place of the number. */
+export function GripValue({ grip, className, narrow, shown, typing }: { grip: GripState; className?: string; narrow?: boolean; shown?: string; typing?: string }) {
   const { param, value, edit } = grip;
   const own = formatParam(param, value);
   const text = shown ?? own;
@@ -242,7 +242,7 @@ export function GripValue({ grip, className, narrow, shown }: { grip: GripState;
     <ValueText
       className={className}
       text={narrow ? text.replace(/ (dB|oct)$/, '') : text}
-      edited={shown === undefined ? undefined : own}
+      edited={typing ?? (shown === undefined ? undefined : own)}
       title={param.name}
       parse={(typed) => parseParam(param, typed)}
       hint={paramHint(param, value)}
