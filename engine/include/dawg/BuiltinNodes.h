@@ -229,6 +229,21 @@ void registerSampler (NodeRegistry& registry);
 void registerLoopReverb (NodeRegistry& registry);
 
 /**
+    Computes what the Loop Reverb's panel draws at the given parameter values, from the gains and delays the reverb
+    itself plays with (docs/design/loop-reverb.md, section 5).
+
+    @param params      Parameter values by id; missing ones use their defaults.
+    @param sampleRate  The sample rate the node runs at.
+    @return            { x: frequencies (Hz), y: what Thin and Damp leave of them as the reverb starts (dB), reverb: {
+                       halfway: the same once 1 kHz has fallen by 30 dB, relative to 1 kHz; early: per side { ms: the
+                       reflections' times after the pre-delay, db: their levels below the loudest }; pass: the mean time
+                       round the tail's loop (s); and, each at 0, 10, ... 100 % of its parameter: sizeEnds: the last early
+                       reflection (s), feedbackDecays: the time 1 kHz takes to fall by 60 dB (s), thinLevels and dampLevels:
+                       y at the two frequencies in pointHz } }.
+*/
+[[nodiscard]] juce::var loopReverbResponse (const std::map<juce::String, double>& params, double sampleRate);
+
+/**
     Waits until every Convolution Reverb's impulse response has been built (docs/design/convolution-reverb.md, I15): for
     an export, and for tests.
 */
@@ -379,7 +394,7 @@ struct ResonatorPartial
 
     @param type        The node type: nodetype::eq, nodetype::filter, nodetype::compressor, nodetype::saturator,
                        nodetype::clipper, nodetype::waveshaper, nodetype::resonators, nodetype::string, nodetype::pipe,
-                       nodetype::reed, nodetype::lips or nodetype::partials.
+                       nodetype::reed, nodetype::lips, nodetype::partials or nodetype::loopReverb.
     @param params      Parameter values by id; missing ones use their defaults.
     @param sampleRate  The sample rate the node runs at.
     @return            EQ and filter: { x: frequencies (Hz, responsePoints log-spaced from 20 Hz to 20 kHz), y: gain
@@ -387,7 +402,8 @@ struct ResonatorPartial
                        output level (dB, with makeup) }. Saturator: { x: input (-1..1), y: output, the static curve
                        with mix and output gain }. Clipper: the same, with the final clamp at
                        the ceiling. Waveshaper: the same, with the drawn curve as the identity. Resonators, String,
-                       Pipe, Reed and Lips: { x: the partials' frequencies (Hz), y: their levels (dB), decays: seconds }. Oscillator: oscillatorTable()'s. A void var for other types.
+                       Pipe, Reed and Lips: { x: the partials' frequencies (Hz), y: their levels (dB), decays: seconds }. Oscillator: oscillatorTable()'s.
+                       Loop Reverb: loopReverbResponse()'s. A void var for other types.
 */
 [[nodiscard]] juce::var effectResponse (const juce::String& type, const std::map<juce::String, double>& params,
                                         double sampleRate);

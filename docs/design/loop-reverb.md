@@ -61,7 +61,7 @@ in ─► mute ─┬───────────────────�
 | `width` | Width | 75 % | How wide the whole reverb is: narrow and mono-compatible at 0 %, naturally enveloping at 75 %, very wide at 100 % |
 | `predelay` | Pre-delay | 10 ms | Delays the reverb against the dry sound, 0–250 ms |
 | `earlyTiming` | Early Timing | 40 % | When the early reflections arrive within the span: bunched at the start at 0 %, gathering towards the end at 100 % |
-| `feedback` | Feedback | 45 % | The decay time, 0.25 s to about 13 s |
+| `feedback` | Feedback | 45 % | The decay time at 1 kHz, from a quarter of a second to about 15 s (21 s at the largest Size). It never rings for ever |
 | `diffusion` | Diffusion | 70 % | Separate echoes at 0 %, a smooth dense wash at 100 % |
 | `damp` | Damp highs | 0 % | Darker reverb, the tail more so as it decays |
 | `thin` | Thin lows | 20 % | Leaner reverb in the low end |
@@ -82,14 +82,27 @@ The curves and the reasons for each default are in DESIGN.md, section 2.
   input, pre-delay included, ascending, at most 32 each. The adapter computes them from its own parameters, so a
   node that isn't processed (one that doesn't reach the output) still shows its settings. `level`: the output's peak
   per channel, linear.
-* **Panel** (`ui/src/dock/LoopReverbPanel.tsx`): each channel's arrivals on a time axis with the pre-delay shaded,
-  a live level strip of the last two seconds behind them (from the dock's analysis), the seed with a dice button,
-  and the controls to its right in signal-flow order, in two rows so none is out of view: Early (Pre-delay, Early
-  Timing), Space (Size, Width), Loop (Feedback, Diffusion); Tone (Damp highs, Thin lows), Motion (Modulation) and
-  Output (Mix, Mute). The graph gives way in width.
+* **Panel** (`ui/src/dock/LoopReverbPanel.tsx`): two pictures whose parts are the controls (`Grip`), instead of knobs.
+  * *The reverb over time*, on a logarithmic time line of 26 s that never rescales: the dry sound, the pre-delay
+    shaded, each side's early reflections in its colour, and the tail until it is 60 dB down. Pre-delay is the point
+    on the line where the reverb starts, Feedback the one where the tail ends, Size the line where the early
+    reflections end (the tail's end moves with it), Early Timing the point over the middle of the reflections, and
+    Diffusion goes up and down the right edge, from echoes that stand apart to a solid wash. The reflections are the
+    reverb's own; the tail's separate echoes only show what it is like.
+  * *Its tone*: what Thin lows and Damp highs leave of each frequency as the reverb starts (solid, with a point for
+    each) and once 1 kHz has fallen by 30 dB (dashed, "halfway through the tail"), over the spectrum that comes out.
+  * Then Width, with marks at 75 % where it stops being a natural room, Modulation, and Mix at the right. Over the
+    pictures: the pattern's seed with a dice button, and Mute, which dims the early reflections.
+* **What the panel draws is the engine's** (`loopReverbResponse()`, through `nodes.response`), from the gains and
+  delays that `computeTargets()` gives the reverb itself. A decay time is 60 dB over what a pass through the 16 lines
+  takes off at 1 kHz, for the mean time of a pass; the dashed curve is the same at every frequency. What a point is
+  dragged along comes as a table over its parameter's range, so a point stays under the pointer. The reverb keeps its
+  shelves' corners to itself, so `LoopReverb.cpp` repeats those five frequencies, and the tests hold the result
+  against the sound: the decay time within 8 %, the start within 1.5 dB, and the dashed curve within 3 dB, or 15 % of
+  how far down it is (over the three patterns measured; one pattern alone strays further).
 * **Tests.** `tests/LoopReverbTests.cpp` tests the adapter: its descriptor matches the reverb's, its output is
   bit-identical to the reverb's own over varying block sizes and parameter changes, bypass, the meters, no
-  allocation while processing. `tests/loopreverb/` holds the implementer's own tests (the specification's
+  allocation while processing, and the panel's numbers against rendered impulse responses. `tests/loopreverb/` holds the implementer's own tests (the specification's
   acceptance tests and behaviour tests), a separate JUCE-free executable run by ctest in release
   configurations.
 * **Old projects.** Project files from before version 5 aren't read (`projectfile::oldestVersion`), so every

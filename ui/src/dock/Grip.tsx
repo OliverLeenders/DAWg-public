@@ -236,11 +236,13 @@ export function Grip({ grip, className, style, bodyClass, children, beside }: {
     the value where it has a name of its own, such as −∞ dB. */
 export function GripValue({ grip, className, narrow, shown }: { grip: GripState; className?: string; narrow?: boolean; shown?: string }) {
   const { param, value, edit } = grip;
-  const text = shown ?? formatParam(param, value);
+  const own = formatParam(param, value);
+  const text = shown ?? own;
   return (
     <ValueText
       className={className}
       text={narrow ? text.replace(/ (dB|oct)$/, '') : text}
+      edited={shown === undefined ? undefined : own}
       title={param.name}
       parse={(typed) => parseParam(param, typed)}
       hint={paramHint(param, value)}

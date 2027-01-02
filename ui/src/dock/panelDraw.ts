@@ -42,8 +42,8 @@ export function drawFrequencyGrid(ctx: CanvasRenderingContext2D, size: Size, the
     const x = Math.round(freqToX(f, size.width)) + 0.5;
     const name = f >= 1000 ? `${f / 1000}k` : String(f);
     const width = ctx.measureText(name).width;
-    // 20k sits on the right edge, so its name goes to the left of the line.
-    const left = f === MAX_FREQ ? x - 3 - width : x + 3;
+    // 20k sits on the right edge, so its name goes to the left of the line, as does one that would leave a narrow picture.
+    const left = x + 3 + width > size.width ? x - 3 - width : x + 3;
     if (taken.some(([a, b]) => left < b + 6 && left + width > a - 6)) continue;
     taken.push([left, left + width]);
     ctx.fillText(name, left, size.height - 14);

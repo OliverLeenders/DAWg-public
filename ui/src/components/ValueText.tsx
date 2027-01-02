@@ -9,6 +9,7 @@ import { dispatch, newGestureId } from '../store/store';
 
 export function ValueText({
   text,
+  edited = text,
   parse,
   onSet,
   className = '',
@@ -17,8 +18,10 @@ export function ValueText({
   start = null,
   onDone,
 }: {
-  /** The value as shown, with its unit. The field starts with it. */
+  /** The value as shown, with its unit. */
   text: string;
+  /** What the field starts with, where `text` says more than the value. */
+  edited?: string;
   /** What was typed as a value, or null if it isn't one. */
   parse: (typed: string) => number | null;
   /** Sets the value, as one undo step. */
@@ -53,7 +56,7 @@ export function ValueText({
       <input
         className={`value-text editing ${className}`}
         autoFocus
-        defaultValue={start || text}
+        defaultValue={start || edited}
         aria-label={title ?? 'Value'}
         aria-description={note}
         onChange={(e) => setTyped(e.currentTarget.value)}

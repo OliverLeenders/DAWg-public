@@ -6898,6 +6898,9 @@ juce::var effectResponse (const juce::String& type, const std::map<juce::String,
     if (type == nodetype::oscillator)
         return oscillatorTable (params);
 
+    if (type == nodetype::loopReverb)
+        return loopReverbResponse (params, sampleRate);
+
     return {};
 }
 

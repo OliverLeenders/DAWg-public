@@ -10,7 +10,7 @@ import { useNodeAnalysis, useNodeDrag } from './analysis';
 import { CurvePoint } from './CurvePoint';
 import { nearestNote, noteBeats } from './delayView';
 import { Fader, FADER } from './Fader';
-import { Grip, GripValue, useGrip, type GripState, type Travel } from './Grip';
+import { Grip, GripValue, useGrip, type Travel } from './Grip';
 import {
   CYCLE_TRAVEL,
   cycleShare,
@@ -29,6 +29,7 @@ import {
 } from './modulationEffects';
 import { drawFrequencyGrid, drawSpectrum, xToFreq } from './panelDraw';
 import type { PanelProps } from './panels';
+import { PointSwing } from './PointSwing';
 
 // The Chorus, Flanger and Phaser panels (docs/design/modulation-effects.md, the panels): what the LFO sweeps, over time, the
 // left channel's taps in its colour and the right's in the other, with where they are now. The controls are parts of that
@@ -52,24 +53,6 @@ const CLOSE = 4;
 const WHOLE: Travel = { ...FADER, snap: Math.round };
 const pictureOf = (held: HTMLElement) => held.closest('.sweep-graph')!.getBoundingClientRect();
 const plotOf = (held: HTMLElement) => pictureOf(held).height - 2 * PAD;
-
-/** Where modulation takes a point: up and down, or with `across` sideways. `x` and `y` place a value in the picture. */
-function PointSwing({ grip: { swing }, across, x, y }: { grip: GripState; across?: boolean; x: (value: number) => string; y: (value: number) => string }) {
-  if (!swing) return null;
-  // A calc() from one value's place to the other's, whichever way they lie.
-  const from = across ? x : y;
-  const apart = `max(${from(swing.high)} - ${from(swing.low)}, ${from(swing.low)} - ${from(swing.high)})`;
-  const first = `min(${from(swing.high)}, ${from(swing.low)})`;
-  const style: CSSProperties = across ? { left: first, width: apart, top: y(swing.low) } : { left: x(swing.low), top: first, height: apart };
-  return (
-    <>
-      <span className={`grip-swing ${across ? 'point-swing-across' : 'point-swing'}`} style={style} />
-      {swing.now !== undefined && (
-        <span className={`grip-now ${across ? 'point-now-across' : 'point-swing'}`} style={{ left: x(swing.now), top: y(swing.now) }} />
-      )}
-    </>
-  );
-}
 
 function ModulationEffectPanel({ track, node, info }: PanelProps) {
   const canvas = useCanvas();

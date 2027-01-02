@@ -600,6 +600,28 @@ export interface ResponseCurve {
   side?: number[];
   /** Resonators, String and Partials: how long each partial takes to fall 60 dB, in seconds. */
   decays?: number[];
+  /** The Loop Reverb: x and y are then what Thin lows and Damp highs leave of each frequency as the reverb starts. */
+  reverb?: LoopReverbCurves;
+}
+
+/** What the Loop Reverb's panel draws (docs/design/loop-reverb.md, section 5). The last four are tables of what a parameter gives at
+    0, 10, ... 100 %, with the others as they are. */
+export interface LoopReverbCurves {
+  /** y once 1 kHz has fallen by 30 dB, relative to 1 kHz. */
+  halfway: number[];
+  /** Left and right: the early reflections' times after the pre-delay, and their levels below the loudest. */
+  early: Array<{ ms: number[]; db: number[] }>;
+  /** The mean time round the tail's loop, in seconds. */
+  pass: number;
+  /** Where Thin lows and Damp highs are read, in Hz. */
+  pointHz: number[];
+  /** Size: when the last early reflection comes, in seconds after the pre-delay. */
+  sizeEnds: number[];
+  /** Feedback: how long 1 kHz takes to fall by 60 dB, in seconds. */
+  feedbackDecays: number[];
+  /** Thin lows and Damp highs: y at their frequency. */
+  thinLevels: number[];
+  dampLevels: number[];
 }
 
 /** Analysis of the node the dock shows, at 30 Hz (event dawg_analysis; P2). */

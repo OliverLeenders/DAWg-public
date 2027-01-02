@@ -29,7 +29,7 @@ const WIDTHS: Record<string, DeviceWidth> = {
   [NODE_TYPES.stages]: { initial: 820, min: 780 },
   [NODE_TYPES.steps]: { initial: 620, min: 540 },
   [NODE_TYPES.lfo]: { initial: 420, min: 320 },
-  [NODE_TYPES.loopReverb]: { initial: 600, min: 520 },
+  [NODE_TYPES.loopReverb]: { initial: 640, min: 560 },
   [NODE_TYPES.convolutionReverb]: { initial: 610, min: 470 },
   [NODE_TYPES.chorus]: { initial: 420, min: 380 },
   [NODE_TYPES.flanger]: { initial: 580, min: 480 },
