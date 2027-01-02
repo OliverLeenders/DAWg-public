@@ -135,6 +135,12 @@ never turned back into a chain automatically.
   Right-clicking a cable and choosing Insert node does the same from the add menu, which then offers only what the cable
   can go through (2026-12-31): factory patches and saved effects too, but no split or merge, which would pass on part of
   the sound, and no Faust script, whose ports aren't known before it compiles.
+* **Replacing a node** (2027-01-02): Replace in the device menu puts another node in its place (`replaceNode`), on every node in
+  the graph view and the dock, in voice graphs and components too; before, only in a track's simple chain. The new node
+  starts with its own settings. It keeps the cables that fit, each on the first port for the same thing (a key goes to a key,
+  an oscillator's FM only to another FM input), the modulation of the parameters both nodes have, and key sends from other
+  tracks. The rest goes, and so do the old node's automation and MIDI mappings. Outside a chain the menu offers what has an
+  output for the cables that leave the node, and an input for the sound going through it. The track's Macros can't be replaced.
 * **Taking a node out:** shaking it while dragging (three quick changes of direction) shows its cables gone and A -> B
   closed; the drop makes that one undo step with the move, and may insert it into another cable. What came into its
   first audio or event input goes on to what its first output of that kind fed; other cables just go.

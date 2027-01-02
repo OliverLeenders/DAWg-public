@@ -66,8 +66,13 @@ export class GrowthWatch {
     this.graph = graph;
     if (opened) this.edited.clear();
     if (!before || opened || before === graph) return;
+    const gone = Object.values(before.nodes).filter((n) => !graph.nodes[String(n.id)]);
     for (const node of Object.values(graph.nodes)) {
       const old = before.nodes[String(node.id)];
+      // One that has taken another's place has grown if it is larger than that.
+      const replaced = old ? undefined : gone.find((n) => n.x === node.x && n.y === node.y);
+      const size = replaced && this.sizes.get(replaced.id);
+      if (size) this.sizes.set(node.id, size);
       if (!old || !sameNode(old, node) || (before.connections !== graph.connections && cablesOf(before, node.id) !== cablesOf(graph, node.id)))
         this.edited.set(node.id, now);
     }

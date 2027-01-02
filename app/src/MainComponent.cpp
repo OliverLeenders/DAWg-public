@@ -643,7 +643,7 @@ void MainComponent::stampBeforeCommand (const juce::String& command, const juce:
 {
     // A command that removes a plugin node, or a track holding one, keeps its latest state for undo
     // (docs/design/phase4-plugin-hosting.md, P3).
-    if (command == "removeNode")
+    if (command == "removeNode" || command == "replaceNode")
     {
         stampPlugin (static_cast<ObjectId> (args["trackId"]), static_cast<ObjectId> (args["nodeId"]));
     }

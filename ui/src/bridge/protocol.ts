@@ -1213,6 +1213,20 @@ export type Command =
         insertInto?: Connection & { input: number; output: number };
       };
     }
+  /** Puts a new node in another's place, with the cables that fit it and the modulation of the parameters both have. */
+  | {
+      command: 'replaceNode';
+      args: {
+        trackId: number;
+        voiceNodeId?: number;
+        nodeId: number;
+        type: string;
+        plugin?: PluginRef;
+        code?: string;
+        mode?: 'leftRight';
+        component?: ComponentGraph;
+      };
+    }
   | { command: 'setNodeCode'; args: { trackId: number; voiceNodeId?: number; nodeId: number; code: string } }
   | { command: 'setSampleZone'; args: { trackId: number; nodeId: number; zoneId: number } & Partial<Omit<SampleZone, 'id' | 'fileId'>> }
   | { command: 'removeSampleZone'; args: { trackId: number; nodeId: number; zoneId: number } }

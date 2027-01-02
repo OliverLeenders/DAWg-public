@@ -1,4 +1,4 @@
-import type { Connection, GraphNode, NodeTypeInfo, TrackGraph } from '../bridge/protocol';
+import type { Connection, GraphNode, NodeTypeInfo, PortDescriptor, TrackGraph } from '../bridge/protocol';
 
 // Putting a node in a cable's path and taking it out again (docs/design/phase8-node-graph.md, section 7). Dropping a node
 // without connections on a cable makes A -> B into A -> node -> B and moves what is to the right out of its way; shaking
@@ -40,6 +40,31 @@ export function insertionCables(
     { fromNode: cable.fromNode, fromPort: cable.fromPort, toNode: node.id, toPort: input },
     { fromNode: node.id, fromPort: output, toNode: cable.toNode, toPort: cable.toPort },
   ];
+}
+
+/** Audio inputs beside the sound a node works on, which the engine's replaceNode tells apart as well. */
+const SIDE_INPUTS = new Set(['FM', 'Sync', 'Trigger', 'Key', 'Sidechain']);
+
+/**
+ * Whether a node with these ports can take `node`'s place without breaking the signal: it has an output of each kind the
+ * node feeds others with, and an input for what goes through the node, or for an instrument's notes. What only steers the
+ * node (FM, a key, modulation, an envelope's notes) may go. A node without cables can be replaced by any.
+ */
+export function fitsPlace(graph: TrackGraph, node: GraphNode, ports: Pick<NodeTypeInfo, 'inputs' | 'outputs'>, infoFor: InfoFor): boolean {
+  const info = infoFor(node);
+  const cables = Object.values(graph.connections);
+  const given = new Set(cables.filter((c) => c.fromNode === node.id).map((c) => info?.outputs[c.fromPort]?.type));
+  const main = (port: PortDescriptor) => (port.type === 'audio' ? !SIDE_INPUTS.has(port.name) : port.type !== 'modulation' || !!port.signal);
+  const taken = new Set(
+    cables
+      .filter((c) => c.toNode === node.id)
+      .map((c) => info?.inputs[c.toPort])
+      .filter((port) => port !== undefined && main(port))
+      .map((port) => port!.type),
+  );
+  const instrument = info?.inputs[0]?.type === 'events' && info.outputs[0]?.type === 'audio';
+  const needed = [...taken].filter((kind) => given.has(kind) || (instrument && kind === 'events'));
+  return [...given].every((kind) => ports.outputs.some((o) => o.type === kind)) && needed.every((kind) => ports.inputs.some((i) => i.type === kind && main(i)));
 }
 
 /** Taking a node out of the graph's wiring: the cables that go, and those that close the gap. */

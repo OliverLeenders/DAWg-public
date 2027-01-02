@@ -58,6 +58,17 @@ describe('GrowthWatch', () => {
     expect(watch.measure(sizes(120), 120)).toBe(true);
   });
 
+  it("sees a node that has taken a smaller one's place", () => {
+    const watch = watching();
+    watch.follow(graph([node(3, { type: 'dawg.eq' }), node(2, { y: 200 })]), false, 100);
+    const replaced = (height: number) => new Map([[3, { width: 140, height }], [2, { width: 140, height: 80 }]]);
+    expect(watch.measure(replaced(120), 120)).toBe(true);
+
+    const smaller = watching();
+    smaller.follow(graph([node(3, { type: 'dawg.eq' }), node(2, { y: 200 })]), false, 100);
+    expect(smaller.measure(replaced(60), 120)).toBe(false);
+  });
+
   it('takes a move, an opened project and a turned graph for no edit', () => {
     const moved = watching();
     moved.follow(graph([node(1, { x: 40 }), node(2)]), false, 100);

@@ -475,6 +475,150 @@ TEST_CASE ("addNode can come with a cable into the new node", "[graph][commands]
         CommandError);
 }
 
+TEST_CASE ("replaceNode keeps the cables that fit, the key and the modulation of shared parameters",
+           "[graph][commands]")
+{
+    GraphRig rig;
+    const auto compressor = nodeOfType (rig.track(), nodetype::compressor);
+    const auto eq = nodeOfType (rig.track(), nodetype::eq).id;
+    const auto gain = nodeOfType (rig.track(), nodetype::gain).id;
+    const auto modulate = [&] (int source, int port, const char* param, double depth)
+    {
+        rig.edit ("connect", { { "trackId", rig.trackId },
+                               { "fromNode", source },
+                               { "fromPort", 0 },
+                               { "toNode", compressor.id },
+                               { "toPort", port } });
+        rig.edit ("setModulation", { { "trackId", rig.trackId },
+                                     { "nodeId", compressor.id },
+                                     { "port", port },
+                                     { "param", param },
+                                     { "depth", depth } });
+    };
+    rig.edit ("addNode", { { "trackId", rig.trackId }, { "type", nodetype::lfo } });
+    const auto lfo = static_cast<int> (rig.track().graph.nodes.back().id);
+
+    // A gate has no makeup gain, but a threshold. The modulation slots come after the two audio inputs.
+    modulate (lfo, 2, "makeup", 0.25);
+    modulate (lfo, 3, "threshold", 0.5);
+
+    rig.edit ("addTrack", { { "kind", "audio" } });
+    const auto other = rig.project.tracks[1]->id;
+    rig.edit ("addSend", { { "trackId", other }, { "target", rig.trackId }, { "targetNode", compressor.id } });
+
+    const auto replace = [&] (ObjectId node, const char* type)
+    {
+        rig.edit ("replaceNode", { { "trackId", rig.trackId }, { "nodeId", node }, { "type", type } });
+        return rig.track().graph.nodes.back();
+    };
+    const auto wired = [&] (const Connection& cable)
+    { return std::ranges::find (rig.track().graph.connections, cable) != rig.track().graph.connections.end(); };
+
+    const auto gate = replace (compressor.id, nodetype::gate);
+    CHECK (gate.type == nodetype::gate);
+    CHECK (gate.x == compressor.x);
+    CHECK (gate.y == compressor.y);
+    CHECK (rig.track().graph.indexOfNode (compressor.id) < 0);
+    CHECK (wired ({ eq, 0, gate.id, 0 }));
+    CHECK (wired ({ gate.id, 0, gain, 0 }));
+
+    // The threshold's modulation moves to the first slot, as the makeup's has gone.
+    REQUIRE (gate.modulations.size() == 1);
+    CHECK (gate.modulations.at (2).param == "threshold");
+    CHECK_THAT (gate.modulations.at (2).depth, WithinAbs (0.5, 1e-9));
+    CHECK (wired ({ lfo, 0, gate.id, 2 }));
+    CHECK (rig.track().graph.connections.size() == 5);
+
+    REQUIRE (rig.project.tracks[1]->sends.size() == 1);
+    CHECK (rig.project.tracks[1]->sends[0].targetNode == gate.id);
+
+    // A Utility has no key input and no threshold.
+    const auto utility = replace (gate.id, nodetype::utility);
+    CHECK (utility.modulations.empty());
+    CHECK (wired ({ eq, 0, utility.id, 0 }));
+    CHECK (wired ({ utility.id, 0, gain, 0 }));
+    CHECK (rig.project.tracks[1]->sends.empty());
+
+    // In a chain a Low-pass Gate starts open, as an inserted one does.
+    CHECK (replace (utility.id, nodetype::lowPassGate).params.at ("open") > 99.0);
+
+    const auto output = nodeOfType (rig.track(), nodetype::trackOutput).id;
+    CHECK_THROWS_AS (replace (output, nodetype::gain), CommandError);
+}
+
+TEST_CASE ("replaceNode works in a voice graph and leaves an oscillator's FM input out", "[graph][commands]")
+{
+    auto project = apply ({}, "addTrack", { { "kind", "instrument" } });
+    const auto trackId = project.tracks[0]->id;
+    project = apply (project, "insertNode", { { "trackId", trackId }, { "type", nodetype::voiceInstrument } });
+    const auto instrument = nodeOfType (*project.tracks[0], nodetype::voiceInstrument).id;
+    const auto voice = [&] { return *nodeOfType (*project.tracks[0], nodetype::voiceInstrument).voiceGraph; };
+    const auto find = [&] (const char* type)
+    {
+        const auto graph = voice();
+        const auto it = std::ranges::find (graph.nodes, juce::String (type), &GraphNode::type);
+        REQUIRE (it != graph.nodes.end());
+        return *it;
+    };
+    const auto wired = [&] (const Connection& cable)
+    {
+        const auto graph = voice();
+        return std::ranges::find (graph.connections, cable) != graph.connections.end();
+    };
+    const auto oscillator = find (nodetype::oscillator).id;
+    const auto gain = find (nodetype::gain).id;
+
+    project = apply (project, "addNode",
+                     { { "trackId", trackId }, { "voiceNodeId", instrument }, { "type", nodetype::noise } });
+    const auto modulator = find (nodetype::noise).id;
+    project = apply (project, "connect",
+                     { { "trackId", trackId },
+                       { "voiceNodeId", instrument },
+                       { "fromNode", modulator },
+                       { "fromPort", 0 },
+                       { "toNode", oscillator },
+                       { "toPort", 0 } });
+
+    const auto replace = [&] (ObjectId node, const char* type)
+    {
+        project = apply (project, "replaceNode", { { "trackId", trackId }, { "nodeId", node }, { "type", type } });
+        return voice().nodes.back();
+    };
+
+    // An FM signal is no sound for a filter to work on.
+    const auto filter = replace (oscillator, nodetype::filter);
+    CHECK (wired ({ filter.id, 0, gain, 0 }));
+    CHECK_FALSE (wired ({ modulator, 0, filter.id, 0 }));
+    CHECK (filter.modulations.empty());
+
+    // And back: nothing feeds an oscillator.
+    CHECK (wired ({ replace (filter.id, nodetype::oscillator).id, 0, gain, 0 }));
+
+    // What can't run per voice is refused.
+    CHECK_THROWS_AS (replace (gain, nodetype::mpeSynth), CommandError);
+}
+
+TEST_CASE ("replaceNode gives an instrument's notes to the new one", "[graph][commands]")
+{
+    auto project = apply ({}, "addTrack", { { "kind", "instrument" } });
+    const auto trackId = project.tracks[0]->id;
+    const auto synth = nodeOfType (*project.tracks[0], nodetype::mpeSynth).id;
+    const auto before = project.tracks[0]->graph;
+    project =
+        apply (project, "replaceNode", { { "trackId", trackId }, { "nodeId", synth }, { "type", nodetype::sampler } });
+    const auto& graph = project.tracks[0]->graph;
+    const auto sampler = graph.nodes.back().id;
+    REQUIRE (graph.connections.size() == before.connections.size());
+
+    for (const auto& cable : before.connections)
+    {
+        auto moved = cable;
+        moved.fromNode = cable.fromNode == synth ? sampler : cable.fromNode;
+        moved.toNode = cable.toNode == synth ? sampler : cable.toNode;
+        CHECK (std::ranges::find (graph.connections, moved) != graph.connections.end());
+    }
+}
+
 TEST_CASE ("addNodes checks pasted modulations like setModulation", "[graph][commands]")
 {
     GraphRig rig;

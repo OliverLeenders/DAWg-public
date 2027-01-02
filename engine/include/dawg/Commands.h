@@ -186,6 +186,8 @@ public:
                          connections?: [{ from, fromPort, to, toPort }] }   (from and to index into nodes)
     - removeNode       { trackId, nodeId }      (in a chain, the neighbours are joined up again)
     - removeNodes      { trackId, nodeIds }     (no rejoining)
+    - replaceNode      { trackId, nodeId, type, plugin?, code?, mode?, component? }  (a new node in its place, with the
+                                                        cables that fit it and the modulation of shared parameters)
     - connect          { trackId, fromNode, fromPort, toNode, toPort }
     - disconnect       { trackId, fromNode, fromPort, toNode, toPort }
     - setConnectionBends { trackId, fromNode, fromPort, toNode, toPort, bends?: [{ x, y }] }  (a cable's bends on

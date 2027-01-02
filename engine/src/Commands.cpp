@@ -703,11 +703,12 @@ void checkModulationTarget (const GraphNode& node, int port, const juce::String&
     drift.params["rateMs"] = 3000.0; // a wander every 3 s
     const auto driftId = drift.id;
     const auto adsr = add (nodetype::adsr, column, row).id;
-    auto& gain = add (nodetype::gain, 3.0f * column, 0.0f);
+    // The oscillator and the gain are wider than a column, with the choice of what each slot modulates.
+    auto& gain = add (nodetype::gain, 740.0f, 0.0f);
     gain.params["amplitude"] = 0.0;
     gain.modulations[1] = { "amplitude", 0.5, true }; // +100 % of the 200 % range
     const auto gainId = gain.id;
-    const auto output = add (nodetype::voiceOutput, 4.0f * column, 0.0f).id;
+    const auto output = add (nodetype::voiceOutput, 1000.0f, 0.0f).id;
 
     graph.connections = {
         { input, 0, expression, 0 },    { input, 0, adsr, 0 },          { expression, 0, oscillatorId, 2 },
@@ -4371,6 +4372,239 @@ void requireRemovable (const GraphNode& node)
         throw CommandError ("This node cannot be removed");
 }
 
+// Forgets the MIDI mappings and automation lanes of a node, and of a Voice Instrument's voice graph.
+void forgetNode (const GraphNode& node, Track& track, Project& result)
+{
+    const auto ids = idsWithin (node);
+    std::erase_if (result.midiMappings, [&] (const MidiMapping& m) { return ids.contains (m.nodeId); });
+    std::erase_if (track.automation, [&] (const AutomationLane& l) { return ids.contains (l.target.nodeId); });
+}
+
+// What a port is for, by which a cable finds its port on a node that takes another's place: its kind, and for an audio input beside
+// the sound itself (FM, sync, a key, a trigger) which of those it is.
+using PortRole = std::pair<PortType, juce::String>;
+
+[[nodiscard]] PortRole roleOf (PortType type, const juce::String& name)
+{
+    if (type != PortType::audio)
+        return { type, {} };
+
+    if (name == "Key" || name == "Sidechain")
+        return { type, "Key" };
+
+    return { type, name == "FM" || name == "Sync" || name == "Trigger" ? name : juce::String() };
+}
+
+// A node's ports on one side, by what they are for. A modulation slot has no place here, as it goes by its parameter.
+[[nodiscard]] std::vector<std::optional<PortRole>> portRoles (const GraphNode& node, bool inputs)
+{
+    const auto ports = portsOf (node);
+    const auto& types = inputs ? ports.inputs : ports.outputs;
+    const auto compiled = descriptorOf (node);
+    std::vector<std::optional<PortRole>> roles;
+    roles.reserve (types.size());
+
+    for (size_t port = 0; port < types.size(); ++port)
+    {
+        if (inputs && ports.isSlot (static_cast<int> (port)))
+        {
+            roles.emplace_back();
+            continue;
+        }
+
+        juce::String name;
+
+        if (inputs && ! isComponent (node) && compiled != nullptr && port < compiled->inputs.size())
+            name = compiled->inputs[port].name;
+
+        roles.emplace_back (roleOf (types[port], name));
+    }
+
+    return roles;
+}
+
+// For each of a node's ports, the one that takes its cables on the node in its place, or -1: the first port for the same goes to the
+// first, the second to the second.
+[[nodiscard]] std::vector<int> matchingPorts (const GraphNode& from, const GraphNode& to, bool inputs)
+{
+    const auto old = portRoles (from, inputs);
+    const auto fresh = portRoles (to, inputs);
+    std::vector<int> matches (old.size(), -1);
+    std::vector<bool> taken (fresh.size(), false);
+
+    for (size_t port = 0; port < old.size(); ++port)
+    {
+        for (size_t other = 0; old[port].has_value() && other < fresh.size(); ++other)
+        {
+            if (! taken[other] && fresh[other] == old[port])
+            {
+                taken[other] = true;
+                matches[port] = static_cast<int> (other);
+                break;
+            }
+        }
+    }
+
+    return matches;
+}
+
+// Whether a parameter of a node that is modulated can be on the node in its place too.
+[[nodiscard]] bool keepsTarget (const GraphNode& from, const GraphNode& to, const juce::String& param)
+{
+    if (param.isEmpty())
+        return true;
+
+    // A plugin's parameters are its own.
+    if (nodetype::isPlugin (from.type) || nodetype::isPlugin (to.type))
+        return from.type == to.type && from.plugin.has_value() && to.plugin.has_value()
+               && from.plugin->identifier == to.plugin->identifier;
+
+    if (descriptorOf (to) == nullptr)
+        return false;
+
+    const auto info = paramOf (to, param);
+    return info.has_value() && info->acceptsModulation();
+}
+
+// Gives `to` the modulation of the parameters it shares with `from`, and adds to `matches` the slots it goes to.
+void takeModulations (const GraphNode& from, GraphNode& to, std::vector<int>& matches)
+{
+    const auto old = portsOf (from);
+    const auto fresh = portsOf (to);
+    auto next = 0;
+
+    for (int port = 0; std::cmp_less (port, old.inputs.size()); ++port)
+    {
+        if (! old.isSlot (port))
+            continue;
+
+        const auto slot = from.modulations.find (port);
+
+        if (slot != from.modulations.end() && ! keepsTarget (from, to, slot->second.param))
+            continue;
+
+        while (std::cmp_less (next, fresh.inputs.size()) && ! fresh.isSlot (next))
+            ++next;
+
+        if (std::cmp_greater_equal (next, fresh.inputs.size()))
+            return;
+
+        matches[static_cast<size_t> (port)] = next;
+
+        if (slot != from.modulations.end())
+            to.modulations[next] = slot->second;
+
+        ++next;
+    }
+}
+
+// A node's key sends from other tracks go to the one in its place, or go with it.
+void moveKeySends (Project& project, ObjectId trackId, const GraphNode& from, const GraphNode& to)
+{
+    const auto inputs = portRoles (to, true);
+
+    if (! isKeyable (to) || std::ranges::find (inputs, PortRole { PortType::audio, "Key" }) == inputs.end())
+    {
+        removeKeySendsTo (project, trackId, { from.id });
+        return;
+    }
+
+    for (auto& track : project.tracks)
+    {
+        const auto keys = [&] (const Send& s) { return s.target == trackId && s.targetNode == from.id; };
+
+        if (std::ranges::none_of (track->sends, keys))
+            continue;
+
+        auto changed = *track;
+
+        for (auto& send : changed.sends)
+            if (keys (send))
+                send.targetNode = to.id;
+
+        track = std::make_shared<const Track> (std::move (changed));
+    }
+}
+
+// Puts a new node in another's place (docs/design/phase8-node-graph.md, section 7), with the cables that fit it and the modulation of
+// the parameters both have. The other's settings, automation and MIDI mappings go with it.
+[[nodiscard]] Project replaceNode (const Project& project, const juce::var& args)
+{
+    const auto nodeId = requireId (args, "nodeId");
+    GraphNode replaced;
+    GraphNode added;
+
+    auto edited = updateGraph (
+        project, args,
+        [&] (GraphScope& scope, Project& result)
+        {
+            auto& graph = scope.graph;
+            replaced = requireNode (graph, nodeId);
+            requireRemovable (replaced);
+            const auto chain = scope.nested() ? std::nullopt : findChain (graph);
+
+            // Out first, so a track's one step sequencer or Macros device can be replaced by another.
+            std::erase_if (graph.nodes, [nodeId] (const GraphNode& n) { return n.id == nodeId; });
+            auto node = makeUserNode (result, scope, args);
+            node.x = replaced.x;
+            node.y = replaced.y;
+
+            // As in insertNode: in a chain no notes reach a Low-pass Gate, which would stay shut.
+            if (chain.has_value() && chain->contains (nodeId) && node.type == nodetype::lowPassGate)
+                node.params["open"] = 100.0;
+
+            auto inputs = matchingPorts (replaced, node, true);
+            const auto outputs = matchingPorts (replaced, node, false);
+            takeModulations (replaced, node, inputs);
+
+            const auto newPort = [] (const std::vector<int>& matches, int port)
+            { return port >= 0 && std::cmp_less (port, matches.size()) ? matches[static_cast<size_t> (port)] : -1; };
+
+            auto cables = std::move (graph.connections);
+            graph.connections.clear();
+            std::vector<Connection> moved;
+
+            for (auto& cable : cables)
+            {
+                if (cable.fromNode != nodeId && cable.toNode != nodeId)
+                {
+                    graph.connections.push_back (std::move (cable));
+                    continue;
+                }
+
+                if (cable.fromNode == nodeId)
+                {
+                    cable.fromPort = newPort (outputs, cable.fromPort);
+                    cable.fromNode = node.id;
+                }
+
+                if (cable.toNode == nodeId)
+                {
+                    cable.toPort = newPort (inputs, cable.toPort);
+                    cable.toNode = node.id;
+                }
+
+                if (cable.fromPort >= 0 && cable.toPort >= 0)
+                    moved.push_back (std::move (cable));
+            }
+
+            added = node;
+            graph.nodes.push_back (std::move (node));
+
+            for (auto& cable : moved)
+            {
+                validateConnection (graph, cable, scope.component);
+                graph.connections.push_back (std::move (cable));
+            }
+
+            forgetNode (replaced, scope.track, result);
+            pruneModulationSlots (graph);
+        });
+
+    moveKeySends (edited, requireId (args, "trackId"), replaced, added);
+    return edited;
+}
+
 [[nodiscard]] Project removeNodeOnly (const Project& project, const juce::var& args, ObjectId nodeId);
 
 [[nodiscard]] Project removeNode (const Project& project, const juce::var& args)
@@ -4380,14 +4614,6 @@ void requireRemovable (const GraphNode& node)
     auto result = removeNodeOnly (project, args, nodeId);
     removeKeySendsTo (result, trackId, { nodeId });
     return result;
-}
-
-// Forgets the MIDI mappings and automation lanes of a node, and of a Voice Instrument's voice graph.
-void forgetNode (const GraphNode& node, Track& track, Project& result)
-{
-    const auto ids = idsWithin (node);
-    std::erase_if (result.midiMappings, [&] (const MidiMapping& m) { return ids.contains (m.nodeId); });
-    std::erase_if (track.automation, [&] (const AutomationLane& l) { return ids.contains (l.target.nodeId); });
 }
 
 [[nodiscard]] Project removeNodeOnly (const Project& project, const juce::var& args, ObjectId nodeId)
@@ -8345,6 +8571,7 @@ constexpr std::array commands {
     CommandInfo { "addNodes", "Add nodes", &addNodes },
     CommandInfo { "removeNodes", "Delete nodes", &removeNodes },
     CommandInfo { "removeNode", "Remove node", &removeNode },
+    CommandInfo { "replaceNode", "Replace node", &replaceNode },
     CommandInfo { "connect", "Connect", &connect },
     CommandInfo { "connectOrCloseLoop", "Connect", &connectOrCloseLoop },
     CommandInfo { "renameComponent", "Rename component", &renameComponent },

@@ -1,13 +1,15 @@
 import { AppWindow, ArrowLeft, ArrowRight, Code, ExternalLink, FoldHorizontal, Layers, Link2, Power, Replace, RotateCw, Split, Trash2, Workflow, type LucideIcon } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import { NODE_TYPES, type ComponentGraph, type GraphNode, type Track } from '../bridge/protocol';
+import { fitsPlace } from '../graph/insertNode';
 import { infoOf } from '../graph/nodeInfo';
+import { graphOf, ownerOf, runsPerVoice } from '../graph/voice';
 import { linkableNodes, linkNodes } from '../dock/links';
 import { PLUGIN_CHANNELS, pluginChannels } from '../graph/widths';
 import { actions, dispatch, reportError, useDawg } from '../store/store';
 import { ui } from '../store/uiStore';
 import { isInstrument, isMidiEffect, nodeName, pluginEditorAction, trackChain } from './chain';
-import { PluginPicker, pickedComponent, type PickedNode } from './PluginPicker';
+import { PluginPicker, pickedComponent, type Item, type PickedNode } from './PluginPicker';
 import { convertToVoiceGraph } from './voiceGraph';
 import { openInstrument } from './instrumentWindow';
 import { MenuItem } from './MenuItem';
@@ -50,11 +52,14 @@ export function DeviceMenu({
   const status = useDawg((s) => s.nodes[`${track.id}:${node.id}`]);
   const options = useDawg((s) => s.pluginOptions);
   const [replacing, setReplacing] = useState(false);
-  // Replacing and moving apply to the track's own chain, where the order is the signal's route.
+  // Moving applies to the track's own chain, where the order is the signal's route.
   const chain = track.graph.nodes[String(node.id)] ? trackChain(track) : null;
   // A MIDI effect moves and is replaced among the MIDI effects, an effect among the effects.
   const midi = isMidiEffect(node);
   const list = chain ? (midi ? chain.midiEffects : chain.effects) : [];
+  // Anywhere else, a node is replaced by any that its cables fit (graph/insertNode.ts).
+  const owner = ownerOf(track, node.id);
+  const graph = graphOf(track, owner?.id);
   const effectIndex = list.findIndex((e) => e.id === node.id);
   const inChain = chain !== null && (chain.instrument?.id === node.id || effectIndex >= 0);
   const removable = isRemovable(track, node);
@@ -65,14 +70,38 @@ export function DeviceMenu({
   const params = infoOf(track.id, node, types, useDawg.getState().nodes)?.params ?? [];
   const hasLevels = params.some((p) => p.unit === 'dB' && p.kind === 'continuous' && p.min < 0 && Math.abs(p.min + p.max) < 1e-6);
 
+  const fits = useCallback(
+    (item: Item) => {
+      // A script's ports aren't known before it compiles; until then it takes and gives audio.
+      const ports = item.ports ?? infoOf(track.id, { id: -1, type: item.type } as GraphNode, types, {});
+      // The track's macros are one device, which nothing else can stand in for.
+      if (!graph || !ports || item.type === NODE_TYPES.macros) return false;
+      return fitsPlace(graph, node, ports, (n) => infoOf(track.id, n, types, useDawg.getState().nodes, owner?.component));
+    },
+    [track.id, graph, node, types, owner],
+  );
+
   if (replacing) {
     const pick = (picked: PickedNode) => {
       onClose();
       void pickedComponent(picked)
-        .then((component) => replace(track, node, picked, effectIndex, component))
+        .then((component) => replaceDevice(track, node, picked, component))
         .catch(reportError);
     };
-    return <PluginPicker kind={isInstrument(node) ? 'instrument' : midi ? 'midiEffect' : 'effect'} x={x} y={y} onPick={pick} onClose={onClose} />;
+    if (inChain) return <PluginPicker title="Replace with" kind={isInstrument(node) ? 'instrument' : midi ? 'midiEffect' : 'effect'} x={x} y={y} onPick={pick} onClose={onClose} />;
+    return (
+      <PluginPicker
+        title="Replace with"
+        kind="any"
+        instruments={track.kind === 'instrument'}
+        voice={runsPerVoice(track, owner?.id)}
+        fits={fits}
+        x={x}
+        y={y}
+        onPick={pick}
+        onClose={onClose}
+      />
+    );
   }
 
   const item = (icon: LucideIcon, label: string, run: () => void, danger = false) => (
@@ -160,7 +189,7 @@ export function DeviceMenu({
         )}
         {onCollapseOthers && item(FoldHorizontal, 'Collapse all except selected', onCollapseOthers)}
         <div className="menu-separator" />
-        {inChain && (
+        {(inChain || (removable && node.type !== NODE_TYPES.macros)) && (
           <MenuItem
             icon={Replace}
             label="Replace…"
@@ -197,16 +226,10 @@ function reorder(track: Track, node: GraphNode, index: number) {
   dispatch({ command: 'reorderNode', args: { trackId: track.id, nodeId: node.id, index } });
 }
 
-/** Puts the picked device in the replaced one's place, as one undo step. An instrument takes the instrument slot. */
-function replace(track: Track, node: GraphNode, picked: PickedNode, effectIndex: number, component?: ComponentGraph) {
-  const insert = {
-    command: 'insertNode' as const,
-    args: { trackId: track.id, type: picked.type, plugin: picked.plugin, code: picked.code, component, index: effectIndex >= 0 ? effectIndex : undefined },
-  };
-  if (isInstrument(node)) dispatch(insert);
-  else
-    dispatch({
-      command: 'batch',
-      args: { label: 'Replace device', commands: [insert, { command: 'removeNode', args: { trackId: track.id, nodeId: node.id } }] },
-    });
+/** Puts the picked device in the replaced one's place, with its cables and the modulation of the parameters both have. */
+function replaceDevice(track: Track, node: GraphNode, picked: PickedNode, component?: ComponentGraph) {
+  dispatch({
+    command: 'replaceNode',
+    args: { trackId: track.id, nodeId: node.id, type: picked.type, plugin: picked.plugin, code: picked.code, mode: picked.mode, component },
+  });
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Connection, GraphNode, NodeTypeInfo, TrackGraph } from '../bridge/protocol';
-import { detachment, graphAfter, insertionCables, makeRoom, ShakeDetector, type Box } from './insertNode';
+import { detachment, fitsPlace, graphAfter, insertionCables, makeRoom, ShakeDetector, type Box } from './insertNode';
 
 const port = (type: 'audio' | 'events' | 'modulation') => ({ type, name: type });
 
@@ -183,5 +183,43 @@ describe('making room for an inserted node', () => {
     const [from, to, left, right] = [box(0), box(160), box(0, 200), box(170, 200)];
     const room = makeRoom(box(160), from, to, [from, to, left, right]);
     expect(room.moved).toEqual([to, right]);
+  });
+});
+
+describe('what can take a node\'s place', () => {
+  const ports = (inputs: NodeTypeInfo['inputs'], outputs: NodeTypeInfo['outputs']) => ({ inputs, outputs });
+  const [audio, events, slot] = [port('audio'), port('events'), port('modulation')];
+  const signal = { ...slot, signal: true };
+  const noise = ports([slot], [audio]);
+  const filter = ports([audio, slot], [audio]);
+
+  it('passes on what goes through the node', () => {
+    const [a, b, c] = [node(1, 'effect'), node(2, 'effect'), node(3, 'effect')];
+    const graph = graphOf([a, b, c], [cable(1, 0, 2, 1), cable(2, 0, 3, 1)]);
+    expect(fitsPlace(graph, b, filter, infoFor)).toBe(true);
+    expect(fitsPlace(graph, b, noise, infoFor)).toBe(false);
+    expect(fitsPlace(graph, b, ports([events], [slot]), infoFor)).toBe(false);
+    // Only its output is in use, and with no cable at all anything goes.
+    expect(fitsPlace(graph, a, noise, infoFor)).toBe(true);
+    expect(fitsPlace(graphOf([a], []), a, ports([events], [slot]), infoFor)).toBe(true);
+  });
+
+  it("needs no input for what only steers the node, as an oscillator's FM", () => {
+    const withFm = (n: GraphNode) => (n.type === 'osc' ? ({ inputs: [{ type: 'audio', name: 'FM' }, slot], outputs: [audio] } as unknown as NodeTypeInfo) : infoFor(n));
+    const [modulator, osc, out] = [node(1, 'effect'), node(2, 'osc'), node(3, 'effect')];
+    expect(fitsPlace(graphOf([modulator, osc, out], [cable(1, 0, 2, 0), cable(2, 0, 3, 1)]), osc, noise, withFm)).toBe(true);
+  });
+
+  it('keeps the notes of an instrument and the signal of a modulation utility', () => {
+    const [arp, synth, out] = [node(1, 'arp'), node(2, 'synth'), node(3, 'effect')];
+    const played = graphOf([arp, synth, out], [cable(1, 0, 2, 0), cable(2, 0, 3, 1)]);
+    expect(fitsPlace(played, synth, ports([events], [audio]), infoFor)).toBe(true);
+    expect(fitsPlace(played, synth, filter, infoFor)).toBe(false);
+
+    const [lfo, curve] = [node(4, 'lfo'), node(5, 'curve')];
+    const modulated = graphOf([lfo, curve, out], [cable(4, 0, 5, 0), cable(5, 0, 3, 0)]);
+    expect(fitsPlace(modulated, curve, ports([signal], [slot]), infoFor)).toBe(true);
+    expect(fitsPlace(modulated, curve, ports([events], [slot]), infoFor)).toBe(false);
+    expect(fitsPlace(modulated, lfo, ports([events], [slot]), infoFor)).toBe(true);
   });
 });
