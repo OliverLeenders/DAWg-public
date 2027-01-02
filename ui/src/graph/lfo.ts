@@ -23,9 +23,12 @@ export function paramApplies(node: GraphNode, paramId: string) {
   return true;
 }
 
-/** Whether a Partials amount, 0 by default, is turned up or moved by a modulation. */
-const partialsHave = (node: GraphNode, paramId: string) =>
+/** Whether an amount that is 0 by default is turned up or moved by a modulation. */
+const turnedUp = (node: GraphNode, paramId: string) =>
   (node.params[paramId] ?? 0) > 0 || Object.values(node.modulations ?? {}).some((slot) => slot.param === paramId);
+
+/** Whether an oscillator's notes start at random places in its cycle: it runs free, or has some Random phase. */
+const startsAtRandom = (node: GraphNode) => (node.params.free ?? 0) >= 0.5 || turnedUp(node, 'randomPhase');
 
 /**
  * Whether a parameter that is shown does anything now (docs/ui-review-2026-11-10.md, 1.8): controls that don't are
@@ -33,7 +36,8 @@ const partialsHave = (node: GraphNode, paramId: string) =>
  * velocity is "Fixed", the Chord's strum order only when it strums.
  */
 export function paramActive(node: GraphNode, paramId: string) {
-  // A seed picks the random values unless they're new on every play; the Sampler's only for random takes (A3).
+  // A seed picks the random values unless they're new on every play; the Sampler's only for random takes (A3), the
+  // oscillator's only for a start that isn't fixed.
   if (
     node.type === NODE_TYPES.oscillator ||
     node.type === NODE_TYPES.noise ||
@@ -44,14 +48,14 @@ export function paramActive(node: GraphNode, paramId: string) {
     node.type === NODE_TYPES.sampleVoice
   ) {
     const takes = node.type === NODE_TYPES.sampler || node.type === NODE_TYPES.sampleVoice;
-    const random = !takes || (node.params.takes ?? 0) >= 0.5;
+    const random = node.type === NODE_TYPES.oscillator ? startsAtRandom(node) : !takes || (node.params.takes ?? 0) >= 0.5;
     if (paramId === 'seed') return random && (node.params.newPerPlay ?? 0) < 0.5;
     if (paramId === 'newPerPlay') return random;
   }
   // Partials' comb and drift are placed and timed only once there is any.
   if (node.type === NODE_TYPES.partials) {
-    if (paramId === 'combSpacing' || paramId === 'combShift') return partialsHave(node, 'comb');
-    if (paramId === 'driftRate') return partialsHave(node, 'levelDrift') || partialsHave(node, 'pitchDrift');
+    if (paramId === 'combSpacing' || paramId === 'combShift') return turnedUp(node, 'comb');
+    if (paramId === 'driftRate') return turnedUp(node, 'levelDrift') || turnedUp(node, 'pitchDrift');
   }
   // Grains' pitch steps only once its pitch scatters, and its built-in sound only without a file.
   if (node.type === NODE_TYPES.grains) {

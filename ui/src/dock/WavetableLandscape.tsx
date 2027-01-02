@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useEngineTable } from './engineTables';
-import { frameCount, peakText, waveCycle, type WaveShape } from './oscillatorWave';
+import { frameCount, peakText, valueAt, waveCycle, type WaveShape } from './oscillatorWave';
 import { facetsOf, fitBox, project, type Point2, type Projected } from './landscapeGeometry';
 
 // A built-in table as a landscape (landscapeGeometry.ts), drawn on a canvas: the surface in facets, furthest first,
@@ -20,17 +20,18 @@ function rowAt(shape: WaveShape, count: number, w: number) {
   return [...values, values[0]];
 }
 
-export function WavetableLandscape({ shape }: { shape: WaveShape }) {
+/** `start` is the phase a note starts at, marked on the played cycle. */
+export function WavetableLandscape({ shape, start }: { shape: WaveShape; start?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const { table, fold, phaseDistortion, phaseShape } = shape;
+  const { table, fold, phaseDistortion, phaseShape, feedback } = shape;
   const ready = useEngineTable(table);
   const columns = peakText(shape) ? PEAK_COLUMNS : COLUMNS;
   // The surface only changes with the table and its shaping, not with the Position.
   const rows = useMemo(
-    () => Array.from({ length: ROWS + 1 }, (_, r) => rowAt({ table, fold, phaseDistortion, phaseShape, position: 0 }, columns, r / ROWS)),
+    () => Array.from({ length: ROWS + 1 }, (_, r) => rowAt({ table, fold, phaseDistortion, phaseShape, feedback, position: 0 }, columns, r / ROWS)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [table, fold, phaseDistortion, phaseShape, columns, ready],
+    [table, fold, phaseDistortion, phaseShape, feedback, columns, ready],
   );
 
   useEffect(() => {
@@ -76,7 +77,8 @@ export function WavetableLandscape({ shape }: { shape: WaveShape }) {
 
     // The played cycle in pieces, each painted in turn among the facets, just in front of the one it lies on.
     const w = Math.min(100, Math.max(0, shape.position)) / 100;
-    const line = rowAt(shape, LINE_POINTS, w).map((v, i) => project(i / LINE_POINTS, v, w));
+    const played = rowAt(shape, LINE_POINTS, w);
+    const line = played.map((v, i) => project(i / LINE_POINTS, v, w));
     type Item = { depth: number; draw: () => void };
     const items: Item[] = facetsOf(rows, place).map((facet) => ({
       depth: facet.depth,
@@ -119,8 +121,18 @@ export function WavetableLandscape({ shape }: { shape: WaveShape }) {
     }
     items.sort((a, b) => b.depth - a.depth).forEach((item) => item.draw());
     context.globalAlpha = 1;
+    if (start !== undefined) {
+      const dot = at(start, valueAt(played.slice(0, -1), start), w);
+      context.fillStyle = ground;
+      context.strokeStyle = style.getPropertyValue('--text').trim() || '#fff';
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(dot.x, dot.y, 3.5, 0, 2 * Math.PI);
+      context.fill();
+      context.stroke();
+    }
     // The rows change with the table and its shaping; the shape itself is a new object at every render.
-  }, [rows, shape.position, size]);
+  }, [rows, shape.position, start, size]);
 
   return <canvas ref={canvas} className="osc-wave-landscape" />;
 }

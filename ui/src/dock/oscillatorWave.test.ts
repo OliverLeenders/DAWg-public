@@ -36,6 +36,20 @@ describe('the oscillator picture', () => {
     expect(fold(1, 25)).toBeCloseTo(Math.sin((Math.PI / 2) * 2.75));
   });
 
+  it('feeds the cycle back to its own phase', () => {
+    // A sine leans over towards a saw: what the engine plays at C4, but for its 1.5 samples of delay.
+    const leaning = waveCycle(shape({ position: 0, feedback: 50 }), 24);
+    const engine = [-1, -0.97, -0.52, 0.84, 0.78, 0.7, 0.61, 0.51, 0.42, 0.32, 0.22, 0.12, 0.01, -0.09, -0.19, -0.29, -0.39, -0.49, -0.58, -0.67, -0.76, -0.84, -0.91, -0.97];
+    leaning.forEach((v, i) => Math.abs(engine[i] - engine[(i + 1) % 24]) < 0.2 && expect(Math.abs(v - engine[i])).toBeLessThan(0.06));
+    // All of it doesn't alternate from sample to sample, as the engine filters that out.
+    const most = waveCycle(shape({ position: 0, feedback: 100 }), 184);
+    const turns = most.filter((v, i) => (v - most[(i + 183) % 184]) * (most[(i + 1) % 184] - v) < -1e-4).length;
+    expect(turns).toBeLessThan(10);
+    // Following the Level, it is less by as much as that is down.
+    expect(shape({ feedback: 50, feedbackLevel: 1, level: -20 }).feedback).toBeCloseTo(5);
+    expect(shape({ feedback: 50, level: -20 }).feedback).toBe(50);
+  });
+
   it('reads the cycle through the phase shapes', () => {
     const sine = (t: number) => Math.sin(2 * Math.PI * t);
     const { saw, pulse, resonant, fixedFormant, softResonant } = PHASE_SHAPES;

@@ -25,14 +25,20 @@ export interface Travel {
   fromShare?: (share: number) => number;
   /** The control goes both ways from its middle: what is pressed below it (or left of it) grows the other way. */
   mirrored?: boolean;
-  /** Where a dragged value lands, if it snaps to some. */
-  snap?: (value: number) => number;
+  /** Where a dragged value lands, if it snaps to some; `fine` while Shift is held. */
+  snap?: (value: number, fine: boolean) => number;
   /** What else a drag to a value changes, sent with the drag's gesture so that it is the same undo step. */
   along?: (value: number, gesture: string) => void;
 }
 
 /** A drag's start and where it is, as shares of the way (or a modulation depth on an Alt-drag). */
 type Drag = { at: number; share: number; fine: boolean; last: number; way: 1 | -1; gesture: string; pixels?: number; depth?: SlotLink };
+
+/** A name held in place of its picture (GripWord) is far smaller than that, so a drag on it goes the whole way over this many pixels, and
+    has no middle that it could go both ways from. */
+const WORD = 'grip-word-name';
+const WORD_PIXELS = 120;
+const isWord = (held: Element) => held.classList.contains(WORD);
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
@@ -60,7 +66,7 @@ export function useGrip(track: Track, node: GraphNode, param: ParamDescriptor, t
 
   // Which way a press makes it grow.
   const wayOf = (e: React.PointerEvent): 1 | -1 => {
-    if (!travel.mirrored) return 1;
+    if (!travel.mirrored || isWord(e.currentTarget)) return 1;
     const box = e.currentTarget.getBoundingClientRect();
     const beyond = travel.axis === 'x' ? e.clientX - (box.left + box.width / 2) : box.top + box.height / 2 - e.clientY;
     return beyond < 0 ? -1 : 1;
@@ -74,22 +80,25 @@ export function useGrip(track: Track, node: GraphNode, param: ParamDescriptor, t
     if (!d.depth) edit.end();
   };
 
+  /** Takes hold of it, as the undo step `gesture`. */
+  const press = (e: React.PointerEvent<HTMLElement>, gesture: string) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setHeld(true);
+    if (e.altKey && link.depthLink) {
+      e.preventDefault();
+      const depth = link.depthLink.slot.depth;
+      drag.current = { at: at(e), share: depth, fine: e.shiftKey, last: depth, way: 1, gesture, depth: link.depthLink };
+      return;
+    }
+    const share = toShare(edit.value);
+    drag.current = { at: at(e), share, fine: e.shiftKey, last: share, way: wayOf(e), gesture };
+    edit.begin(gesture);
+  };
+
   const handlers = {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       e.stopPropagation();
-      if (e.button !== 0) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      setHeld(true);
-      const gesture = newGestureId();
-      if (e.altKey && link.depthLink) {
-        e.preventDefault();
-        const depth = link.depthLink.slot.depth;
-        drag.current = { at: at(e), share: depth, fine: e.shiftKey, last: depth, way: 1, gesture, depth: link.depthLink };
-        return;
-      }
-      const share = toShare(edit.value);
-      drag.current = { at: at(e), share, fine: e.shiftKey, last: share, way: wayOf(e), gesture };
-      edit.begin(gesture);
+      if (e.button === 0) press(e, newGestureId());
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       const d = drag.current;
@@ -102,14 +111,14 @@ export function useGrip(track: Track, node: GraphNode, param: ParamDescriptor, t
         setDepth(track, d.depth, d.last, d.gesture);
         return;
       }
-      const pixels = travel.pixels(e.currentTarget);
+      const pixels = isWord(e.currentTarget) ? WORD_PIXELS : travel.pixels(e.currentTarget);
       // A picture that changed its scale under the drag carries on from where it is too.
       if (d.pixels !== undefined && Math.abs(pixels - d.pixels) > 0.5) Object.assign(d, { at: at(e), share: d.last });
       d.pixels = pixels;
       const moved = (at(e) - d.at) / (d.fine ? 10 : 1);
       d.last = clamp(d.share + (d.way * moved) / (Math.abs(pixels) < 1 ? 1 : pixels), 0, 1);
       const value = clamp(fromShare(d.last), param.min, param.max);
-      const landed = travel.snap ? travel.snap(value) : value;
+      const landed = travel.snap ? travel.snap(value, d.fine) : value;
       edit.drag(landed);
       if (!edit.mapping && !edit.linking) travel.along?.(landed, d.gesture);
     },
@@ -127,10 +136,54 @@ export function useGrip(track: Track, node: GraphNode, param: ParamDescriptor, t
           link.depthLink ? '; Alt+drag: modulation depth' : ''
         }${marks.title ? `\n${marks.title}` : ''}`;
 
-  return { track, node, param, axis: travel.axis, edit, value: edit.value, link, marks, swing, held, title, handlers, typed, setTyped };
+  return { track, node, param, axis: travel.axis, edit, value: edit.value, link, marks, swing, held, title, press, handlers, typed, setTyped };
 }
 
 export type GripState = ReturnType<typeof useGrip>;
+
+/** How far a drag goes before it has chosen between its two ways, in pixels. */
+const CHOOSING = 4;
+
+/** The handlers of a picture that is two parameters' control, one sideways (`x`) and one up and down (`y`), either of which can be
+    missing: both at once as one undo step, or with `oneWay` only the one its first pixels go along. */
+export function useGripPair(x: GripState | undefined, y: GripState | undefined, oneWay = false) {
+  const pressed = useRef<{ x: number; y: number } | null>(null);
+  const both = [x, y].filter((grip) => grip !== undefined);
+  const end = () => {
+    pressed.current = null;
+    both.forEach((grip) => grip.handlers.onPointerUp());
+  };
+  return {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      if (oneWay && both.length > 1) {
+        pressed.current = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      const gesture = newGestureId();
+      both.forEach((grip) => grip.press(e, gesture));
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      const from = pressed.current;
+      if (from) {
+        const [across, up] = [Math.abs(e.clientX - from.x), Math.abs(e.clientY - from.y)];
+        if (Math.max(across, up) < CHOOSING) return;
+        pressed.current = null;
+        (across >= up ? x : y)?.press(e, newGestureId());
+      }
+      both.forEach((grip) => grip.handlers.onPointerMove(e));
+    },
+    onPointerUp: end,
+    onPointerCancel: end,
+    onLostPointerCapture: end,
+    onDoubleClick: () => {
+      const gesture = newGestureId();
+      both.forEach((grip) => grip.edit.set(grip.param.default, gesture));
+    },
+  };
+}
 
 /** What is taken hold of (`children`), and beside it what isn't, such as its name and value. */
 export function Grip({ grip, className, style, bodyClass, children, beside }: {
@@ -207,6 +260,18 @@ export function GripLabel({ grip, name }: { grip: GripState; name: string }) {
         <span className="grip-name">{name}</span>
       </MidiLearnable>
       <GripValue grip={grip} className="grip-value" narrow />
+    </span>
+  );
+}
+
+/** A grip that is only its name, its value in the name's place while pointed at: for one of the two parameters of a picture that is
+    dragged both ways (useGripPair), to type it, to drop a source on it and to reach it with the keyboard. */
+export function GripWord({ grip, name, idle }: { grip: GripState; name: string; idle?: string }) {
+  return (
+    <span className={`grip-word-slot ${idle ? 'inactive' : ''}`} inert={!!idle} title={idle}>
+      <Grip grip={grip} className="grip-word" bodyClass={`grip-name ${WORD}`} beside={<GripValue grip={grip} className="grip-value" />}>
+        {name}
+      </Grip>
     </span>
   );
 }

@@ -126,8 +126,8 @@ at prepare time, not at the count, so changing the count never allocates on the 
   glides when another note is held. Linked notes keep their own drawn glide.
 * **Unison** starts 1–8 voices per note (`VoiceAllocator::startMany`), each told its place (`VoiceSlotInfo`), which B5's
   unison source can read. Detune spreads them evenly, the outermost the Detune apart in cents, as Note Expression's
-  pitch. Spread pans them evenly across the stereo field, as a balance, and each plays at 1/√N so a note keeps its
-  loudness.
+  pitch. Spread pans them evenly across the stereo field, as a balance, low and high ones on both sides as the
+  Oscillator's unison (`Unison.h`), and each plays at 1/√N so a note keeps its loudness.
 
 No format version change: the new parameters fill in their defaults when a project lacks them.
 

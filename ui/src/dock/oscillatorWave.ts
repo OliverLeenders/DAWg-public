@@ -1,6 +1,7 @@
 // The Oscillator panel's picture of what it plays (OscillatorPanel.tsx): the built-in wavetables' frames
-// (engine/src/Wavetable.cpp), each cycle as the engine shapes it (engine/src/Oscillator.cpp). The pictures leave out
-// what one cycle can't show (unison, FM, the band limiting). The tables after Drawn come from a model of a voice
+// (engine/src/Wavetable.cpp), each cycle as the engine shapes it (engine/src/Oscillator.cpp), Feedback included, whose
+// modulator is the oscillator itself. The pictures leave out what one cycle can't show (unison, the band limiting) and FM,
+// as what is cabled in has a shape and a pitch of its own. The tables after Drawn come from a model of a voice
 // (engine/src/VoicedTables.cpp) or of an analog circuit (LadderTables.cpp, AnalogTables.cpp), so the engine sends their
 // cycles (engineTables.ts).
 
@@ -98,10 +99,7 @@ export function keepEngineTable(table: number, frames: number, values: number[])
 function tableSample(table: number, frame: number, t: number) {
   if (!fromEngine(table)) return builtinSample(table, frame, t);
   const cycle = engineTables.get(table)?.[frame];
-  if (!cycle) return 0;
-  const x = frac(t) * cycle.length;
-  const i = Math.floor(x);
-  return cycle[i] + (x - i) * (cycle[(i + 1) % cycle.length] - cycle[i]);
+  return cycle ? valueAt(cycle, t) : 0;
 }
 
 let harmonicsPeak: number | undefined;
@@ -201,20 +199,79 @@ export type WaveShape = {
   fold: number;
   phaseDistortion: number;
   phaseShape: number;
+  /** In percent, lowered by the Level where it follows that. */
+  feedback: number;
 };
 
 export function waveShapeOf(params: Record<string, number | undefined>): WaveShape {
+  const follows = (params.feedbackLevel ?? 0) >= 0.5 ? Math.pow(10, (params.level ?? DEFAULT_LEVEL) / 20) : 1;
   return {
     table: Math.round(params.table ?? TABLES.basic),
     position: params.position ?? BASIC_SHAPES[2].position,
     fold: params.fold ?? 0,
     phaseDistortion: params.phaseDistortion ?? 0,
     phaseShape: Math.round(params.phaseShape ?? PHASE_SHAPES.saw),
+    feedback: (params.feedback ?? 0) * follows,
   };
 }
 
+const DEFAULT_LEVEL = -12;
+
+/** How far Feedback at 100 % moves the phase, in cycles per unit of the output, as in the engine. */
+const FEEDBACK_CYCLES = 0.5;
+/** The samples in a cycle of the pictures' note at twice 48 kHz, where the engine runs Feedback, which reads the two before. */
+const FEEDBACK_STEPS = 2 * Math.round(48000 / PICTURE_FREQUENCY);
+/** Much Feedback alternates from sample to sample, which the engine's way back to 48 kHz filters out: so do these, on a value and
+    those either side of it. */
+const SMOOTHING = [0.25, 0.75, 1, 0.75, 0.25].map((w) => w / 3);
+/** The part of a cycle that Feedback gets to settle in before the cycle that is drawn: it remembers two samples only. */
+const SETTLING = 0.5;
+/** The points of the unshaped cycle that Feedback reads between, as some tables take long to work out a value. */
+const FEEDBACK_POINTS = 512;
+
+/** `count` values of one cycle as the engine shapes it: Feedback, then the phase distortion, then the fold. `read` gives the
+    unshaped cycle's value at a phase. */
+export function shapedCycle(read: (t: number) => number, shape: Omit<WaveShape, 'table' | 'position'>, count: number): number[] {
+  const through = (from: (t: number) => number, t: number) => fold(throughPhaseShape(from, shape.phaseShape, shape.phaseDistortion, t), shape.fold);
+  if (shape.feedback <= 0) return Array.from({ length: count }, (_, i) => through(read, i / count));
+  const plain = Array.from({ length: FEEDBACK_POINTS }, (_, i) => read(i / FEEDBACK_POINTS));
+  const reread = (t: number) => valueAt(plain, t);
+  const depth = (FEEDBACK_CYCLES * Math.min(100, shape.feedback)) / 100;
+  const cycle: number[] = [];
+  let [last, before] = [0, 0];
+  for (let i = -SETTLING * FEEDBACK_STEPS; i < FEEDBACK_STEPS; i++) {
+    const value = through(reread, frac(i / FEEDBACK_STEPS + (depth * (last + before)) / 2));
+    [last, before] = [value, last];
+    if (i >= 0) cycle.push(value);
+  }
+  const middle = (SMOOTHING.length - 1) / 2;
+  const smooth = cycle.map((_, i) => SMOOTHING.reduce((sum, w, j) => sum + w * cycle[(i + j - middle + FEEDBACK_STEPS) % FEEDBACK_STEPS], 0));
+  return Array.from({ length: count }, (_, i) => valueAt(smooth, i / count));
+}
+
+/** A cycle's value at phase `t`, read between its points. */
+export function valueAt(cycle: number[], t: number) {
+  const x = frac(t) * cycle.length;
+  const i = Math.floor(x);
+  return cycle[i] + (x - i) * (cycle[(i + 1) % cycle.length] - cycle[i]);
+}
+
+const plainFrames = new Map<string, number[]>();
+
+/** A frame's value at a phase from as many points as Feedback reads, kept, as the landscape draws every frame anew with each step of a
+    drag and Harmonics' are sums of many sines. The engine's tables are points already. */
+function keptSample(table: number, frame: number, t: number) {
+  const key = `${table}/${frame}`;
+  let points = plainFrames.get(key);
+  if (!points) {
+    points = Array.from({ length: FEEDBACK_POINTS }, (_, i) => tableSample(table, frame, i / FEEDBACK_POINTS));
+    plainFrames.set(key, points);
+  }
+  return valueAt(points, t);
+}
+
 /**
- * `count` values of one cycle of a built-in table, -1..1, with the phase distortion and the fold the engine applies:
+ * `count` values of one cycle of a built-in table, -1..1, shaped as the engine does (shapedCycle):
  * of `frame`, or else what its Position plays, the two frames either side crossfaded as the engine does. The drawn
  * cycle isn't drawn here: its curve editor is its picture.
  */
@@ -223,11 +280,7 @@ export function waveCycle(shape: WaveShape, count: number, frame?: number): numb
   const from = Math.min(Math.floor(x), frameCount(shape.table) - 2);
   const mix = x - from;
   const scale = tableScale(shape.table);
-  const read = (t: number) =>
-    scale * ((1 - mix) * tableSample(shape.table, from, t) + (mix > 0 ? mix * tableSample(shape.table, from + 1, t) : 0));
-  const values: number[] = [];
-  for (let i = 0; i < count; i++) {
-    values.push(fold(throughPhaseShape(read, shape.phaseShape, shape.phaseDistortion, i / count), shape.fold));
-  }
-  return values;
+  const sample = shape.feedback > 0 && !fromEngine(shape.table) ? keptSample : tableSample;
+  const read = (t: number) => scale * ((1 - mix) * sample(shape.table, from, t) + (mix > 0 ? mix * sample(shape.table, from + 1, t) : 0));
+  return shapedCycle(read, shape, count);
 }

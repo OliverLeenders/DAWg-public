@@ -385,8 +385,10 @@ step grid, LFO and ADSR editors, waveshaper curve):
   one name, a row the width of all of them. Only pictures (waveforms, shapes, directions) sit side by side as
   segments, each a small square read at a glance, and only up to five: more (the nine filter types) go in a menu with
   the picture and the name of each (`PictureSelect`), as pictures alone no longer tell them apart. `Segmented` and
-  `ChoiceSlot` decide this by themselves, so no panel picks. Not choices, and so not menus: tabs (a Faust tab group), and groups of on/off toggles
-  (`.segmented.toggles`: Sync, Link, Ping-pong), where several can be on at once.
+  `ChoiceSlot` decide this by themselves, so no panel picks. The one exception is how an oscillator's phase starts
+  (Fixed, Random, Free; `PhaseStrip.tsx`): three short words under the picture that each of them changes. Not choices,
+  and so not menus: tabs (a Faust tab group), and groups of on/off toggles (`.segmented.toggles`: Sync, Link,
+  Ping-pong), where several can be on at once.
 * **Mixer strips:** as mixer.md X3/X5 (96 and 56 px). Every strip lines up section by section; the track colour bar
   stays at the bottom, by the name (DS16).
 * **Inspectors:** a two-column grid (label, control) at `--text-m`, sections in small capitals with folding for

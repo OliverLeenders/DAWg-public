@@ -37,8 +37,8 @@
 .param-field.inactive { opacity: 0.4; }
 /* Dimmed and locked (inert) until the mode uses it (design-system.md, 6.1, 6). */
 /* The Oscillator's panel (OscillatorPanel.tsx): its wavetable's source over the picture of its frames, with the Position
-   knob beside it, the other controls small in sections, three to a row in a low dock and two in a taller one
-   (design-system.md, DS14); the card widens to fit (panelMinWidth.ts). */
+   slider beside it and where a note starts below, then its controls that are pictures, in two rows or in a low dock side by side;
+   the card widens to fit (panelMinWidth.ts). Grains and Partials share the picture's side, with their controls in sections. */
 .osc-panel { gap: var(--space-6); }
 /* Number fields side by side in a section (the Voice Instrument's and the modulation utilities' panels too). */
 .osc-fields { display: flex; gap: var(--space-4); align-items: flex-start; }
@@ -71,7 +71,7 @@
 .osc-wave-zero { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
 .osc-wave-line { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .osc-wave-frame { fill: none; stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.osc-wave-label { position: absolute; top: 2px; right: var(--space-2); font-family: var(--mono); font-size: var(--text-xs); color: var(--text-dim); pointer-events: none; }
+.osc-wave-label { position: absolute; top: 2px; max-width: calc(100% - 2 * var(--space-2)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; right: var(--space-2); font-family: var(--mono); font-size: var(--text-xs); color: var(--text-dim); pointer-events: none; }
 /* Over the front frame, clear of the frames rising to the top right. */
 .osc-wave-label.left { right: auto; left: var(--space-2); }
 /* The drawn cycle's editor takes the picture's place: its presets over a canvas that fills the rest. */
@@ -100,6 +100,116 @@
 }
 @container (min-height: 300px) {
   .osc-main { width: 272px; }
+}
+/* Where a note starts on the played cycle alone: a dot over its line, whose box this is. */
+.osc-wave-start { position: absolute; inset: 18px 0 8px; pointer-events: none; }
+.osc-wave-start > span { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; box-sizing: border-box; border: 2px solid var(--text); border-radius: 50%; background: var(--lcd); }
+/* Where in the cycle a note starts (PhaseStrip.tsx). */
+.osc-phase { flex: none; display: flex; flex-direction: column; gap: var(--space-2); }
+.phase-line { display: flex; align-items: center; gap: var(--space-2); }
+.phase-line .grip-word-slot { flex: none; width: 34px; }
+.phase-strip { position: relative; flex: 1; height: 24px; min-width: 0; overflow: hidden; background: var(--lcd); border: 1px solid var(--border); border-radius: var(--radius-s); cursor: ew-resize; touch-action: none; }
+.phase-strip.random { cursor: move; }
+.phase-strip.free { cursor: default; }
+.phase-strip > svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.45; }
+.phase-strip .wave-cycle-line { stroke-width: 1; }
+.phase-strip > span { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.phase-band { background: var(--accent); opacity: 0.3; }
+.phase-strip > .phase-swing { top: auto; height: 4px; }
+.phase-tick { width: 1px; background: var(--text-faint); }
+.phase-marker { width: 2px; margin-left: -1px; background: var(--text); }
+.phase-marker::after { content: ''; position: absolute; left: -4px; bottom: 0; border: 5px solid transparent; border-top: 0; border-bottom: 7px solid var(--text); }
+.phase-modes { display: flex; align-items: center; gap: var(--space-3); }
+.phase-modes .segmented button { height: 18px; padding: 0 var(--space-4); }
+.osc-panel .osc-phase .phase-modes .param-field { flex-direction: row; align-items: center; gap: var(--space-2); margin-left: auto; padding: 0; }
+.phase-modes .param-field .number-box { width: 30px; height: 20px; }
+.phase-modes .toggle { width: 22px; height: 20px; }
+.phase-modes > .inactive, .grip-word-slot.inactive { opacity: 0.4; }
+/* A grip that is only its name (Grip.tsx, GripWord): the name stays where it is under the value, as it holds the focus. */
+.grip-word-slot { display: block; }
+.grip-word { position: relative; height: 14px; line-height: 14px; font-size: var(--text-xs); text-align: center; white-space: nowrap; }
+.grip-word .grip-name { cursor: ns-resize; touch-action: none; }
+:is(.phase-line > :first-child, .fan-words > :last-child) .grip-name { cursor: ew-resize; }
+.grip-word:is(:hover, .held, :focus-within) .grip-name { visibility: visible; opacity: 0; }
+.grip-word .grip-value { display: none; position: absolute; top: 0; left: 50%; transform: translateX(-50%); font-family: var(--mono); color: var(--text); }
+.grip-word input.grip-value.editing { width: 48px; height: 14px; z-index: 1; }
+/* The controls beside it. */
+.osc-side + .grip-column { min-width: 34px; }
+.osc-side { flex: 1 1 0; min-width: min-content; display: flex; flex-direction: column; gap: var(--space-4); min-height: 0; }
+.osc-tiles { flex: 1 1 0; display: flex; gap: var(--space-4); min-height: 0; }
+.osc-tiles > :is(.grip-column, .grip-idle) { margin-bottom: 24px; }
+.osc-tiles > .grip-idle > .grip-column { height: 100%; }
+/* The wave as one thing alone shapes it (ShapeTile.tsx), filled up to its value. */
+.shape-tile { flex: 1 1 84px; min-width: 84px; display: flex; flex-direction: column; gap: var(--space-1); min-height: 0; }
+.shape-tile-grip { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--space-1); min-height: 0; }
+.shape-tile-body { position: relative; flex: 1 1 0; min-height: 28px; overflow: hidden; background: var(--lcd); border: 1px solid var(--border-strong); border-radius: var(--radius-s); cursor: ns-resize; touch-action: none; }
+.shape-tile-grip:is(:hover, .held) .shape-tile-body { border-color: var(--accent); }
+.shape-tile-body > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.shape-tile-body > svg.idle { opacity: 0.45; }
+.shape-tile-fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); opacity: 0.22; }
+.shape-tile-foot { flex: none; height: 20px; display: flex; justify-content: center; }
+.shape-tile-foot > * { height: 20px; max-width: 100%; padding: 0 var(--space-3); font-size: var(--text-xs); }
+.shape-tile-foot > .picture-select { width: 100%; }
+.osc-lower { flex: 1 1 0; display: flex; gap: var(--space-6); min-height: 0; }
+/* The unison voices as dots (UnisonFan.tsx). */
+.osc-unison { position: relative; flex: 1 1 150px; min-width: 150px; display: flex; min-height: 0; }
+.unison-fan { flex: 1; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; min-height: 0; }
+.fan-graph { position: relative; flex: 1 1 0; min-height: 36px; overflow: hidden; background: var(--lcd); border: 1px solid var(--border-strong); border-radius: var(--radius-s); cursor: move; touch-action: none; }
+.fan-graph:hover { border-color: var(--accent); }
+.fan-graph.single { cursor: default; opacity: 0.6; }
+.fan-graph > span { position: absolute; pointer-events: none; }
+.fan-middle { left: 50%; top: 0; bottom: 0; border-left: 1px dashed var(--border-strong); }
+.fan-side { bottom: 1px; font-size: var(--text-xs); line-height: 12px; color: var(--text-faint); }
+.fan-side.left { left: 3px; }
+.fan-side.right { right: 3px; }
+.fan-graph > .fan-across { top: 0; bottom: 0; left: auto; right: auto; }
+.fan-voice { width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--accent); }
+.fan-words { height: 20px; display: flex; justify-content: space-between; align-items: center; }
+.fan-words .grip-word-slot { width: 38px; }
+.fan-count { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); }
+.fan-count .knob { width: auto; }
+.fan-count .knob-label { display: none; }
+.fan-count .stepper-slot { height: 20px; margin: 0; }
+/* The pitch: a bar from its middle over the offsets typed as numbers. */
+.osc-pitch { flex: none; display: flex; flex-direction: column; gap: var(--space-4); }
+.pitch-bar { display: flex; flex-direction: column-reverse; gap: var(--space-1); }
+.pitch-bar-label { display: flex; justify-content: space-between; font-size: var(--text-xs); line-height: 14px; color: var(--text-dim); }
+.pitch-bar-label :is(.value-text, input) { font-family: var(--mono); color: var(--text); }
+.pitch-bar-label input.editing { width: 9ch; height: 14px; }
+.pitch-bar-body { position: relative; height: 12px; background: var(--lcd); border: 1px solid var(--border-strong); border-radius: var(--radius-s); cursor: ew-resize; touch-action: none; }
+.pitch-bar-body > span { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.pitch-bar-middle { left: 50%; border-left: 1px solid var(--border-strong); }
+.pitch-bar-fill { background: var(--accent); opacity: 0.5; }
+.pitch-bar-body > .pitch-bar-swing { top: auto; height: 4px; background: var(--mod); opacity: 0.35; }
+.pitch-bar-now { width: 2px; margin-left: -1px; background: var(--mod-point); }
+.pitch-bar-body > .pitch-bar-thumb { top: -3px; bottom: -3px; width: 5px; margin-left: -2.5px; background: var(--text); border-radius: var(--radius-s); }
+/* Its fields' names over them, the Quality's too. */
+.osc-pitch .knob-label { color: var(--text-dim); }
+.osc-pitch .knob { flex-direction: column-reverse; justify-content: flex-end; gap: var(--space-1); width: auto; min-width: 0; }
+/* In a dock as low as it is by default the start goes beside the picture, its names under the strip, and what goes with a tile beside
+   the tile's name, its picture without the words. */
+@container (max-height: 189px) {
+  .osc-main:has(> .osc-phase) { width: auto; display: grid; grid-template: auto minmax(0, 1fr) / 212px 148px; gap: var(--space-2) var(--space-4); }
+  .osc-main > .osc-phase { align-self: center; }
+  .osc-main:has(> .osc-phase) > :first-child { grid-column: 1 / 3; }
+  .phase-line { flex-wrap: wrap; justify-content: space-between; row-gap: 1px; }
+  .phase-strip { order: -1; flex: 0 0 100%; box-sizing: border-box; }
+  .phase-modes { flex-wrap: wrap; gap: var(--space-2); }
+  .phase-modes .segmented { flex: 0 0 100%; box-sizing: border-box; }
+  .phase-modes .segmented button { flex: 1; padding: 0; }
+  .osc-panel:has(> .osc-side) { min-height: 128px; }
+  .osc-side { gap: var(--space-2); }
+  .osc-lower { flex: 0 0 auto; gap: var(--space-4); }
+  .osc-tiles { gap: var(--space-3); }
+  .osc-tiles > :is(.grip-column, .grip-idle) { margin-bottom: 0; }
+  .shape-tile { position: relative; min-width: 80px; }
+  .shape-tile-grip .grip-label { height: 18px; line-height: 18px; }
+  .shape-tile:has(.shape-tile-foot > *) .grip-label { margin-right: 32px; }
+  .shape-tile-foot { position: absolute; right: 0; bottom: 0; height: 18px; width: 30px; }
+  .shape-tile-foot > * { width: 30px; height: 18px; padding: 0; justify-content: center; gap: 1px; overflow: hidden; }
+  .shape-tile-foot :is(.toggle-words, .picture-select-name) { display: none; }
+  .osc-unison { min-width: 142px; }
+  .osc-pitch { gap: var(--space-2); }
 }
 /* Grains' picture of its recording (GrainsPanel.tsx). */
 .grains-panel .panel-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

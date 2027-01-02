@@ -10,8 +10,10 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <complex>
 #include <optional>
 #include <utility>
 
@@ -732,6 +734,61 @@ TEST_CASE ("Unison starts several voices per note, spread across the stereo fiel
     CHECK (rig.activeVoices() == 3);
     CHECK (output.left() != output.right());
     CHECK_THAT (frequencyIn (output.left(), 2048, 23048), WithinAbs (440.0, 5.0));
+}
+
+TEST_CASE ("Unison's low and high voices sit on both sides, so that neither side is flat", "[voice][engine][modes]")
+{
+    // The power of one frequency over the second of sound after the attack, by a Hann-windowed DFT.
+    const auto powerAt = [] (const std::vector<float>& samples, double frequency)
+    {
+        constexpr size_t from = 12000;
+        constexpr size_t length = 48000;
+        std::complex<double> sum;
+
+        for (size_t n = 0; n < length; ++n)
+        {
+            const auto turns = static_cast<double> (n) / static_cast<double> (length);
+            const auto window = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * turns);
+            const auto angle = -juce::MathConstants<double>::twoPi * frequency * turns; // a second long
+            sum += static_cast<double> (samples[from + n]) * window * std::polar (1.0, angle);
+        }
+
+        return std::norm (sum);
+    };
+
+    for (const size_t count : { 4U, 5U, 6U, 7U, 8U })
+    {
+        VoiceRig rig ({ noteArgs (0, 4 * ticksPerBeat, 93) });
+        rig.setInstrument ("voices", 8.0);
+        rig.setInstrument ("unison", static_cast<double> (count));
+        rig.setInstrument ("unisonDetune", 100.0);
+        rig.setInstrument ("unisonSpread", 100.0);
+        rig.start();
+        const auto output = render (rig.engine, 60000);
+        REQUIRE (rig.activeVoices() == static_cast<int> (count));
+        // Each side's pitch: its voices' detuning, from -1 to 1, by how loud each of them is there.
+        std::array<double, 2> lean {};
+        std::array<double, 2> power {};
+
+        for (size_t i = 0; i < count; ++i)
+        {
+            const auto detuned = 2.0 * static_cast<double> (i) / static_cast<double> (count - 1) - 1.0;
+            const auto frequency = 1760.0 * std::exp2 (detuned * 50.0 / 1200.0);
+            const std::array<double, 2> heard { powerAt (output.left(), frequency),
+                                                powerAt (output.right(), frequency) };
+
+            for (size_t side = 0; side < heard.size(); ++side)
+            {
+                lean[side] += detuned * heard[side];
+                power[side] += heard[side];
+            }
+        }
+
+        INFO (count << " voices: " << lean[0] / power[0] << " left, " << lean[1] / power[1] << " right");
+        CHECK (std::abs (lean[0] / power[0]) < 0.12);
+        CHECK (std::abs (lean[1] / power[1]) < 0.12);
+        CHECK (output.left() != output.right());
+    }
 }
 
 TEST_CASE ("a glide between held notes isn't taken over by a separate note after them", "[voice][engine][modes]")

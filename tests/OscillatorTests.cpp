@@ -307,6 +307,44 @@ TEST_CASE ("unison copies are detuned and spread across the stereo field", "[osc
     CHECK_THAT (rms (mono.left()), WithinAbs (std::sqrt (0.5), 0.15));
 }
 
+TEST_CASE ("unison's low and high copies sit on both sides, so that neither side is flat", "[oscillator][dsp]")
+{
+    // Sines at C7, from four copies on, as far apart in pitch and place as they go.
+    const auto base = 440.0 * std::exp2 (27.0 / 12.0);
+
+    for (const size_t count : { 4U, 5U, 6U, 7U, 8U })
+    {
+        const Oscillator osc ({ { "position", 0.0f },
+                                { "pitch", 36.0f },
+                                { "unison", static_cast<float> (count) },
+                                { "detune", 100.0f },
+                                { "spread", 100.0f } });
+        const auto out = osc.render (static_cast<int> (sampleRate));
+        // Each side's pitch: its copies' detuning, from -1 to 1, by how loud each of them is there.
+        std::array<double, 2> lean {};
+        std::array<double, 2> power {};
+
+        for (size_t i = 0; i < count; ++i)
+        {
+            const auto detuned = 2.0 * static_cast<double> (i) / static_cast<double> (count - 1) - 1.0;
+            const auto frequency = base * std::exp2 (detuned * 50.0 / 1200.0);
+            const std::array<double, 2> heard { powerAt (out.left(), frequency), powerAt (out.right(), frequency) };
+
+            for (size_t side = 0; side < heard.size(); ++side)
+            {
+                lean[side] += detuned * heard[side];
+                power[side] += heard[side];
+            }
+        }
+
+        INFO (count << " copies: " << lean[0] / power[0] << " left, " << lean[1] / power[1] << " right");
+        CHECK (std::abs (lean[0] / power[0]) < 0.1);
+        CHECK (std::abs (lean[1] / power[1]) < 0.1);
+        // Spread still tells the sides apart.
+        CHECK (out.left() != out.right());
+    }
+}
+
 TEST_CASE ("random phase starts each note's unison copies at new phases, the same on every play", "[oscillator]")
 {
     // Starts are the first block and each reset (a new note in a voice slot). Notes 1, 2, 3 play in turn.
@@ -355,6 +393,47 @@ TEST_CASE ("random phase starts each note's unison copies at new phases, the sam
     first.node->setRandomIdentity (1);
     second.node->setRandomIdentity (2);
     CHECK (first.render (64).left() != second.render (64).left());
+}
+
+TEST_CASE ("a random phase starts every unison copy within its range around the phase", "[oscillator]")
+{
+    // Sines hard left and right, so that each side's first sample tells where its copy started: around half a cycle the
+    // sine falls steadily, and a range of 20 % reaches a tenth of a cycle to either side.
+    const Oscillator osc ({ { "position", 0.0f },
+                            { "level", 0.0f },
+                            { "unison", 2.0f },
+                            { "detune", 0.0f },
+                            { "spread", 100.0f },
+                            { "phase", 180.0f },
+                            { "randomPhase", 20.0f } });
+    osc.node->setRandomIdentity (42);
+    const auto gain = std::sqrt (2.0f); // undoes the equal-power mix of two copies
+    std::array<float, 2> lowest { 1.0f, 1.0f };
+    std::array<float, 2> highest { -1.0f, -1.0f };
+
+    for (ObjectId note = 1; note <= 200; ++note)
+    {
+        osc.node->seedForNote (note);
+        (*osc.node).reset();
+        const auto out = osc.render (64);
+        const std::array<float, 2> firsts { out.left()[0] * gain, out.right()[0] * gain };
+
+        for (size_t side = 0; side < firsts.size(); ++side)
+        {
+            lowest[side] = std::min (lowest[side], firsts[side]);
+            highest[side] = std::max (highest[side], firsts[side]);
+        }
+    }
+
+    // A tenth of a cycle from its middle the sine is at 0.588; 200 notes come close to both ends.
+    for (size_t side = 0; side < lowest.size(); ++side)
+    {
+        INFO ("side " << side << ": " << lowest[side] << " to " << highest[side]);
+        CHECK (lowest[side] > -0.59f);
+        CHECK (lowest[side] < -0.5f);
+        CHECK (highest[side] < 0.59f);
+        CHECK (highest[side] > 0.5f);
+    }
 }
 
 TEST_CASE ("the drawn cycle plays band-limited", "[oscillator][dsp][wavetable]")

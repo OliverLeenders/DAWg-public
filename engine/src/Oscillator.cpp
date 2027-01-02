@@ -5,6 +5,7 @@
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
 #include "dawg/Random.h"
+#include "dawg/Unison.h"
 #include "dawg/VarUtils.h"
 #include "dawg/Wavetable.h"
 
@@ -1314,14 +1315,18 @@ private:
         const auto detune = static_cast<double> (params().get (detuneParam));
         const auto spread = params().get (spreadParam) / 100.0f;
         const auto normalise = 1.0f / std::sqrt (static_cast<float> (result.count));
+        // Spread evenly from -1 to 1 across the copies.
+        const auto position = [&result] (size_t i)
+        {
+            return result.count > 1 ? 2.0 * static_cast<double> (i) / static_cast<double> (result.count - 1) - 1.0
+                                    : 0.0;
+        };
 
         for (size_t i = 0; i < result.count; ++i)
         {
-            // Spread evenly from -1 to 1 across the copies: detuned by half the detune each way, panned by the spread.
-            const auto position =
-                result.count > 1 ? 2.0 * static_cast<double> (i) / static_cast<double> (result.count - 1) - 1.0 : 0.0;
-            result.ratios[i] = std::exp2 (position * detune / 2.0 / 1200.0);
-            const auto pan = panGains (static_cast<float> (position) * spread);
+            // Detuned by half the detune each way, and panned by the spread.
+            result.ratios[i] = std::exp2 (position (i) * detune / 2.0 / 1200.0);
+            const auto pan = panGains (static_cast<float> (position (unisonPlace (i, result.count))) * spread);
             result.gains[i] = { pan[0] * normalise, pan[1] * normalise };
         }
 
@@ -1360,8 +1365,9 @@ private:
     }
 
     // The copies start at the phase parameter, each further one offset by the golden ratio so they don't start in step.
-    // Random phase moves each copy's start by up to a whole cycle, differently for every note, so unison copies don't
-    // phase the same way at every attack. Free-running copies start at random phases. The random values come from the
+    // With a Random phase, every copy starts somewhere in that share of a cycle around the phase parameter instead,
+    // differently for every note, so unison copies don't phase the same way at every attack; the golden ratio then only
+    // moves them within the range. Free-running copies start at random phases. The random values come from the
     // node's seed (docs/design/voice-instrument-roadmap.md, A3): a note gets the same ones on every
     // play, unless the node is set to new ones per play.
     void startPhases() noexcept
@@ -1379,7 +1385,10 @@ private:
         for (size_t i = 0; i < m_phases.size(); ++i)
         {
             const auto value = static_cast<double> (phases.unit());
-            m_phases[i] = free ? value : wrap (start + golden * static_cast<double> (i) + randomness * value);
+            const auto offset = golden * static_cast<double> (i);
+            const auto around = wrap (offset + value + 0.5) - 0.5; // -0.5..0.5
+            const auto placed = wrap (start + (randomness > 0.0 ? randomness * around : offset));
+            m_phases[i] = free ? value : placed;
             m_starts[i] = m_phases[i];
         }
     }

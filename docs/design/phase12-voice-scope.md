@@ -222,15 +222,25 @@ it plays only wavetables, the basic shapes among them, and noise is a node of it
 | Level | −60..0 dB, default −12 | modulatable, smoothed over 1 ms |
 | Unison | 1..8 voices | detuned copies inside the node |
 | Detune | 0..100 cents | spread of the unison voices |
-| Spread | 0..100 % | stereo spread of the unison voices |
-| Phase | 0..360° | start phase; further unison copies are offset by the golden ratio |
-| Random phase | 0..100 %, default 0 | moves each copy's start by up to this share of a cycle, differently for each note, so unison attacks don't all chirp alike |
+| Spread | 0..100 % | stereo spread of the unison voices, evenly across the field. The lower voice of each pair detuned alike is left and right by turns, the least detuned pair furthest out, so that from four voices on both sides have about the same pitch; with two or three, the lower voice is left |
+| Phase | 0..360° | start phase; without a Random phase, further unison copies are offset by the golden ratio, so that they don't start in step |
+| Random phase | 0..100 %, default 0 | each copy starts somewhere in this share of a cycle around Phase, differently for each note, so unison attacks don't all chirp alike |
 | Free phase | toggle | `reset()` leaves the phases running; they start at random phases |
 | Seed | 0..999, default 0 | the random phases are the same for a note on every play; another seed gives others (voice-instrument-roadmap.md, A3) |
 | New per play | toggle | new random values on every play instead |
 | Position | 0..100 %, default 66.7 % | the table's frame, morphing between neighbours; modulatable (A7). On Basic shapes 0, 33.3, 66.7 and 100 % are the pure sine, triangle, saw and square; the panel snaps to them |
 | Frame size | 256..4096 samples or Each cycle, default 2048 | a wavetable file's samples per frame (A7), or a cut at every cycle of a recorded note (analog-tables.md, AT7) |
 | Quality | 1×, 2×, 4× | renders oversampled and decimates with half-band filters (A8) |
+
+The dock panel (`OscillatorPanel.tsx`) is built of pictures that are dragged rather than knobs whose names have to be
+read. Beside the picture of the table, a tile each for Feedback, Phase distortion and Fold shows the wave as that
+alone shapes it; the table's picture shows all of them together, but not FM, whose modulator has a shape and a pitch
+of its own, and says so while an FM input is in use. Where a note starts has a strip with a flat copy of the wave:
+Phase sideways, and up and down the Random phase, drawn as the range around the start, in which every unison voice
+starts; the ticks of the voices' places are for a fixed start only. Random phase and Free phase exclude each other, so
+the panel has one choice for both: Fixed, Random or Free. The unison voices are dots, across by Spread and up by
+Detune. Pitch is a bar from its middle, as Note Expression and other sources move it; FM and Level are faders. In a
+dock at its default height the start goes beside the picture rather than under it.
 
 The output is stereo (spread); the copies are mixed at equal power (1/√n). `reset()` sets the phases, unless the
 phase is free. Pitch, fine, Position and level follow per-sample modulation; pitch and fine without smoothing.

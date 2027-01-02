@@ -2,6 +2,7 @@
 #include "dawg/CompiledEngine.h"
 #include "dawg/Modulation.h"
 #include "dawg/NodeRegistry.h"
+#include "dawg/Unison.h"
 #include "dawg/VoiceAllocator.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -399,14 +400,14 @@ private:
         const auto detune = static_cast<double> (params().get (detuneParam)) / 100.0; // semitones, outermost apart
         const auto spread = std::clamp (params().get (spreadParam) / 100.0f, 0.0f, 1.0f);
         const auto level = 1.0f / std::sqrt (static_cast<float> (count));
+        // -1 for the first copy to 1 for the last, 0 alone.
+        const auto position = [count] (size_t k)
+        { return count > 1 ? 2.0 * static_cast<double> (k) / static_cast<double> (count - 1) - 1.0 : 0.0; };
 
         for (size_t k = 0; k < count; ++k)
         {
             const auto index = started[k];
-            // -1 for the first copy to 1 for the last, 0 alone.
-            const auto position =
-                count > 1 ? 2.0 * static_cast<double> (k) / static_cast<double> (count - 1) - 1.0 : 0.0;
-            const auto pan = spread * static_cast<float> (position);
+            const auto pan = spread * static_cast<float> (position (unisonPlace (k, count)));
 
             auto& slot = m_slots[index];
             auto& info = slot.nextInfo;
@@ -416,7 +417,7 @@ private:
             info.noteNumber = m_notesStarted;
             info.unisonIndex = static_cast<int> (k);
             info.unisonCount = static_cast<int> (count);
-            info.detune = detune * position / 2.0;
+            info.detune = detune * position (k) / 2.0;
             info.glideSeconds = glideSeconds;
             info.glideLegatoOnly = legatoOnly;
             info.glideFrom = glides ? m_lastPitch : std::nullopt;

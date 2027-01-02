@@ -59,6 +59,14 @@ describe('parameters that apply', () => {
     expect(paramApplies(oscillator({ free: 1 }), 'phase')).toBe(false);
     expect(paramApplies(oscillator({ free: 1 }), 'randomPhase')).toBe(false);
     expect(paramApplies(oscillator({}), 'randomPhase')).toBe(true);
+    // The seed is a random start's, unless that is new on every play.
+    expect(paramActive(oscillator({}), 'seed')).toBe(false);
+    expect(paramActive(oscillator({}), 'newPerPlay')).toBe(false);
+    expect(paramActive(oscillator({ randomPhase: 20 }), 'seed')).toBe(true);
+    expect(paramActive(oscillator({ free: 1 }), 'seed')).toBe(true);
+    expect(paramActive({ ...oscillator({}), modulations: { 4: { param: 'randomPhase', depth: 0.2, active: true } } }, 'seed')).toBe(true);
+    expect(paramActive(oscillator({ randomPhase: 20, newPerPlay: 1 }), 'seed')).toBe(false);
+    expect(paramActive(oscillator({ randomPhase: 20, newPerPlay: 1 }), 'newPerPlay')).toBe(true);
   });
 
   it("shows the Position but on the drawn cycle, the Table without a file and the Frame size with one", () => {
