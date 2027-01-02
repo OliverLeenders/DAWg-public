@@ -343,11 +343,11 @@ died away too fast. Each is a loop one period long with a low-pass in it (feedba
 | Sound | Category | Plucked at | Its own control | LUFS | Loud chord, dBFS | Core, 16 voices |
 |---|---|---|---|---|---|---|
 | Harp (replaced, see below) | Plucks | 0.42 of the string, softly | Finger | −18.0 | −4.6 | 8–10 % |
-| Zither (koto-like) | Plucks | 0.13, hard | Twang | −18.0 | −4.5 | 10–12 % |
-| Pizzicato | Plucks | 0.24 | Body | −18.0 | −3.3 | 9–10 % |
-| Palm Mute | Plucks | 0.17, then a Saturator | Hand, Drive | −17.9 | −1.4 | 9–10 % |
-| Harpsichord | Keys | 0.11 | Quill | −18.0 | −6.1 | 8–10 % |
-| Finger Bass | Bass | 0.2 | Finger | −18.0 | −3.8 | 3 % (1 voice) |
+| Zither (koto-like) | Plucks | 0.13, hard | Twang | −18.2 | −4.4 | 10–12 % |
+| Pizzicato | Plucks | 0.24 | Body | −18.0 | −3.2 | 9–10 % |
+| Palm Mute | Plucks | 0.17, then a Saturator | Hand, Drive | −18.0 | −1.5 | 9–10 % |
+| Harpsichord | Keys | 0.11 | Quill | −18.2 | −6.1 | 8–10 % |
+| Finger Bass | Bass | 0.2 | Finger | −18.0 | −4.8 | 3 % (1 voice) |
 
 * **The pluck** is a few milliseconds of a narrow pulse at the note's pitch, which is the same every time, and of noise, which
   isn't. A Comb takes away the overtones that have a still point where the string is plucked.
@@ -371,7 +371,7 @@ Made 2026-12-28. The owner heard rough versions, asked for both to be finished, 
 
 | Sound | Category | How | Its own control | LUFS | Loud chord, dBFS | Core, 16 notes |
 |---|---|---|---|---|---|---|
-| Bowed String | Leads | Two loops that meet at the bow | Rosin, the bow's noise | −18.0 | −8.4 | 6 % (1 voice) |
+| Bowed String | Leads | Two loops that meet at the bow | Rosin, the bow's noise | −18.1 | −8.6 | 6 % (1 voice) |
 | Bowed Glass | Pads | Three sines, and noise ringing at the note | Finger, that noise | −18.0 | −9.1 | 6–7 % |
 
 * **The bow** is a Waveshaper whose drawn curve is the friction: it grips the string while the two move together and lets go when
@@ -661,7 +661,7 @@ owner heard them and kept all three.
 
 | Sound | What it is | Loudness | Loud chord | Cost |
 |---|---|---|---|---|
-| Halo Pad | A soft pad whose reverb rises an octave each time it goes round | −18.0 LUFS | −9.0 dBFS | about 10 % |
+| Halo Pad | A soft pad whose reverb rises an octave each time it goes round | −17.9 LUFS | −8.1 dBFS | about 10 % |
 | Skyward Pluck | A round pluck whose echoes climb away, an octave at a time | −18.0 LUFS | −1.9 dBFS | about 7 % |
 | Stadium Lead | A saw lead with a copy a little sharp on the left and a little flat on the right, and a quiet octave below | −18.0 LUFS | −7.9 dBFS | about 7 % |
 

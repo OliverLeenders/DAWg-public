@@ -869,6 +869,38 @@ struct StringRig
 {
     return 440.0 * std::pow (2.0, (pitch - 69.0) / 12.0);
 }
+
+// How far the strongest frequency within half a semitone of `frequency` is from it, in cents.
+[[nodiscard]] int centsOfStrongest (const std::vector<float>& samples, size_t from, size_t count, double frequency)
+{
+    constexpr int widest = 50;
+    int strongest = 0;
+    double most = 0.0;
+
+    for (int cents = -widest; cents <= widest; ++cents)
+    {
+        const auto radians = juce::MathConstants<double>::twoPi / sampleRate * frequency * std::exp2 (cents / 1200.0);
+        const auto step = std::polar (1.0, -radians);
+        std::complex<double> turn = 1.0;
+        std::complex<double> sum;
+
+        for (size_t i = 0; i < count; ++i)
+        {
+            const auto along = static_cast<double> (i) / static_cast<double> (count);
+            const auto window = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * along);
+            sum += window * static_cast<double> (samples[from + i]) * turn;
+            turn *= step;
+        }
+
+        if (std::abs (sum) > most)
+        {
+            most = std::abs (sum);
+            strongest = cents;
+        }
+    }
+
+    return strongest;
+}
 } // namespace
 
 TEST_CASE ("a length between samples is read between samples", "[feedback][length]")
@@ -923,6 +955,23 @@ TEST_CASE ("a plucked string plays in a voice, in tune", "[feedback][length]")
         INFO ("note " << pitch << " at " << frequency << " Hz");
         CHECK (std::abs (centsBetween (frequency, frequencyOfNote (pitch))) < 5.0);
         CHECK (peakOf (left, 1000, 4000) > 0.01f); // at 99 % a trip, high strings die sooner
+    }
+}
+
+TEST_CASE ("a low string's first partials are in tune with its note", "[feedback][length]")
+{
+    // Each partial on its own: the pitch of the whole string hides a fundamental that is off.
+    for (const auto pitch : { 28.0, 33.0, 45.0 })
+    {
+        StringRig rig (pitch);
+        const auto left = rig.play (52800);
+
+        for (const auto partial : { 1, 2, 3 })
+        {
+            const auto cents = centsOfStrongest (left, 4800, 48000, partial * frequencyOfNote (pitch));
+            INFO ("note " << pitch << ", partial " << partial << ", " << cents << " cents sharp");
+            CHECK (std::abs (cents) <= 5);
+        }
     }
 }
 

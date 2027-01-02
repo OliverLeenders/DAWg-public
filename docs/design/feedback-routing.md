@@ -216,7 +216,9 @@ project second.
 
 * **A soft limit**: a saturation curve that does nothing to speak of below 0 dBFS, and approaches +6 dBFS and goes no further. So a loop
   can't grow without bound whatever is in it, and at Amount 100 % or above it settles at a level rather than running away.
-* **A DC blocker** at about 5 Hz. A loop with any offset would otherwise add it up every trip.
+* **A DC blocker** at 0.5 Hz. A loop with any offset would otherwise add it up every trip. It sits that low because a high-pass also
+  advances what is a little above it, on every trip: at 5 Hz it made a low string's fundamental sharp against its own overtones (measured:
+  about 32 cents at E1, 12 at A2) and die twice as fast. At 0.5 Hz that is about 3 cents and 1.
 * **A NaN check**: a non-finite sample reaching the node empties its delay line, and the node passes one invalid sample on, so that S1 (output protection)
   silences and resets the track and tells the user, even if the bad node doesn't otherwise reach the output. A loop can't hold a NaN and bring it back.
 * **Amount stops at ±100 % unless Above 100 % is on**, and modulation can't pass the limit either. It's a switch of its own so that a slip

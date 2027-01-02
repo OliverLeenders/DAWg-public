@@ -2239,7 +2239,9 @@ const NodeDescriptor feedbackDescriptor { nodetype::feedback, "Feedback", adapti
 
 constexpr float mostFeedback = 1.0f;      // Amount's limit, as a factor,
 constexpr float mostFeedbackAbove = 1.5f; // and with Above 100 % on
-constexpr double feedbackDcBlockerHz = 5.0;
+// Far below the lowest note: a high-pass also advances what is a little above it, and in a loop every trip does so again,
+// which makes a low string's fundamental sharp (by 30 cents at E1, if this is 5 Hz).
+constexpr double feedbackDcBlockerHz = 0.5;
 constexpr size_t shortestFeedback = loopChunkSamples + 2; // room to read between samples
 
 [[nodiscard]] double feedbackDcCoefficient (double sampleRate) noexcept

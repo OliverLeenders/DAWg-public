@@ -391,7 +391,7 @@
               "type": "dawg.gain",
               "params": {
                 "amplitude": 0.0,
-                "gainDb": 1.1
+                "gainDb": 0.1
               },
               "x": 1610.0,
               "y": 85.0,
